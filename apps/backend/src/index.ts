@@ -1,0 +1,64 @@
+import http from 'node:http';
+import { createApp } from './app.js';
+import { config } from './config.js';
+import type { MarketSchedulerHandle } from './pipelines/market/scheduler.js';
+
+async function main(): Promise<void> {
+  const created = await createApp({ config });
+  const server = http.createServer(created.app);
+  let scheduler: MarketSchedulerHandle | null = null;
+  let shuttingDown = false;
+
+  server.on('upgrade', (req, socket, head) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      if (url.pathname !== '/ws') {
+        socket.destroy();
+        return;
+      }
+      created.wss.handleUpgrade(req, socket, head, (ws) => {
+        created.wss.emit('connection', ws, req);
+      });
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(config.port, () => {
+      console.log(
+        `[meridian-backend] listening on http://localhost:${config.port} (${config.nodeEnv})`,
+      );
+      resolve();
+    });
+  });
+
+  try {
+    console.log('[meridian-backend] bootstrapping 5Y history & live feeds...');
+    await created.bootstrap();
+    scheduler = created.startSchedulers();
+    console.log('[meridian-backend] 60s central schedulers started.');
+  } catch (err) {
+    console.error('[meridian-backend] bootstrap error:', err);
+  }
+
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[meridian-backend] received ${signal}, shutting down...`);
+    scheduler?.stop();
+    await created.close();
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}
+
+main().catch((err) => {
+  console.error('[meridian-backend] fatal startup error:', err);
+  process.exit(1);
+});

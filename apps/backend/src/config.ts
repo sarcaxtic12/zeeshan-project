@@ -73,6 +73,7 @@ function parseCorsOrigins(raw?: string): string[] {
     'http://localhost:4173',
     'capacitor://localhost',
     'http://localhost',
+    'https://localhost',
   ];
   if (!raw || raw.trim().length === 0) {
     return defaults;
