@@ -1,0 +1,512 @@
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  getMarketStatus,
+  type FxRate,
+  type MarketStatusInfo,
+  type NewsCluster,
+  type Quote,
+  type WsServerMessage,
+  type AlertEvent,
+} from '@meridian/shared';
+import { apiGet, buildApiUrl, getWsUrl } from '../lib/api';
+
+export type FlashDirection = 'up' | 'down';
+
+export interface LiveMarketStoreState {
+  quotesBySymbol: Record<string, Quote>;
+  flashBySymbol: Record<string, FlashDirection>;
+  fx: FxRate;
+  marketStatus: MarketStatusInfo;
+  lastUpdatedAt: number | null;
+  isConnected: boolean;
+  connectionMode: 'ws' | 'sse' | 'polling' | 'offline';
+  pendingNewsCount: number;
+  pendingNewsTickers: string[];
+}
+
+const DEFAULT_FX: FxRate = {
+  pair: 'USD/CAD',
+  base: 'USD',
+  quote: 'CAD',
+  rate: 1.3842,
+  updatedAt: new Date().toISOString(),
+  source: 'cached',
+  isStale: true,
+};
+
+let storeState: LiveMarketStoreState = {
+  quotesBySymbol: {},
+  flashBySymbol: {},
+  fx: DEFAULT_FX,
+  marketStatus: getMarketStatus(new Date()),
+  lastUpdatedAt: null,
+  isConnected: false,
+  connectionMode: 'polling',
+  pendingNewsCount: 0,
+  pendingNewsTickers: [],
+};
+
+const listeners = new Set<() => void>();
+const alertListeners = new Set<(alert: AlertEvent) => void>();
+const newsListeners = new Set<
+  (payload: { count: number; tickers: string[]; clusters?: NewsCluster[] }) => void
+>();
+const flashTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function emit(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribeStore(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot(): LiveMarketStoreState {
+  return storeState;
+}
+
+export function onRealtimeAlert(
+  handler: (alert: AlertEvent) => void,
+): () => void {
+  alertListeners.add(handler);
+  return () => {
+    alertListeners.delete(handler);
+  };
+}
+
+export function onRealtimeNews(
+  handler: (payload: {
+    count: number;
+    tickers: string[];
+    clusters?: NewsCluster[];
+  }) => void,
+): () => void {
+  newsListeners.add(handler);
+  return () => {
+    newsListeners.delete(handler);
+  };
+}
+
+function applyQuotesUpdate(incoming: Quote[]): void {
+  if (!incoming || incoming.length === 0) return;
+  const nextQuotes = { ...storeState.quotesBySymbol };
+  const nextFlash = { ...storeState.flashBySymbol };
+  let latestTs = storeState.lastUpdatedAt ?? 0;
+
+  for (const q of incoming) {
+    const key = q.symbol.toUpperCase();
+    const prev = nextQuotes[key];
+    if (prev && Number.isFinite(prev.priceUsd) && Number.isFinite(q.priceUsd)) {
+      if (q.priceUsd > prev.priceUsd + 1e-6) {
+        nextFlash[key] = 'up';
+        scheduleFlashClear(key);
+      } else if (q.priceUsd < prev.priceUsd - 1e-6) {
+        nextFlash[key] = 'down';
+        scheduleFlashClear(key);
+      }
+    }
+    nextQuotes[key] = q;
+    const parsed = Date.parse(q.updatedAt);
+    if (Number.isFinite(parsed) && parsed > latestTs) {
+      latestTs = parsed;
+    }
+  }
+
+  storeState = {
+    ...storeState,
+    quotesBySymbol: nextQuotes,
+    flashBySymbol: nextFlash,
+    lastUpdatedAt: latestTs || Date.now(),
+  };
+  emit();
+}
+
+function scheduleFlashClear(symbol: string): void {
+  const existing = flashTimers.get(symbol);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    flashTimers.delete(symbol);
+    if (storeState.flashBySymbol[symbol]) {
+      const nextFlash = { ...storeState.flashBySymbol };
+      delete nextFlash[symbol];
+      storeState = { ...storeState, flashBySymbol: nextFlash };
+      emit();
+    }
+  }, 900);
+  flashTimers.set(symbol, timer);
+}
+
+function handleServerMessage(msg: WsServerMessage): void {
+  switch (msg.type) {
+    case 'quote_update':
+      applyQuotesUpdate(msg.quotes);
+      break;
+    case 'fx_update':
+      storeState = {
+        ...storeState,
+        fx: msg.fx,
+        lastUpdatedAt: Date.now(),
+      };
+      emit();
+      break;
+    case 'market_status':
+      storeState = {
+        ...storeState,
+        marketStatus: msg.status,
+      };
+      emit();
+      break;
+    case 'news_available': {
+      const mergedTickers = Array.from(
+        new Set([...storeState.pendingNewsTickers, ...msg.tickers]),
+      );
+      storeState = {
+        ...storeState,
+        pendingNewsCount: storeState.pendingNewsCount + msg.count,
+        pendingNewsTickers: mergedTickers,
+      };
+      emit();
+      for (const listener of newsListeners) {
+        listener({
+          count: msg.count,
+          tickers: msg.tickers,
+          clusters: msg.latestClusters,
+        });
+      }
+      break;
+    }
+    case 'alert_triggered':
+      for (const listener of alertListeners) {
+        listener(msg.alert);
+      }
+      break;
+    case 'heartbeat':
+      break;
+  }
+}
+
+let wsInstance: WebSocket | null = null;
+let sseInstance: EventSource | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let statusTickTimer: ReturnType<typeof setInterval> | null = null;
+let reconnectAttempt = 0;
+let activeSubscribers = 0;
+const subscribedSymbols = new Set<string>();
+
+async function fetchInitialQuotesAndFx(): Promise<void> {
+  try {
+    const res = await apiGet<{
+      quotes: Quote[];
+      fx: FxRate;
+      marketStatus?: MarketStatusInfo;
+    }>('/api/market/tickers');
+    if (res?.quotes?.length) {
+      applyQuotesUpdate(res.quotes);
+    }
+    if (res?.fx) {
+      storeState = {
+        ...storeState,
+        fx: res.fx,
+        ...(res.marketStatus ? { marketStatus: res.marketStatus } : {}),
+        lastUpdatedAt: Date.now(),
+      };
+      emit();
+    }
+  } catch {
+    // offline cache handled inside apiGet
+  }
+}
+
+function sendWsSubscriptions(): void {
+  if (
+    wsInstance &&
+    wsInstance.readyState === WebSocket.OPEN &&
+    subscribedSymbols.size > 0
+  ) {
+    wsInstance.send(
+      JSON.stringify({
+        type: 'subscribe',
+        symbols: Array.from(subscribedSymbols),
+      }),
+    );
+  }
+}
+
+function connectSseFallback(): void {
+  if (typeof EventSource === 'undefined' || sseInstance) return;
+  try {
+    const es = new EventSource(buildApiUrl('/api/stream'));
+    sseInstance = es;
+    es.onopen = () => {
+      storeState = {
+        ...storeState,
+        isConnected: true,
+        connectionMode: 'sse',
+      };
+      emit();
+    };
+    es.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data) as WsServerMessage;
+        handleServerMessage(msg);
+      } catch {
+        // ignore malformed frame
+      }
+    };
+    es.onerror = () => {
+      es.close();
+      if (sseInstance === es) sseInstance = null;
+    };
+  } catch {
+    // ignore SSE unsupported
+  }
+}
+
+function connectRealtime(): void {
+  if (typeof window === 'undefined' || import.meta.env?.VITEST) return;
+
+  if (typeof WebSocket === 'undefined') {
+    connectSseFallback();
+    return;
+  }
+
+  if (
+    wsInstance &&
+    (wsInstance.readyState === WebSocket.OPEN ||
+      wsInstance.readyState === WebSocket.CONNECTING)
+  ) {
+    return;
+  }
+
+  try {
+    const ws = new WebSocket(getWsUrl());
+    wsInstance = ws;
+
+    ws.onopen = () => {
+      reconnectAttempt = 0;
+      if (sseInstance) {
+        sseInstance.close();
+        sseInstance = null;
+      }
+      storeState = {
+        ...storeState,
+        isConnected: true,
+        connectionMode: 'ws',
+      };
+      emit();
+      sendWsSubscriptions();
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(String(evt.data)) as WsServerMessage;
+        handleServerMessage(msg);
+      } catch {
+        // ignore invalid json
+      }
+    };
+
+    ws.onclose = () => {
+      if (wsInstance === ws) wsInstance = null;
+      storeState = {
+        ...storeState,
+        isConnected: false,
+        connectionMode: navigator.onLine ? 'polling' : 'offline',
+      };
+      emit();
+
+      if (activeSubscribers > 0) {
+        connectSseFallback();
+        const delay = Math.min(30_000, 1500 * Math.pow(2, reconnectAttempt));
+        reconnectAttempt += 1;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          if (activeSubscribers > 0) connectRealtime();
+        }, delay);
+      }
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+  } catch {
+    connectSseFallback();
+  }
+}
+
+function startSharedRealtime(): void {
+  activeSubscribers += 1;
+  if (activeSubscribers === 1) {
+    void fetchInitialQuotesAndFx();
+    connectRealtime();
+
+    if (!pollTimer && typeof window !== 'undefined' && !import.meta.env?.VITEST) {
+      pollTimer = setInterval(() => {
+        void fetchInitialQuotesAndFx();
+      }, 60_000);
+    }
+
+    if (
+      !statusTickTimer &&
+      typeof window !== 'undefined' &&
+      !import.meta.env?.VITEST
+    ) {
+      statusTickTimer = setInterval(() => {
+        storeState = {
+          ...storeState,
+          marketStatus: getMarketStatus(new Date()),
+        };
+        emit();
+      }, 1000);
+    }
+  }
+}
+
+function stopSharedRealtime(): void {
+  activeSubscribers = Math.max(0, activeSubscribers - 1);
+  if (activeSubscribers === 0) {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (statusTickTimer) {
+      clearInterval(statusTickTimer);
+      statusTickTimer = null;
+    }
+    if (wsInstance) {
+      wsInstance.close();
+      wsInstance = null;
+    }
+    if (sseInstance) {
+      sseInstance.close();
+      sseInstance = null;
+    }
+  }
+}
+
+export function clearPendingNewsBadge(): void {
+  if (storeState.pendingNewsCount === 0) return;
+  storeState = {
+    ...storeState,
+    pendingNewsCount: 0,
+    pendingNewsTickers: [],
+  };
+  emit();
+}
+
+export function seedLiveQuotesForTests(
+  quotes: Quote[],
+  fx?: FxRate,
+): void {
+  applyQuotesUpdate(quotes);
+  if (fx) {
+    storeState = { ...storeState, fx };
+    emit();
+  }
+}
+
+export interface UseLiveQuotesOptions {
+  symbols?: string[];
+  autoConnect?: boolean;
+}
+
+export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
+  const { symbols = [], autoConnect = true } = options;
+  const snap = useSyncExternalStore(subscribeStore, getSnapshot, getSnapshot);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const normalizedSymbolsKey = symbols
+    .map((s) => s.toUpperCase())
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    if (!autoConnect) return;
+    startSharedRealtime();
+    return () => {
+      stopSharedRealtime();
+    };
+  }, [autoConnect]);
+
+  useEffect(() => {
+    if (!normalizedSymbolsKey) return;
+    const list = normalizedSymbolsKey.split(',').filter(Boolean);
+    for (const sym of list) subscribedSymbols.add(sym);
+    sendWsSubscriptions();
+    return () => {
+      for (const sym of list) subscribedSymbols.delete(sym);
+    };
+  }, [normalizedSymbolsKey]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || import.meta.env?.VITEST) return;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const quotesList = useMemo(
+    () => Object.values(snap.quotesBySymbol),
+    [snap.quotesBySymbol],
+  );
+
+  const secondsSinceUpdate =
+    snap.lastUpdatedAt !== null
+      ? Math.max(0, Math.floor((nowMs - snap.lastUpdatedAt) / 1000))
+      : null;
+
+  const isStale =
+    snap.fx.isStale ||
+    (secondsSinceUpdate !== null && secondsSinceUpdate > 120);
+
+  const refreshNow = useCallback(async () => {
+    await fetchInitialQuotesAndFx();
+  }, []);
+
+  return {
+    quotesBySymbol: snap.quotesBySymbol,
+    quotesList,
+    flashBySymbol: snap.flashBySymbol,
+    fx: snap.fx,
+    marketStatus: snap.marketStatus,
+    lastUpdatedAt: snap.lastUpdatedAt,
+    secondsSinceUpdate,
+    isConnected: snap.isConnected,
+    connectionMode: snap.connectionMode,
+    isStale,
+    pendingNewsCount: snap.pendingNewsCount,
+    pendingNewsTickers: snap.pendingNewsTickers,
+    clearPendingNews: clearPendingNewsBadge,
+    refreshNow,
+  };
+}
+
+export function useQuote(symbol: string) {
+  const normalized = symbol.toUpperCase();
+  const live = useLiveQuotes({ symbols: [normalized] });
+  const quote = live.quotesBySymbol[normalized] ?? null;
+  const flashDirection = live.flashBySymbol[normalized] ?? null;
+  const isStale = Boolean(quote?.isStale) || live.isStale;
+
+  return {
+    quote,
+    fx: live.fx,
+    marketStatus: live.marketStatus,
+    flashDirection,
+    secondsSinceUpdate: live.secondsSinceUpdate,
+    isStale,
+    isConnected: live.isConnected,
+    refreshNow: live.refreshNow,
+  };
+}
