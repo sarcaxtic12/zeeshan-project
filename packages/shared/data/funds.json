@@ -1,0 +1,110 @@
+[
+  {
+    "id": "berkshire-hathaway",
+    "name": "Berkshire Hathaway",
+    "cik": "0001067983",
+    "manager": "Warren Buffett",
+    "aumBillions": 280.4,
+    "strategy": "Value & Long-Term Compounders",
+    "description": "Concentrated long-term equity portfolio emphasizing durable competitive moats, strong free cash flow, and disciplined capital allocation."
+  },
+  {
+    "id": "blackrock",
+    "name": "BlackRock",
+    "cik": "0001364742",
+    "manager": "Larry Fink",
+    "aumBillions": 4820.0,
+    "strategy": "Global Index & Active Institutional",
+    "description": "World's largest asset manager holding broad institutional stakes across U.S. large-cap equities via iShares ETFs and active mandates."
+  },
+  {
+    "id": "vanguard",
+    "name": "Vanguard",
+    "cik": "0000102909",
+    "manager": "Salim Ramji",
+    "aumBillions": 5310.0,
+    "strategy": "Broad Passive & Factor Investing",
+    "description": "Client-owned investment powerhouse with benchmark-defining institutional positions across the entire U.S. equity market."
+  },
+  {
+    "id": "bridgewater",
+    "name": "Bridgewater Associates",
+    "cik": "0001350694",
+    "manager": "Nir Bar Dea",
+    "aumBillions": 112.5,
+    "strategy": "Global Macro & All-Weather Risk Parity",
+    "description": "Macro-driven institutional hedge fund balancing equities, inflation-sensitive assets, and factor exposures across economic regimes."
+  },
+  {
+    "id": "citadel",
+    "name": "Citadel Advisors",
+    "cik": "0001423053",
+    "manager": "Ken Griffin",
+    "aumBillions": 65.8,
+    "strategy": "Multi-Strategy Quantitative & Fundamental",
+    "description": "High-velocity multi-strategy hedge fund combining fundamental long/short pods with quantitative statistical models and options positioning."
+  },
+  {
+    "id": "renaissance",
+    "name": "Renaissance Technologies",
+    "cik": "0001037389",
+    "manager": "Peter Brown",
+    "aumBillions": 106.2,
+    "strategy": "Systematic Quantitative & Statistical Arbitrage",
+    "description": "Pioneering quantitative manager trading high-breadth systematic signals across thousands of liquid U.S. equities."
+  },
+  {
+    "id": "pershing-square",
+    "name": "Pershing Square",
+    "cik": "0001336528",
+    "manager": "Bill Ackman",
+    "aumBillions": 18.4,
+    "strategy": "Concentrated Activist Value",
+    "description": "High-conviction, concentrated fund targeting 8–12 predictable, cash-generative businesses with constructive governance engagement."
+  },
+  {
+    "id": "coatue",
+    "name": "Coatue Management",
+    "cik": "0001135730",
+    "manager": "Philippe Laffont",
+    "aumBillions": 48.2,
+    "strategy": "Technology, AI & Growth Equity",
+    "description": "Tiger Cub growth fund deeply focused on semiconductors, cloud infrastructure, enterprise software, and consumer internet leaders."
+  },
+  {
+    "id": "tiger-global",
+    "name": "Tiger Global",
+    "cik": "0001167483",
+    "manager": "Chase Coleman",
+    "aumBillions": 38.6,
+    "strategy": "Global Technology & Secular Growth",
+    "description": "Long-biased growth investor concentrating capital in dominant software platforms, cloud hyperscalers, and fintech leaders."
+  },
+  {
+    "id": "ark-invest",
+    "name": "ARK Investment",
+    "cik": "0001697748",
+    "manager": "Cathie Wood",
+    "aumBillions": 14.1,
+    "strategy": "Disruptive Innovation Thematic",
+    "description": "High-beta thematic manager backing autonomous mobility, artificial intelligence, genomics, and next-generation fintech."
+  },
+  {
+    "id": "soros",
+    "name": "Soros Fund Management",
+    "cik": "0001029160",
+    "manager": "Dawn Fitzpatrick",
+    "aumBillions": 25.3,
+    "strategy": "Global Macro & Event-Driven",
+    "description": "Flexible opportunistic family office and macro fund deploying capital across equities, credit, and special situations."
+  },
+  {
+    "id": "point72",
+    "name": "Point72",
+    "cik": "0001603466",
+    "manager": "Steve Cohen",
+    "aumBillions": 35.9,
+    "strategy": "Multi-Manager Long/Short Equity",
+    "description": "Discretionary and systematic multi-manager platform focused on catalyst-driven earnings dispersion and sector specialists."
+  }
+]
