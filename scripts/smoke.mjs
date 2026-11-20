@@ -365,13 +365,13 @@ async function main() {
   }
 
   try {
-    await runStep('Workspace Typecheck (shared, backend, web, android)', async () => {
+    await runStep('Workspace Typecheck (shared, backend, web)', async () => {
       if (!isSharedBuilt()) {
         console.log('[smoke] Building @meridian/shared before typecheck...');
         await runCommand('npm run build -w @meridian/shared');
       }
       await runCommand('npm run typecheck');
-      return 'All 4 workspaces typechecked with 0 errors';
+      return 'All 3 workspaces typechecked with 0 errors';
     });
 
     await runStep('Workspace Test Suites (shared, backend, web)', async () => {

@@ -40,7 +40,7 @@ export interface StoredUserRecord extends AuthUser {
 export interface PushSubscriptionRecord {
   id: string;
   userId: string;
-  kind: 'web_push' | 'fcm';
+  kind: 'web_push';
   endpointOrToken: string;
   payloadJson: string;
   createdAt: string;
@@ -278,7 +278,7 @@ export interface UserService {
   markAlertRead(userId: string, eventId: string): Promise<void>;
   registerPushSubscription(
     userId: string,
-    payload: { kind: 'web_push' | 'fcm'; subscription: unknown },
+    payload: { kind: 'web_push'; subscription: unknown },
   ): Promise<void>;
   evaluateAlerts(): Promise<AlertEvent[]>;
 }

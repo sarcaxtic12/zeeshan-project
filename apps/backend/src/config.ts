@@ -48,7 +48,6 @@ export interface AppConfig {
     vapidPublicKey?: string;
     vapidPrivateKey?: string;
     vapidSubject: string;
-    fcmServerKey?: string;
   };
   auth: {
     jwtSecret: string;
@@ -71,7 +70,6 @@ function parseCorsOrigins(raw?: string): string[] {
   const defaults = [
     'http://localhost:5173',
     'http://localhost:4173',
-    'capacitor://localhost',
     'http://localhost',
     'https://localhost',
   ];
@@ -125,7 +123,6 @@ export function loadConfig(): AppConfig {
       vapidPrivateKey: optionalEnv('VAPID_PRIVATE_KEY'),
       vapidSubject:
         optionalEnv('VAPID_SUBJECT') ?? 'mailto:alerts@meridian-research.example',
-      fcmServerKey: optionalEnv('FCM_SERVER_KEY'),
     },
     auth: {
       jwtSecret:

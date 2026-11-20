@@ -36,11 +36,15 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { StockDetailPage } from '../pages/StockDetailPage';
 import { WatchlistAlertsPage } from '../pages/WatchlistAlertsPage';
 
-function installMatchMedia(prefersLight = false) {
+function installMatchMedia(prefersLight = false, isStandalone = false) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes('light') ? prefersLight : !prefersLight,
+      matches: query.includes('standalone')
+        ? isStandalone
+        : query.includes('light')
+          ? prefersLight
+          : !prefersLight,
       media: query,
       onchange: null,
       addListener: vi.fn(),
@@ -554,5 +558,39 @@ describe('Meridian Frontend Core', () => {
       expect(screen.getByText(/52W High \$166\.00/)).toBeInTheDocument();
     });
     expect(screen.getByText(/52W Low \$82\.00/)).toBeInTheDocument();
+  });
+
+  it('renders Install App (Home Screen) PWA section in SettingsPage and handles install prompt', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({}), { status: 200 }),
+    );
+    const promptMock = vi.fn().mockResolvedValue(undefined);
+    const installEvent = Object.assign(new Event('beforeinstallprompt'), {
+      prompt: promptMock,
+      userChoice: Promise.resolve({ outcome: 'accepted' as const, platform: 'web' }),
+    });
+
+    render(
+      <MemoryRouter>
+        <ScreenContextProvider>
+          <SettingsPage />
+        </ScreenContextProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: /Install App \(Home Screen\)/i }),
+    ).toBeInTheDocument();
+
+    fireEvent(window, installEvent);
+
+    const installBtn = await screen.findByRole('button', {
+      name: /Install Meridian/i,
+    });
+    fireEvent.click(installBtn);
+
+    await waitFor(() => {
+      expect(promptMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

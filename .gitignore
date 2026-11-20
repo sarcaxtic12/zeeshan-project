@@ -33,9 +33,3 @@ Thumbs.db
 *.db
 *.db-wal
 *.db-shm
-
-# Android / Capacitor native build artifacts
-apps/android/android/app/build/
-apps/android/android/.gradle/
-apps/android/android/local.properties
-apps/android/android/app/google-services.json

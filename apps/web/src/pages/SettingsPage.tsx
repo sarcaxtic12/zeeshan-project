@@ -2,15 +2,18 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Database,
+  Download,
   LogOut,
   Monitor,
   Moon,
   Server,
+  Smartphone,
   Sun,
   UserCheck,
 } from 'lucide-react';
 import type { AuthUser, ChartRange, ThemeMode } from '@meridian/shared';
 import { useAlerts } from '../hooks/useAlerts';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import {
@@ -55,6 +58,8 @@ export const SettingsPage: React.FC = () => {
   const { refresh: refreshWatchlist } = useWatchlist();
   const { refresh: refreshAlerts } = useAlerts();
   const { setScreenContext } = useScreenContext();
+  const { canInstall, isStandalone, installOutcome, promptInstall } =
+    usePwaInstall();
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -116,7 +121,7 @@ export const SettingsPage: React.FC = () => {
         setUser(res.user);
       }
       setPassword('');
-      setAuthMessage('Account synced across web & Android.');
+      setAuthMessage('Account synced across your devices.');
       await Promise.allSettled([
         syncFromServer(),
         refreshWatchlist(),
@@ -212,7 +217,7 @@ export const SettingsPage: React.FC = () => {
         </h1>
         <p className="text-xs text-secondary">
           Configure appearance, dual-currency priority, optional cross-device
-          account sync, and Android/PWA offline storage
+          account sync, home-screen PWA installation, and offline storage
         </p>
       </div>
 
@@ -404,7 +409,8 @@ export const SettingsPage: React.FC = () => {
           <div className="mt-3">
             <p className="mb-3 text-xs text-secondary">
               Guest mode works automatically. Sign in or register to sync your
-              watchlist, alert rules, and theme across desktop web and Android.
+              watchlist, alert rules, and theme across desktop and mobile
+              browsers.
             </p>
 
             <div className="mb-3 inline-flex rounded-md border border-subtle bg-elevated p-0.5 text-xs">
@@ -488,13 +494,84 @@ export const SettingsPage: React.FC = () => {
         )}
       </section>
 
+      {/* Install App (Home Screen PWA) */}
+      <section className="theme-surface p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-accent" aria-hidden="true" />
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+              Install App (Home Screen)
+            </h2>
+          </div>
+          {isStandalone && (
+            <span className="rounded bg-gain-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-gain-text">
+              Installed (Standalone)
+            </span>
+          )}
+        </div>
+
+        <p className="mt-2 text-xs text-secondary">
+          Add Meridian to your phone or desktop home screen to launch full-screen
+          with offline cached data and standalone app navigation—no app store
+          install required.
+        </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {canInstall ? (
+            <button
+              type="button"
+              onClick={() => void promptInstall()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded bg-accent px-4 text-xs font-semibold text-accent-fg hover:bg-accent-hover"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Install Meridian
+            </button>
+          ) : (
+            <div className="grid w-full grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+              <div className="rounded border border-subtle bg-elevated p-3">
+                <div className="font-semibold text-primary">
+                  Chrome / Edge (Phone &amp; Desktop)
+                </div>
+                <p className="mt-1 text-[11px] text-secondary">
+                  Open the browser menu and select{' '}
+                  <span className="font-medium text-primary">
+                    Add to Home screen
+                  </span>{' '}
+                  or{' '}
+                  <span className="font-medium text-primary">Install app</span>.
+                </p>
+              </div>
+              <div className="rounded border border-subtle bg-elevated p-3">
+                <div className="font-semibold text-primary">
+                  Safari (iPhone / iPad)
+                </div>
+                <p className="mt-1 text-[11px] text-secondary">
+                  Tap the{' '}
+                  <span className="font-medium text-primary">Share</span> icon
+                  and choose{' '}
+                  <span className="font-medium text-primary">
+                    Add to Home Screen
+                  </span>
+                  .
+                </p>
+              </div>
+            </div>
+          )}
+          {installOutcome === 'accepted' && !isStandalone && (
+            <span className="text-xs font-medium text-gain-text">
+              Install accepted—launch Meridian from your home screen.
+            </span>
+          )}
+        </div>
+      </section>
+
       {/* Backend API Override & Offline Cache */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <section className="theme-surface p-4 sm:p-5">
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-accent" aria-hidden="true" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Backend Endpoint (Android / Custom)
+              Backend Endpoint (Custom)
             </h2>
           </div>
 
@@ -503,7 +580,7 @@ export const SettingsPage: React.FC = () => {
               type="url"
               value={apiUrlInput}
               onChange={(e) => setApiUrlInput(e.target.value)}
-              placeholder="http://10.0.2.2:4000 or https://api.meridian.app"
+              placeholder="https://api.meridian.app"
               aria-label="Custom backend API base URL"
               className="h-11 w-full rounded-md border border-subtle bg-input px-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
             />

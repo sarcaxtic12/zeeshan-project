@@ -6,7 +6,6 @@ import type {
   UserSettings,
 } from '@meridian/shared';
 import { apiGet, apiPut } from '../lib/api';
-import { syncNativeStatusBar } from '../lib/native';
 
 const THEME_STORAGE_KEY = 'meridian:theme';
 const CURRENCY_STORAGE_KEY = 'meridian:primaryCurrency';
@@ -112,7 +111,6 @@ function applyDomTheme(next: PreferencesState): void {
       next.resolvedTheme === 'dark' ? '#0B0C0E' : '#F5F3EE',
     );
   }
-  void syncNativeStatusBar(next.resolvedTheme);
 }
 
 function emitState(next: PreferencesState, persistBackend = false): void {

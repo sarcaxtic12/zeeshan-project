@@ -126,7 +126,6 @@ export interface PushDispatcher {
     sub: PushSubscriptionRecord,
     event: AlertEvent,
   ): Promise<void>;
-  sendFcm(sub: PushSubscriptionRecord, event: AlertEvent): Promise<void>;
 }
 
 function createDefaultPushDispatcher(config: AppConfig): PushDispatcher {
@@ -166,38 +165,6 @@ function createDefaultPushDispatcher(config: AppConfig): PushDispatcher {
         );
       } catch {
         // Ignore expired or unreachable push endpoints
-      }
-    },
-
-    async sendFcm(
-      sub: PushSubscriptionRecord,
-      event: AlertEvent,
-    ): Promise<void> {
-      const serverKey = config.push.fcmServerKey;
-      if (!serverKey) return;
-      try {
-        await fetch('https://fcm.googleapis.com/fcm/send', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `key=${serverKey}`,
-          },
-          body: JSON.stringify({
-            to: sub.endpointOrToken,
-            notification: {
-              title: event.title,
-              body: event.message,
-            },
-            data: {
-              symbol: event.symbol,
-              alertId: event.id,
-              type: event.type,
-            },
-          }),
-          signal: AbortSignal.timeout(4000),
-        });
-      } catch {
-        // Non-fatal push error
       }
     },
   };
@@ -381,31 +348,21 @@ export function createUserService(deps: {
 
   async function registerPushSubscription(
     userId: string,
-    payload: { kind: 'web_push' | 'fcm'; subscription: unknown },
+    payload: { kind: 'web_push'; subscription: unknown },
   ): Promise<void> {
     await ensureUser(userId);
 
-    let endpointOrToken = '';
-    if (payload.kind === 'web_push') {
-      const subObj = payload.subscription as { endpoint?: string } | null;
-      endpointOrToken = subObj?.endpoint?.trim() ?? '';
-    } else {
-      if (typeof payload.subscription === 'string') {
-        endpointOrToken = payload.subscription.trim();
-      } else {
-        const subObj = payload.subscription as { token?: string } | null;
-        endpointOrToken = subObj?.token?.trim() ?? '';
-      }
-    }
+    const subObj = payload.subscription as { endpoint?: string } | null;
+    const endpointOrToken = subObj?.endpoint?.trim() ?? '';
 
     if (!endpointOrToken) {
-      throw new HttpError(400, 'Invalid push subscription endpoint or token.');
+      throw new HttpError(400, 'Invalid push subscription endpoint.');
     }
 
     const record: PushSubscriptionRecord = {
       id: crypto.randomUUID(),
       userId,
-      kind: payload.kind,
+      kind: 'web_push',
       endpointOrToken,
       payloadJson: JSON.stringify(payload.subscription),
       createdAt: new Date().toISOString(),
@@ -418,16 +375,12 @@ export function createUserService(deps: {
     rule: AlertRule,
     event: AlertEvent,
   ): Promise<void> {
-    const wantsWebPush = rule.channels.includes('web_push');
-    const wantsFcm = rule.channels.includes('fcm');
-    if (!wantsWebPush && !wantsFcm) return;
+    if (!rule.channels.includes('web_push')) return;
 
     const subs = await deps.storage.getPushSubscriptions(rule.userId);
     for (const sub of subs) {
-      if (sub.kind === 'web_push' && wantsWebPush) {
+      if (sub.kind === 'web_push') {
         await dispatcher.sendWebPush(sub, event);
-      } else if (sub.kind === 'fcm' && wantsFcm) {
-        await dispatcher.sendFcm(sub, event);
       }
     }
   }

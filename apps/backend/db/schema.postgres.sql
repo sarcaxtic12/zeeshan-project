@@ -244,7 +244,7 @@ CREATE INDEX IF NOT EXISTS idx_alert_events_user_time ON alert_events (user_id, 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('web_push', 'fcm')),
+  kind TEXT NOT NULL CHECK (kind IN ('web_push')),
   endpoint_or_token TEXT NOT NULL,
   payload_json JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

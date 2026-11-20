@@ -6,8 +6,7 @@
   "workspaces": [
     "packages/shared",
     "apps/backend",
-    "apps/web",
-    "apps/android"
+    "apps/web"
   ],
   "engines": {
     "node": ">=22.0.0",
@@ -16,13 +15,11 @@
   "scripts": {
     "dev": "npm run build -w @meridian/shared && concurrently -k -n backend,web -c cyan,green \"npm run dev -w @meridian/backend\" \"npm run dev -w @meridian/web\"",
     "build": "npm run build -w @meridian/shared && npm run build -w @meridian/backend && npm run build -w @meridian/web",
-    "typecheck": "npm run typecheck -w @meridian/shared && npm run typecheck -w @meridian/backend && npm run typecheck -w @meridian/web && npm run typecheck -w @meridian/android",
+    "typecheck": "npm run typecheck -w @meridian/shared && npm run typecheck -w @meridian/backend && npm run typecheck -w @meridian/web",
     "test": "npm run test -w @meridian/shared && npm run test -w @meridian/backend && npm run test -w @meridian/web",
     "backfill": "npm run backfill -w @meridian/backend",
     "quickstart": "node scripts/quickstart.mjs",
-    "smoke": "node scripts/smoke.mjs",
-    "android:sync": "npm run build -w @meridian/shared && npm run build -w @meridian/web && npm run sync -w @meridian/android",
-    "android:open": "npm run open -w @meridian/android"
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

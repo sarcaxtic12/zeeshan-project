@@ -1,8 +1,7 @@
 # Meridian — Live Stock, News Sentiment & AI Research Platform
 
-Meridian is a full-stack financial research platform for tracking the **Top 100 U.S.-listed equities** plus the **S&P 500 (`^GSPC`)** benchmark across **Responsive Web (PWA)** and **Android (Capacitor 6)**.
+Meridian is a full-stack financial research web platform (**installable Progressive Web App**) for tracking the **Top 100 U.S.-listed equities** plus the **S&P 500 (`^GSPC`)** benchmark across desktop and mobile browsers (including **"Add to Home Screen"** standalone app mode on phones).
 
-> **Platform scope:** Web (PWA) and Android only. iOS targets, packages, and configurations are explicitly out of scope.
 > **Disclaimer:** Market projections, sentiment analytics, and AI summaries are informational estimates only, not financial advice.
 
 ---
@@ -50,7 +49,7 @@ npm run smoke
   - **Insider & Congressional Trades:** SEC Form 4 insider buys/sells with cluster-buy detection and U.S. House/Senate STOCK Act disclosures.
   - **Investor News Stream:** Dedicated stream for activist stakes, fund letters, and notable investor commentary.
 - **Context-Aware Gemini AI Research Assistant:** Server-side `@google/genai` streaming SSE chatbot supporting Flash (`gemini-2.5-flash`) and Pro deep-analysis (`gemini-2.5-pro`) tiers, live `ScreenContextSnapshot` injection (`Viewing: NVDA · 5Y chart · ...`), 10 on-demand function-calling tools, optional Google Search grounding, tappable in-app citation links, stop-generation, and regeneration.
-- **Watchlist, Alerts, Search & Themes:** Drag-and-drop reorderable watchlist with sparklines, 7 alert rule types with Web Push (VAPID) + Android FCM dispatch, `Ctrl/Cmd + K` command palette across tickers/funds/politicians, sector treemap heatmap, earnings calendar, guest (`X-Client-Id`) + optional account sync, and 3-way `System / Dark / Light` themes.
+- **Watchlist, Alerts, Search, Themes & PWA Install:** Drag-and-drop reorderable watchlist with sparklines, 7 alert rule types with browser Web Push (VAPID) notifications, `Ctrl/Cmd + K` command palette across tickers/funds/politicians, sector treemap heatmap, earnings calendar, guest (`X-Client-Id`) + optional account sync, 3-way `System / Dark / Light` themes, and standalone home-screen PWA installability.
 
 ---
 
@@ -63,12 +62,11 @@ meridian/
 ├── apps/backend/          # @meridian/backend — Express REST API, WebSocket (/ws) + SSE (/api/stream),
 │                          #   node:sqlite / Postgres+TimescaleDB storage, Redis/memory cache, schedulers, Gemini AI
 ├── apps/web/              # @meridian/web — React 18 + Vite 6 + Tailwind CSS + VitePWA + SVG financial charts
-├── apps/android/          # @meridian/android — Capacitor 6 Android native shell (Android only; no iOS)
 ├── scripts/               # Zero-dependency Node ESM quickstart & E2E smoke test runners
 ├── start-meridian.ps1     # Windows 1-command launcher (-Open, -Smoke)
 ├── DESIGN_GUIDE.md        # Obsidian Carbon & Financial Broadsheet design system specification
 ├── docker-compose.yml     # Optional production stack (TimescaleDB + Redis + backend + web)
-├── .github/workflows/ci.yml # Node typecheck/build/test CI + Java 17 Android debug APK CI
+├── .github/workflows/ci.yml # Node typecheck/build/test CI
 ├── .env.example           # Documented environment configuration template
 └── DECISIONS.md           # Architectural, data compliance, and UI/UX design decisions
 ```
@@ -79,19 +77,18 @@ meridian/
 
 - **Node.js `>= 22.0.0`** and **npm `>= 10.0.0`** (developed and verified on **Node v26.13.1** and **npm 12.2.2**). Uses Node's built-in `node:sqlite` (`DatabaseSync`) with zero native C++ addons.
 - **Optional (Production DB/Cache):** Docker + Docker Compose for **PostgreSQL + TimescaleDB (`pg16`)** and **Redis 7**.
-- **Optional (Local Android APK/AAB Builds):** **JDK 17** and **Android Studio / Android SDK** (`ANDROID_HOME`). Automated Android CI builds run via `.github/workflows/ci.yml`.
 
 ---
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` at the repository root. **All API keys stay strictly on the server** and are never bundled into web or Android client artifacts.
+Copy `.env.example` to `.env` at the repository root. **All API keys stay strictly on the server** and are never bundled into client assets.
 
 | Variable | Scope | Default / Notes |
 |---|---|---|
 | `PORT` | Server | `4000` — HTTP & WebSocket server port |
 | `NODE_ENV` | Server | `development` (`development \| production \| test`) |
-| `CORS_ORIGIN` | Server | `http://localhost:5173,http://localhost:4173,https://localhost,capacitor://localhost,http://localhost` |
+| `CORS_ORIGIN` | Server | `http://localhost:5173,http://localhost:4173,https://localhost,http://localhost` |
 | `DATABASE_URL` | Server | Optional PostgreSQL/TimescaleDB URI; falls back to `node:sqlite` when empty |
 | `REDIS_URL` | Server | Optional Redis URI for shared cache & pub/sub; falls back to in-memory cache when empty |
 | `SQLITE_PATH` | Server | `./data/meridian.db` — SQLite database path when `DATABASE_URL` is unset |
@@ -108,7 +105,6 @@ Copy `.env.example` to `.env` at the repository root. **All API keys stay strict
 | `VAPID_PUBLIC_KEY` | Server | Optional Web Push VAPID public key (`GET /api/user/push/vapid-key`) |
 | `VAPID_PRIVATE_KEY` | Server | Optional Web Push VAPID private key |
 | `VAPID_SUBJECT` | Server | `mailto:alerts@meridian-research.example` |
-| `FCM_SERVER_KEY` | Server | Optional Firebase Cloud Messaging server key for Android push delivery |
 | `JWT_SECRET` | Server | HMAC-SHA256 signing secret for optional user account auth |
 | `VITE_API_BASE_URL` | Client | `http://localhost:4000` (Vite dev proxies `/api` and `/ws` automatically) |
 | `VITE_WS_URL` | Client | `ws://localhost:4000/ws` |
@@ -137,6 +133,20 @@ npm run dev
 ```
 
 Open **`http://localhost:5173`** in your browser. On startup, `apps/backend` also verifies 5-year history backfill and starts the 60-second central market/FX/news schedulers.
+
+---
+
+## Install on Phone Home Screen (PWA)
+
+`apps/web` is configured with `vite-plugin-pwa` (`apps/web/vite.config.ts`) to generate a Web App Manifest (`manifest.webmanifest`), home-screen icons (`/pwa-192.png`, `/pwa-512.png`), Apple/Chrome mobile standalone meta tags, and a Workbox offline service worker (`dist/sw.js` with `/sw-push.js` push notifications).
+
+Once deployed over HTTPS (or tested locally over `localhost` / LAN):
+
+- **Settings → Install App (Home Screen):** Tap the one-tap **Install Meridian** button whenever your browser exposes the native install prompt.
+- **Chrome / Edge (Phone or Desktop):** Open the browser menu → **Add to Home screen** / **Install app**.
+- **Safari (iPhone / iPad):** Tap the **Share** button → **Add to Home Screen**.
+
+Meridian opens full-screen without browser chrome, uses edge-to-edge safe-area padding, supports offline cached reads when your connection drops, and keeps your watchlist/settings synced across devices when signed in.
 
 ---
 
@@ -169,7 +179,7 @@ docker compose up -d
 
 - `postgres` (`timescale/timescaledb:latest-pg16`) automatically initializes `apps/backend/db/schema.postgres.sql` with TimescaleDB hypertables on `ohlcv_daily` and `quotes`.
 - `redis` (`redis:7-alpine`) handles shared response caching and pub/sub across instances.
-- Place an HTTPS reverse proxy (Caddy, Nginx, or cloud load balancer) in front of the web and backend services to terminate TLS (`https://` and `wss://`, required for Web Push service workers and production Android builds).
+- Place an HTTPS reverse proxy (Caddy, Nginx, or cloud load balancer) in front of the web and backend services to terminate TLS (`https://` and `wss://`, required for PWA installation and Web Push service workers).
 
 ---
 
@@ -190,44 +200,4 @@ Individual workspace checks:
 
 - `npm test -w @meridian/shared` — financial math, universe registry, and NYSE/NASDAQ market-hours tests
 - `npm test -w @meridian/backend` — storage, adapters, news/sentiment, smart money, projections, AI chat, and route integration tests
-- `npm test -w @meridian/web` — core UI, dual-currency, theme, charts, news/smart-money tables, and chat widget tests
-
----
-
-## PWA & Android App (Capacitor 6)
-
-### Progressive Web App (PWA)
-
-`apps/web` uses `vite-plugin-pwa` (`apps/web/vite.config.ts`) to emit a Web App Manifest (`manifest.webmanifest`) and Workbox service worker (`dist/sw.js` with `/sw-push.js` push handler). Serving `apps/web/dist` over HTTPS (or `localhost` in dev/preview) enables browser/Android **"Install App"** support and offline cached read fallback.
-
-### Android Build (`apps/android`)
-
-Android packaging is configured in `apps/android/capacitor.config.ts` (`appId: com.meridian.research`, `appName: Meridian`, `webDir: ../web/dist`, `androidScheme: https`) with 5 Capacitor plugins (`@capacitor/app`, `@capacitor/haptics`, `@capacitor/network`, `@capacitor/push-notifications`, `@capacitor/status-bar`), `MainActivity.kt` (`enableEdgeToEdge()` with system-bar + IME inset padding), `Theme.Material3.DayNight.NoActionBar` DayNight themes, predictive back (`android:enableOnBackInvokedCallback="true"`), and `network_security_config.xml` (HTTPS-only externally; cleartext permitted strictly for `10.0.2.2`, `localhost`, and `127.0.0.1`).
-
-1. **Sync built web assets into the native Android project:**
-
-```bash
-npm run android:sync
-```
-
-2. **Build a Debug APK** (requires JDK 17 + Android SDK / `ANDROID_HOME`; automated in `.github/workflows/ci.yml`):
-
-```bash
-cd apps/android/android
-./gradlew assembleDebug
-```
-
-Debug APK output: `apps/android/android/app/build/outputs/apk/debug/app-debug.apk`.
-
-3. **Build a Release App Bundle (AAB):**
-
-```bash
-cd apps/android/android
-./gradlew bundleRelease
-```
-
-4. **Push Notifications (FCM) & Emulator Backend URL:**
-   - For FCM push notifications, copy your Firebase `google-services.json` into `apps/android/android/app/google-services.json` (gitignored; see `apps/android/android/app/google-services.json.example`) and set `FCM_SERVER_KEY` in the backend `.env`. `apps/android/android/app/build.gradle` applies the Google Services plugin conditionally only when `google-services.json` is present.
-   - When running in the Android Emulator against a local backend on your host machine, native Android defaults to `http://10.0.2.2:4000` (configurable inside Meridian **Settings → Backend Endpoint (Android / Custom)**, or via `VITE_API_BASE_URL` for physical devices over HTTPS).
-
-See [apps/android/README.md](apps/android/README.md) for full Android Studio and Gradle details.
+- `npm test -w @meridian/web` — core UI, dual-currency, theme, charts, news/smart-money tables, PWA install, and chat widget tests

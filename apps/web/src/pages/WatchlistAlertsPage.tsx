@@ -43,7 +43,6 @@ import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { useScreenContext } from '../lib/contextBus';
 import { formatRelativeSeconds } from '../lib/format';
-import { isNativeAndroid } from '../lib/native';
 
 const RULE_TYPE_LABELS: Record<AlertRuleType, string> = {
   price_above: 'Price crosses above (USD)',
@@ -275,7 +274,7 @@ export const WatchlistAlertsPage: React.FC = () => {
 
     const channels: AlertChannel[] = ['in_app'];
     if (enablePushChannel) {
-      channels.push(isNativeAndroid() ? 'fcm' : 'web_push');
+      channels.push('web_push');
     }
 
     setCreatingRule(true);
@@ -309,7 +308,7 @@ export const WatchlistAlertsPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Web Push / FCM Status Control */}
+        {/* Web Push Status Control */}
         <div className="flex items-center gap-2">
           <span className="rounded border border-subtle bg-surface px-2.5 py-1.5 font-mono text-xs text-secondary">
             Push:{' '}
@@ -491,7 +490,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                   onChange={(e) => setEnablePushChannel(e.target.checked)}
                   className="h-4 w-4 rounded border-subtle accent-accent"
                 />
-                <span>Send Web Push / Android FCM notification</span>
+                <span>Send browser push notification</span>
               </label>
 
               {ruleFeedback && (

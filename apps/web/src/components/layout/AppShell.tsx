@@ -424,7 +424,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </main>
       </div>
 
-      {/* Mobile / Android Bottom Navigation (100% opaque, >= 48dp touch targets) */}
+      {/* Mobile Bottom Navigation (100% opaque, >= 48dp touch targets) */}
       <nav
         aria-label="Mobile bottom navigation"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-subtle bg-surface lg:hidden"

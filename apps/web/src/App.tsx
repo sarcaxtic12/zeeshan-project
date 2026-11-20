@@ -4,7 +4,6 @@ import { ChatWidget } from './components/chat/ChatWidget';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { useScreenContext } from './lib/contextBus';
-import { initNativeBridge } from './lib/native';
 import { FundProfilePage } from './pages/FundProfilePage';
 import { MarketOverviewPage } from './pages/MarketOverviewPage';
 import { NewsPage } from './pages/NewsPage';
@@ -23,32 +22,6 @@ export const App: React.FC = () => {
     navigateCitation,
     registerCitationHandler,
   } = useScreenContext();
-
-  // Android hardware back button + push action navigation bridge
-  useEffect(() => {
-    let cleanup: (() => void) | undefined;
-    void initNativeBridge({
-      onBackButton: () => {
-        if (chatOpen) {
-          setChatOpen(false);
-          return true;
-        }
-        if (location.pathname !== '/') {
-          navigate(-1);
-          return true;
-        }
-        return false;
-      },
-      onNavigateRoute: (route) => {
-        navigate(route);
-      },
-    }).then((fn) => {
-      cleanup = fn;
-    });
-    return () => {
-      cleanup?.();
-    };
-  }, [chatOpen, setChatOpen, location.pathname, navigate]);
 
   // Global citation deep-link routing from AI Research Assistant
   useEffect(() => {

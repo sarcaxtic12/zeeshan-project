@@ -59,13 +59,13 @@ const CreateAlertSchema = z.object({
   threshold: z.number().finite().nullable().optional(),
   enabled: z.boolean().optional(),
   channels: z
-    .array(z.enum(['in_app', 'web_push', 'fcm']))
+    .array(z.enum(['in_app', 'web_push']))
     .min(1)
     .optional(),
 });
 
 const PushSubscribeSchema = z.object({
-  kind: z.enum(['web_push', 'fcm']),
+  kind: z.literal('web_push'),
   subscription: z.unknown(),
 });
 

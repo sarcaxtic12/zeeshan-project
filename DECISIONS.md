@@ -14,9 +14,9 @@ This document records the engineering tradeoffs, architectural boundaries, compl
 
 ## 2. Monorepo & Cross-Target Module Resolution
 
-- **Decision:** Structure Meridian as an npm workspaces monorepo (`packages/shared`, `apps/backend`, `apps/web`, `apps/android`) with strict TypeScript (`tsconfig.base.json`).
+- **Decision:** Structure Meridian as an npm workspaces monorepo (`packages/shared`, `apps/backend`, `apps/web`) with strict TypeScript (`tsconfig.base.json`).
 - **Contract sharing:** `@meridian/shared` compiles TypeScript + JSON data to `packages/shared/dist/` (`NodeNext` ESM with `.d.ts` declarations and `.js` extension relative imports) so backend (`tsx` / Node ESM / Node CJS via Node v26 native ESM `require`) and frontend (`Vite 6` + `Vitest 3`) consume a single source of truth for types, React prop contracts (`uiProps.ts`), financial math, and NYSE/NASDAQ market-hours logic.
-- **Platform scope:** Strictly **Web (PWA) + Android (Capacitor 6)**. No `@capacitor/ios` packages, Podfiles, or Xcode configurations exist anywhere in the repository.
+- **Platform scope:** Pure responsive **Web App + Installable PWA**. Native mobile wrappers were removed (see Section 12).
 
 ---
 
@@ -58,7 +58,7 @@ This document records the engineering tradeoffs, architectural boundaries, compl
 
 ## 7. Server-Side Context-Aware Gemini AI Chatbot
 
-- **Decision:** Proxy all AI requests through the backend (`apps/backend/src/ai/` and `POST /api/chat/stream` SSE) using the official `@google/genai` SDK so `GEMINI_API_KEY` never enters web or Android bundles.
+- **Decision:** Proxy all AI requests through the backend (`apps/backend/src/ai/` and `POST /api/chat/stream` SSE) using the official `@google/genai` SDK so `GEMINI_API_KEY` never enters client bundles.
 - **Capabilities:**
   - Configurable fast (`GEMINI_MODEL_FAST=gemini-2.5-flash`) and deep (`GEMINI_MODEL_DEEP=gemini-2.5-pro`) tiers.
   - Injects a structured `ScreenContextSnapshot` (active ticker, live USD/CAD quote, chart range/stats, visible news, sentiment, projections, smart money counts) surfaced via the UI `"Viewing: ..."` context chip.
@@ -67,11 +67,10 @@ This document records the engineering tradeoffs, architectural boundaries, compl
 
 ---
 
-## 8. Android Packaging via Capacitor 6
+## 8. Standalone Installable PWA (Home Screen Web App)
 
-- **Decision:** Package `@meridian/web` for Android via **Capacitor 6** (`apps/android`) rather than maintaining a separate Kotlin/Compose UI codebase, preserving 100% feature parity across charts, dual-currency formatting, AI chat bottom sheet, and live streams while adding native Android polish (`apps/web/src/lib/native.ts` + `apps/android/android/`).
-- **Native Polish:** `MainActivity.kt` configures DayNight `enableEdgeToEdge()` with `systemBars() | ime()` inset padding; `styles.xml` / `values-night/styles.xml` extend `Theme.Material3.DayNight.NoActionBar`; `AndroidManifest.xml` enables `android:enableOnBackInvokedCallback="true"` (predictive back) and `POST_NOTIFICATIONS`; `network_security_config.xml` enforces HTTPS externally while permitting cleartext only for `10.0.2.2`, `localhost`, and `127.0.0.1`; and `app/build.gradle` applies `com.google.gms.google-services` conditionally only when `google-services.json` is present so CI/debug builds succeed without Firebase credentials.
-- **Build environment note:** Local `.apk`/`.aab` compilation requires Android SDK (`ANDROID_HOME`) and JDK 17, which are not installed on the local development host. Automated Gradle debug APK verification (`./gradlew assembleDebug --no-daemon`) is defined in `.github/workflows/ci.yml` (`android-ci` job using Temurin JDK 17 + `android-actions/setup-android@v3`).
+- **Decision:** Ship Meridian exclusively as a responsive **Web App & Progressive Web App (`@meridian/web`)** using `vite-plugin-pwa`, Workbox offline caching (`StaleWhileRevalidate` for API responses), Web Push VAPID notifications (`public/sw-push.js`), `viewport-fit=cover`, standalone Apple/Chrome home-screen meta tags, and a `beforeinstallprompt` installer hook (`usePwaInstall`).
+- **History:** An initial Capacitor 6 Android wrapper (`apps/android`) was removed at the user's request (`refactor: remove Capacitor Android wrapper...`) because the entire platform already runs in the browser and installs cleanly to a phone's home screen with standalone app behavior without maintaining native Gradle/SDK toolchains or FCM keys.
 
 ---
 
@@ -79,8 +78,8 @@ This document records the engineering tradeoffs, architectural boundaries, compl
 
 - **Visual identity:** Institutional precision fintech aesthetic avoiding generic AI-template tropes (no purple-to-blue gradients, emoji headings, or heavy glassmorphism).
 - **Color tokens (`apps/web/src/styles/tokens.css`):**
-  - **Dark mode (default):** `#090B0E` canvas, `#10141A` surface, `#161B23` elevated card, `#202734` hairline borders, `#F1F5F9` primary text, `#3B82F6` Precision Cobalt accent.
-  - **Light mode:** `#F6F7F9` canvas, `#FFFFFF` surface, `#F0F2F6` elevated card, `#E2E6EE` borders, `#0F172A` primary text, `#1D4ED8` Cobalt accent.
+  - **Dark mode (default):** `#090B0E` canvas, `#10141A` surface, `#161B23` elevated card, `#202734` hairline borders, `#F1F5F9` primary text, `#3B82F6` Precision Cobalt accent (later superseded by Section 11).
+  - **Light mode:** `#F6F7F9` canvas, `#FFFFFF` surface, `#F0F2F6` elevated card, `#E2E6EE` borders, `#0F172A` primary text, `#1D4ED8` Cobalt accent (later superseded by Section 11).
   - **Semantic signals:** Emerald gains (`#10B981` / `#059669`), Crimson losses (`#F43F5E` / `#E11D48`), Amber caution (`#F59E0B` / `#D97706`), always paired with `▲`/`▼` glyphs and `+`/`−` signs so trends never rely on color alone.
 - **Typography & motion:** `Inter` UI font paired with `JetBrains Mono` and `font-variant-numeric: tabular-nums` across all prices, FX tickers, countdowns, and tables; smooth CSS token transitions respecting `prefers-reduced-motion`; `>= 48dp` mobile tap targets; virtualized lists (`@tanstack/react-virtual`) for the 100-ticker table and news feed.
 
@@ -88,13 +87,13 @@ This document records the engineering tradeoffs, architectural boundaries, compl
 
 ## 10. Guest-First Accounts & Multi-Device Sync
 
-- **Decision:** Every client auto-provisions an anonymous guest identity via a persistent `X-Client-Id` UUID header so watchlists, alert rules, theme (`System / Dark / Light`), and primary currency (`USD / CAD`) work immediately with zero sign-up friction. Optional email/password accounts (`scrypt` salted hashes + HMAC-SHA256 JWTs) let users sync preferences across Web and Android.
+- **Decision:** Every client auto-provisions an anonymous guest identity via a persistent `X-Client-Id` UUID header so watchlists, alert rules, theme (`System / Dark / Light`), and primary currency (`USD / CAD`) work immediately with zero sign-up friction. Optional email/password accounts (`scrypt` salted hashes + HMAC-SHA256 JWTs) let users sync preferences across desktop and mobile browsers.
 
 ---
 
 ## 11. Obsidian Carbon & Financial Broadsheet Design Overhaul + 1-Command DX Runner
 
-- **Visual System Revision (`DESIGN_GUIDE.md`):** Refined the initial cobalt/slate theme (Section 9) into an intentional, editorial-terminal visual system across web (`apps/web/src/styles/tokens.css`, `tailwind.config.ts`) and Android (`apps/android/capacitor.config.ts`, `res/values/{colors,styles}.xml`, `res/values-night/styles.xml`, `apps/web/src/lib/native.ts`):
+- **Visual System Revision (`DESIGN_GUIDE.md`):** Refined the initial cobalt/slate theme (Section 9) into an intentional, editorial-terminal visual system across `apps/web/src/styles/tokens.css` and `tailwind.config.ts`:
   - **Obsidian Carbon (Dark — Default):** `#0B0C0E` canvas, `#121417` surface, `#181B20` elevated, `#242830` hairlines, `#F2F3F5` primary ink, **Signal Copper (`#D9822B`)** accent with `#0B0C0E` `--accent-fg` for WCAG AAA button contrast.
   - **Financial Broadsheet (Light):** `#F5F3EE` warm newsprint canvas, `#FFFFFF` surface, `#ECE9E2` elevated, `#DDD8CE` hairlines, `#141619` ink, **Burnt Copper (`#B45309`)** accent with `#FFFFFF` `--accent-fg`.
   - **Typography:** `IBM Plex Sans` + `IBM Plex Mono` (`tabular-nums`) across quotes, FX readouts, countdowns, and tables.

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { AlertChannel, AlertEvent, AlertRule, AlertRuleType } from '@meridian/shared';
 import { apiDelete, apiGet, apiPost } from '../lib/api';
-import { registerAndroidPushNotifications, isNativeAndroid } from '../lib/native';
 import { onRealtimeAlert } from './useLiveQuotes';
 
 export interface AlertsStoreState {
@@ -107,7 +106,6 @@ export type PushPermissionStatus =
 export function useAlerts() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const [pushStatus, setPushStatus] = useState<PushPermissionStatus>(() => {
-    if (isNativeAndroid()) return 'default';
     if (typeof Notification === 'undefined') return 'unsupported';
     return Notification.permission;
   });
@@ -185,15 +183,6 @@ export function useAlerts() {
   }, []);
 
   const enablePushNotifications = useCallback(async (): Promise<boolean> => {
-    if (isNativeAndroid()) {
-      const token = await registerAndroidPushNotifications();
-      if (token) {
-        setPushStatus('granted');
-        return true;
-      }
-      return false;
-    }
-
     if (typeof Notification === 'undefined') {
       setPushStatus('unsupported');
       return false;

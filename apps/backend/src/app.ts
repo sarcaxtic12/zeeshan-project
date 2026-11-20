@@ -70,7 +70,6 @@ function isOriginAllowed(
   if (
     origin.startsWith('http://localhost:') ||
     origin.startsWith('http://127.0.0.1:') ||
-    origin === 'capacitor://localhost' ||
     origin === 'http://localhost' ||
     origin === 'https://localhost'
   ) {

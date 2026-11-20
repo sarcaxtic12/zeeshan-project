@@ -20,7 +20,7 @@ export type AlertRuleType =
   | 'congress_trade'
   | 'sentiment_flip';
 
-export type AlertChannel = 'in_app' | 'web_push' | 'fcm';
+export type AlertChannel = 'in_app' | 'web_push';
 
 export interface AlertRule {
   id: string;

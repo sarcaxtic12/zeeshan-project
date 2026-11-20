@@ -1,5 +1,3 @@
-import { Capacitor } from '@capacitor/core';
-
 const CLIENT_ID_KEY = 'meridian:clientId';
 const AUTH_TOKEN_KEY = 'meridian:authToken';
 const API_BASE_OVERRIDE_KEY = 'meridian:apiBaseUrl';
@@ -126,14 +124,6 @@ export function getApiBaseUrl(): string {
   );
   if (envUrl) {
     return envUrl;
-  }
-
-  try {
-    if (Capacitor.isNativePlatform()) {
-      return 'http://10.0.2.2:4000';
-    }
-  } catch {
-    // ignore outside Capacitor runtime
   }
 
   return '';
