@@ -89,3 +89,18 @@ This document records the engineering tradeoffs, architectural boundaries, compl
 ## 10. Guest-First Accounts & Multi-Device Sync
 
 - **Decision:** Every client auto-provisions an anonymous guest identity via a persistent `X-Client-Id` UUID header so watchlists, alert rules, theme (`System / Dark / Light`), and primary currency (`USD / CAD`) work immediately with zero sign-up friction. Optional email/password accounts (`scrypt` salted hashes + HMAC-SHA256 JWTs) let users sync preferences across Web and Android.
+
+---
+
+## 11. Obsidian Carbon & Financial Broadsheet Design Overhaul + 1-Command DX Runner
+
+- **Visual System Revision (`DESIGN_GUIDE.md`):** Refined the initial cobalt/slate theme (Section 9) into an intentional, editorial-terminal visual system across web (`apps/web/src/styles/tokens.css`, `tailwind.config.ts`) and Android (`apps/android/capacitor.config.ts`, `res/values/{colors,styles}.xml`, `res/values-night/styles.xml`, `apps/web/src/lib/native.ts`):
+  - **Obsidian Carbon (Dark — Default):** `#0B0C0E` canvas, `#121417` surface, `#181B20` elevated, `#242830` hairlines, `#F2F3F5` primary ink, **Signal Copper (`#D9822B`)** accent with `#0B0C0E` `--accent-fg` for WCAG AAA button contrast.
+  - **Financial Broadsheet (Light):** `#F5F3EE` warm newsprint canvas, `#FFFFFF` surface, `#ECE9E2` elevated, `#DDD8CE` hairlines, `#141619` ink, **Burnt Copper (`#B45309`)** accent with `#FFFFFF` `--accent-fg`.
+  - **Typography:** `IBM Plex Sans` + `IBM Plex Mono` (`tabular-nums`) across quotes, FX readouts, countdowns, and tables.
+- **Anti-AI-Slop & Layout Hardening:**
+  - Eliminated all CSS/SVG gradients (`linear-gradient`, `<linearGradient>`) in favor of crisp strokes, flat `fillOpacity="0.06"` area washes, and flat opacity `.skeleton-shimmer` pulses.
+  - Removed all `backdrop-blur-*` and translucent header/nav bars (`bg-surface/95`), ensuring opaque 1px-bordered navigation chrome and single-row `56px` telemetry alignment (`whitespace-nowrap shrink-0`).
+  - Standardized sharp architectural geometry (`2px`/`4px`/`6px` radii), compact fixed-height `<select>` controls (`.meridian-select`), zero decorative emojis/sparkles, single-source top-bar Research AI trigger on mobile (`< 1024px`) so floating triggers never overlap table rows, React `ErrorBoundary` wrapping route outlets, and strict unconditional React Hook ordering before early loading returns in `HistoricalChart`.
+- **1-Command DX Quickstart & Smoke Runner:**
+  - Added zero-dependency Node ESM scripts (`scripts/quickstart.mjs`, `scripts/smoke.mjs`), `start-meridian.ps1`, and root npm scripts (`npm run quickstart`, `npm run smoke`) leveraging Node's built-in `node:sqlite`, `fetch`, and `WebSocket` so first-time users and CI/local testers can bootstrap `.env`, verify/backfill 5-year 100-ticker + `^GSPC` history, launch backend + web, or execute a full end-to-end typecheck/test/PWA-build/REST/WebSocket verification suite in one command.

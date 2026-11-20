@@ -319,7 +319,7 @@ export const WatchlistAlertsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void enablePushNotifications()}
-              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover lg:min-h-[42px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-accent px-3 text-xs font-semibold text-accent-fg hover:bg-accent-hover lg:min-h-[40px]"
             >
               <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
               Enable Push Alerts
@@ -345,7 +345,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                   value={addTickerChoice}
                   onChange={(e) => setAddTickerChoice(e.target.value)}
                   aria-label="Select ticker to add to watchlist"
-                  className="h-10 rounded-md border border-subtle bg-input px-2.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                  className="h-10 max-w-[210px] self-center rounded border border-strong bg-input px-2.5 py-0 font-mono text-xs leading-normal text-primary focus:border-accent focus:outline-none sm:max-w-[260px] md:h-9"
                 >
                   {availableToAdd.map((t) => (
                     <option key={t.symbol} value={t.symbol}>
@@ -356,7 +356,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => addSymbol(addTickerChoice)}
-                  className="inline-flex h-12 items-center gap-1 rounded-md bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover lg:h-10"
+                  className="inline-flex h-10 shrink-0 items-center gap-1 rounded bg-accent px-3 text-xs font-semibold text-accent-fg hover:bg-accent-hover md:h-9"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Add
@@ -426,7 +426,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     id="alert-symbol"
                     value={alertSymbol}
                     onChange={(e) => setAlertSymbol(e.target.value)}
-                    className="h-11 w-full rounded-md border border-subtle bg-input px-3 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                    className="h-10 w-full self-center rounded border border-strong bg-input px-3 py-0 font-mono text-xs leading-normal text-primary focus:border-accent focus:outline-none md:h-9"
                   >
                     {TICKERS.map((t) => (
                       <option key={t.symbol} value={t.symbol}>
@@ -449,7 +449,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     onChange={(e) =>
                       setAlertType(e.target.value as AlertRuleType)
                     }
-                    className="h-11 w-full rounded-md border border-subtle bg-input px-3 text-xs text-primary focus:border-accent focus:outline-none"
+                    className="h-10 w-full self-center rounded border border-strong bg-input px-3 py-0 text-xs leading-normal text-primary focus:border-accent focus:outline-none md:h-9"
                   >
                     {(Object.keys(RULE_TYPE_LABELS) as AlertRuleType[]).map(
                       (key) => (
@@ -503,7 +503,7 @@ export const WatchlistAlertsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={creatingRule}
-                className="inline-flex min-h-[48px] w-full items-center justify-center rounded-md bg-accent px-4 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded bg-accent px-4 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-60"
               >
                 {creatingRule ? 'Saving Rule…' : 'Create Alert Rule'}
               </button>
@@ -522,7 +522,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 {rules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="flex items-center justify-between gap-3 rounded-md border border-subtle bg-elevated/50 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-3 rounded border border-subtle bg-elevated px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -564,7 +564,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 Triggered Alert History
               </h2>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-loss-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-loss-text">
+                <span className="rounded-sm bg-loss-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-loss-text">
                   {unreadCount} unread
                 </span>
               )}
@@ -580,10 +580,10 @@ export const WatchlistAlertsPage: React.FC = () => {
                 {events.map((evt) => (
                   <div
                     key={evt.id}
-                    className={`rounded-md border p-3 text-xs ${
+                    className={`rounded border p-3 text-xs ${
                       evt.read
-                        ? 'border-subtle bg-elevated/30'
-                        : 'border-accent/40 bg-accent-soft/30'
+                        ? 'border-subtle bg-elevated'
+                        : 'border-accent/40 bg-accent-soft'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">

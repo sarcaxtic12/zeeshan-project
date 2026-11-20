@@ -24,7 +24,7 @@ export async function syncNativeStatusBar(
       style: resolvedTheme === 'dark' ? Style.Dark : Style.Light,
     });
     await StatusBar.setBackgroundColor({
-      color: resolvedTheme === 'dark' ? '#090B0E' : '#F6F7F9',
+      color: resolvedTheme === 'dark' ? '#0B0C0E' : '#F5F3EE',
     });
   } catch {
     // ignore on platforms without StatusBar

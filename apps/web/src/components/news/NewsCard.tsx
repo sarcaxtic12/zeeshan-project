@@ -123,7 +123,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
     <article
       id={`news-cluster-${cluster.clusterId}`}
       data-article-id={rep.id}
-      className="rounded-xl border p-4 transition-colors"
+      className="rounded border p-4 transition-colors"
       style={{
         ...SURFACE_CARD_STYLE,
         borderColor: highlighted ? 'var(--accent)' : 'var(--border-subtle)',
@@ -228,7 +228,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
       {/* Expandable Multi-Source Outlet Credits */}
       {sourcesExpanded && sourceCredits.length > 0 && (
         <div
-          className="mt-3 rounded-lg border p-2.5 text-xs"
+          className="mt-3 rounded border p-2.5 text-xs"
           style={ELEVATED_CARD_STYLE}
         >
           <div

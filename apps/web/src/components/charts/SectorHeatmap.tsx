@@ -29,6 +29,38 @@ interface SectorLayout {
   }>;
 }
 
+const SECTOR_ABBR: Record<string, { medium: string; short: string }> = {
+  'Information Technology': { medium: 'Info Tech', short: 'Tech' },
+  Technology: { medium: 'Tech', short: 'Tech' },
+  'Communication Services': { medium: 'Comm Svcs', short: 'Comm' },
+  'Consumer Discretionary': { medium: 'Cons Disc', short: 'Disc' },
+  'Consumer Staples': { medium: 'Cons Stpl', short: 'Stpl' },
+  'Health Care': { medium: 'Health Care', short: 'Health' },
+  Healthcare: { medium: 'Health', short: 'Health' },
+  Financials: { medium: 'Financials', short: 'Fin' },
+  'Financial Services': { medium: 'Financials', short: 'Fin' },
+  Industrials: { medium: 'Industrials', short: 'Ind' },
+  Energy: { medium: 'Energy', short: 'Engy' },
+  Materials: { medium: 'Materials', short: 'Mat' },
+  'Basic Materials': { medium: 'Materials', short: 'Mat' },
+  Utilities: { medium: 'Utilities', short: 'Util' },
+  'Real Estate': { medium: 'Real Estate', short: 'REIT' },
+};
+
+function pickSectorHeaderLabel(sectorName: string, availWidth: number): string {
+  const clean = sectorName.trim();
+  if (availWidth >= clean.length * 6.4 + 12) return clean;
+  const abbr = SECTOR_ABBR[clean];
+  if (abbr) {
+    if (availWidth >= abbr.medium.length * 6.2 + 10) return abbr.medium;
+    if (availWidth >= abbr.short.length * 5.8 + 8) return abbr.short;
+  }
+  if (availWidth >= 42) {
+    return clean.slice(0, Math.max(3, Math.floor((availWidth - 8) / 6)));
+  }
+  return '';
+}
+
 function tileBackground(changePct: number): string {
   const clamped = Math.max(-5, Math.min(5, changePct));
   const intensity = Math.abs(clamped) / 5; // 0 .. 1
@@ -36,11 +68,11 @@ function tileBackground(changePct: number): string {
     return 'var(--bg-elevated)';
   }
   if (clamped > 0) {
-    const alpha = (0.18 + intensity * 0.42).toFixed(2);
-    return `rgba(16, 185, 129, ${alpha})`;
+    const alpha = (0.12 + intensity * 0.22).toFixed(2);
+    return `rgba(31, 169, 113, ${alpha})`;
   }
-  const alpha = (0.18 + intensity * 0.42).toFixed(2);
-  return `rgba(244, 63, 94, ${alpha})`;
+  const alpha = (0.12 + intensity * 0.22).toFixed(2);
+  return `rgba(224, 79, 95, ${alpha})`;
 }
 
 export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
@@ -54,8 +86,8 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
   const [hoveredStock, setHoveredStock] = useState<HeatmapStock | null>(null);
 
   const canvasWidth = Math.max(320, width - 32);
-  const canvasHeight = canvasWidth < 520 ? 520 : 420;
-  const headerHeight = 20;
+  const canvasHeight =
+    canvasWidth < 520 ? 540 : canvasWidth >= 1100 ? 480 : 430;
 
   const sectorLayouts: SectorLayout[] = useMemo(() => {
     if (!sectors || sectors.length === 0) return [];
@@ -73,6 +105,7 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
     );
 
     return sectorRects.map((rect) => {
+      const headerHeight = rect.height < 56 ? 16 : 20;
       const innerX = rect.x + 2;
       const innerY = rect.y + headerHeight;
       const innerW = Math.max(0, rect.width - 4);
@@ -117,7 +150,7 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
   return (
     <section
       ref={containerRef}
-      className="rounded-xl border p-4"
+      className="rounded border p-4"
       style={SURFACE_CARD_STYLE}
       aria-label="S&P market cap sector heatmap"
     >
@@ -135,16 +168,17 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
           style={TABULAR_STYLE}
         >
           <span
-            className="rounded border px-1.5 py-0.5 font-medium"
+            className="rounded-sm border px-1.5 py-0.5 font-medium"
             style={{
-              backgroundColor: 'rgba(244, 63, 94, 0.50)',
+              backgroundColor: 'rgba(224, 79, 95, 0.30)',
               borderColor: 'var(--border-subtle)',
+              color: 'var(--loss-text, var(--loss))',
             }}
           >
             ▼ -3%+
           </span>
           <span
-            className="rounded border px-1.5 py-0.5 font-medium"
+            className="rounded-sm border px-1.5 py-0.5 font-medium"
             style={{
               backgroundColor: 'var(--bg-elevated)',
               borderColor: 'var(--border-subtle)',
@@ -154,10 +188,11 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
             0.0%
           </span>
           <span
-            className="rounded border px-1.5 py-0.5 font-medium"
+            className="rounded-sm border px-1.5 py-0.5 font-medium"
             style={{
-              backgroundColor: 'rgba(16, 185, 129, 0.50)',
+              backgroundColor: 'rgba(31, 169, 113, 0.30)',
               borderColor: 'var(--border-subtle)',
+              color: 'var(--gain-text, var(--gain))',
             }}
           >
             ▲ +3%+
@@ -167,13 +202,13 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
 
       {/* Hovered Ticker Inspector Bar */}
       <div
-        className="mb-2.5 flex min-h-[34px] flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs"
+        className="mb-2.5 flex min-h-[34px] flex-wrap items-center justify-between gap-2 rounded border px-3 py-1.5 text-xs"
         style={{ ...ELEVATED_CARD_STYLE, ...TABULAR_STYLE }}
       >
         {hoveredStock ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold">{hoveredStock.symbol}</span>
+              <span className="font-mono font-bold">{hoveredStock.symbol}</span>
               <span style={{ color: 'var(--text-secondary)' }}>
                 {hoveredStock.name} · {hoveredStock.sector}
               </span>
@@ -209,7 +244,7 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
 
       {sectorLayouts.length === 0 ? (
         <div
-          className="flex h-64 items-center justify-center rounded-lg border text-xs"
+          className="flex h-64 items-center justify-center rounded border text-xs"
           style={{
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-secondary)',
@@ -219,7 +254,7 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
         </div>
       ) : (
         <div
-          className="relative w-full overflow-hidden rounded-lg border"
+          className="relative w-full overflow-hidden rounded border"
           style={{
             height: canvasHeight,
             borderColor: 'var(--border-subtle)',
@@ -229,7 +264,17 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
         >
           {sectorLayouts.map((layout) => {
             const secPos = layout.sector.avgChangePct >= 0;
-            const showHeaderAvg = layout.width > 125;
+            const compactHeader = layout.height < 56;
+            const showHeaderAvg = layout.width >= 132;
+            const availTextW = showHeaderAvg
+              ? layout.width - 58
+              : layout.width - 6;
+            const headerLabel = pickSectorHeaderLabel(
+              layout.sector.sector,
+              availTextW,
+            );
+            const sectorTooltip = `${layout.sector.sector} (${secPos ? '▲ +' : '▼ '}${layout.sector.avgChangePct.toFixed(2)}%)`;
+
             return (
               <div
                 key={layout.sector.sector}
@@ -245,16 +290,24 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
               >
                 {/* Sector Header */}
                 <div
-                  className="flex h-5 items-center justify-between gap-1 px-1.5 text-[10px] font-semibold uppercase tracking-wide"
+                  title={sectorTooltip}
+                  className={`flex items-center justify-between gap-1 font-semibold uppercase tracking-wide ${
+                    compactHeader ? 'h-4 text-[9px]' : 'h-5 text-[10px]'
+                  } ${layout.width < 90 ? 'px-1' : 'px-1.5'}`}
                   style={{
                     backgroundColor: 'var(--bg-elevated)',
                     color: 'var(--text-secondary)',
                     ...TABULAR_STYLE,
                   }}
                 >
-                  <span className="truncate">{layout.sector.sector}</span>
+                  {headerLabel ? (
+                    <span className="whitespace-nowrap">{headerLabel}</span>
+                  ) : (
+                    <span aria-label={layout.sector.sector} />
+                  )}
                   {showHeaderAvg && (
                     <span
+                      className="whitespace-nowrap"
                       style={{
                         color: secPos
                           ? 'var(--gain-text, var(--gain))'
@@ -274,9 +327,6 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
                   const pos = stock.changePct >= 0;
                   const arrow = pos ? '▲' : '▼';
                   const sign = pos ? '+' : '';
-                  const showTicker = sw >= 34 && sh >= 20;
-                  const showPct = sw >= 42 && sh >= 32;
-                  const showPrice = sw >= 74 && sh >= 54;
                   const priceLabel =
                     primaryCurrency === 'CAD'
                       ? formatCurrency(stock.priceCad, 'CAD')
@@ -284,6 +334,21 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
                   const pctText = formatSignedPercent(stock.changePct, {
                     withArrow: true,
                   });
+                  const pctLabel = `${arrow} ${sign}${stock.changePct.toFixed(2)}%`;
+
+                  const symbolFontSize =
+                    sw >= 82 && sh >= 50 ? 12 : sw >= 48 && sh >= 28 ? 10.5 : 9;
+                  const minSymbolWidth =
+                    stock.symbol.length * (symbolFontSize * 0.62) + 6;
+                  const showTicker = sw >= minSymbolWidth && sh >= 16;
+                  const showPct =
+                    showTicker &&
+                    sw >= Math.max(60, pctLabel.length * 6.1 + 8) &&
+                    sh >= 36;
+                  const showPrice =
+                    showPct &&
+                    sw >= Math.max(76, priceLabel.length * 6 + 10) &&
+                    sh >= 54;
 
                   return (
                     <button
@@ -292,6 +357,7 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
                       onClick={() => onSelectTicker(stock.symbol)}
                       onMouseEnter={() => setHoveredStock(stock)}
                       onFocus={() => setHoveredStock(stock)}
+                      title={`${stock.symbol} · ${stock.name} (${pctText}, ${priceLabel})`}
                       aria-label={`${stock.symbol}, ${stock.name}, ${pctText}, ${priceLabel}`}
                       className="absolute flex flex-col items-center justify-center overflow-hidden border p-0.5 text-center transition-opacity hover:opacity-90 focus-visible:z-10"
                       style={{
@@ -307,30 +373,27 @@ export const SectorHeatmap: React.FC<SectorHeatmapProps> = ({
                     >
                       {showTicker && (
                         <span
-                          className="max-w-full truncate font-bold leading-tight"
-                          style={{
-                            fontSize: sw >= 76 && sh >= 48 ? 12 : 10,
-                          }}
+                          className="whitespace-nowrap font-mono font-bold leading-tight"
+                          style={{ fontSize: symbolFontSize }}
                         >
                           {stock.symbol}
                         </span>
                       )}
                       {showPct && (
                         <span
-                          className="max-w-full truncate text-[10px] font-semibold leading-tight"
+                          className="whitespace-nowrap text-[10px] font-semibold leading-tight"
                           style={{
                             color: pos
                               ? 'var(--gain-text, var(--gain))'
                               : 'var(--loss-text, var(--loss))',
                           }}
                         >
-                          {arrow} {sign}
-                          {stock.changePct.toFixed(2)}%
+                          {pctLabel}
                         </span>
                       )}
                       {showPrice && (
                         <span
-                          className="mt-0.5 max-w-full truncate text-[9.5px]"
+                          className="mt-0.5 whitespace-nowrap text-[9.5px]"
                           style={{ color: 'var(--text-secondary)' }}
                         >
                           {priceLabel}

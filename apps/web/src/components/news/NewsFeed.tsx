@@ -216,7 +216,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
     >
       {/* Filter Toolbar */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
+        className="flex flex-wrap items-center justify-between gap-2 rounded border p-3"
         style={SURFACE_CARD_STYLE}
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -227,7 +227,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {/* Sentiment Pills */}
           <div
-            className="inline-flex rounded-md border p-0.5"
+            className="inline-flex rounded border p-0.5"
             style={ELEVATED_CARD_STYLE}
             role="group"
             aria-label="Filter by sentiment"
@@ -240,10 +240,10 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                   type="button"
                   onClick={() => emitFilters({ sentiment: s })}
                   aria-pressed={active}
-                  className="min-h-[48px] md:min-h-[30px] rounded px-2.5 py-1 text-xs font-medium capitalize"
+                  className="min-h-[48px] md:min-h-[30px] rounded-sm px-2.5 py-1 text-xs font-medium capitalize"
                   style={{
                     backgroundColor: active ? 'var(--accent)' : 'transparent',
-                    color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                    color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
                   }}
                 >
                   {s}
@@ -257,10 +257,10 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
             aria-label="Filter by news source"
             value={localSource}
             onChange={(e) => emitFilters({ source: e.target.value })}
-            className="min-h-[48px] md:min-h-[34px] rounded-md border px-2.5 py-1 text-xs"
+            className="h-12 md:h-9 py-0 leading-normal rounded border px-2.5 text-xs"
             style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-strong)',
               color: 'var(--text-primary)',
             }}
           >
@@ -279,10 +279,10 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
             onChange={(e) =>
               emitFilters({ impactTag: e.target.value as ImpactTag | 'all' })
             }
-            className="min-h-[48px] md:min-h-[34px] rounded-md border px-2.5 py-1 text-xs"
+            className="h-12 md:h-9 py-0 leading-normal rounded border px-2.5 text-xs"
             style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-strong)',
               color: 'var(--text-primary)',
             }}
           >
@@ -299,10 +299,10 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
             aria-label="Filter by time window"
             value={localTimeWindow}
             onChange={(e) => emitFilters({ timeWindow: e.target.value })}
-            className="min-h-[48px] md:min-h-[34px] rounded-md border px-2.5 py-1 text-xs"
+            className="h-12 md:h-9 py-0 leading-normal rounded border px-2.5 text-xs"
             style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-strong)',
               color: 'var(--text-primary)',
             }}
           >
@@ -315,17 +315,18 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
         </div>
       </div>
 
-      {/* Sticky Non-Jumping "N new stories — Tap to load" Pill */}
+      {/* Sticky Non-Jumping "N new stories — Tap to load" Bar */}
       {pendingNewCount > 0 && (
         <div className="sticky top-2 z-20 flex justify-center pointer-events-none">
           <button
             type="button"
             onClick={() => onLoadPendingNew?.()}
-            className="pointer-events-auto inline-flex min-h-[48px] md:min-h-[40px] items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold shadow-md transition-transform hover:scale-[1.01]"
+            className="pointer-events-auto inline-flex min-h-[48px] md:min-h-[40px] items-center gap-2 rounded border px-4 py-1.5 text-xs font-semibold transition-transform hover:scale-[1.01]"
             style={{
               backgroundColor: 'var(--accent)',
               borderColor: 'var(--accent)',
-              color: '#FFFFFF',
+              color: 'var(--accent-fg)',
+              boxShadow: 'var(--shadow-overlay)',
               ...TABULAR_STYLE,
             }}
           >
@@ -344,14 +345,14 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="h-32 animate-pulse rounded-xl border p-4"
-              style={SURFACE_CARD_STYLE}
+              className="h-32 skeleton-shimmer rounded border p-4"
+              style={{ borderColor: 'var(--border-subtle)' }}
             />
           ))}
         </div>
       ) : filteredClusters.length === 0 ? (
         <div
-          className="rounded-xl border p-8 text-center text-xs"
+          className="rounded border p-8 text-center text-xs"
           style={{ ...SURFACE_CARD_STYLE, color: 'var(--text-secondary)' }}
         >
           No news stories match the selected filters.
@@ -421,7 +422,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
       {/* Article Detail Modal / Drawer */}
       {modalCluster && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="article-modal-title"
@@ -431,14 +432,14 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           }}
         >
           <div
-            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border p-5 shadow-xl sm:rounded-xl"
-            style={SURFACE_CARD_STYLE}
+            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-md border p-5 sm:rounded"
+            style={{ ...SURFACE_CARD_STYLE, boxShadow: 'var(--shadow-overlay)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-start justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span
-                  className="rounded border px-2 py-0.5 font-semibold"
+                  className="rounded-sm border px-2 py-0.5 font-semibold"
                   style={{ ...ELEVATED_CARD_STYLE, color: 'var(--accent)' }}
                 >
                   {modalCluster.impactTag}
@@ -459,7 +460,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                   onClearHighlight?.();
                 }}
                 aria-label="Close article details"
-                className="inline-flex min-h-[48px] min-w-[48px] md:min-h-[40px] md:min-w-[40px] items-center justify-center rounded-lg border"
+                className="inline-flex min-h-[48px] min-w-[48px] md:min-h-[40px] md:min-w-[40px] items-center justify-center rounded border"
                 style={ELEVATED_CARD_STYLE}
               >
                 <X className="h-4 w-4" />
@@ -502,7 +503,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
 
             {/* Credited Sources */}
             <div
-              className="mt-4 rounded-lg border p-3"
+              className="mt-4 rounded border p-3"
               style={ELEVATED_CARD_STYLE}
             >
               <div
@@ -546,8 +547,8 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                 href={modalCluster.representativeArticle.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold"
-                style={{ backgroundColor: 'var(--accent)', color: '#FFFFFF' }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded px-4 py-2 text-xs font-semibold"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
                 <span>Open at {modalCluster.representativeArticle.source}</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

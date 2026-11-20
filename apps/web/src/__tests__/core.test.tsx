@@ -12,7 +12,9 @@ import {
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DualPrice } from '../components/common/DualPrice';
+import { ErrorBoundary } from '../components/common/ErrorBoundary';
 import { PositionCalculator } from '../components/common/PositionCalculator';
+import { Sparkline } from '../components/common/Sparkline';
 import { AppShell } from '../components/layout/AppShell';
 import { CommandPalette } from '../components/layout/CommandPalette';
 import {
@@ -60,7 +62,7 @@ describe('Meridian Frontend Core', () => {
       meta.setAttribute('name', 'theme-color');
       document.head.appendChild(meta);
     }
-    meta.setAttribute('content', '#090B0E');
+    meta.setAttribute('content', '#0B0C0E');
     resetPreferencesForTests();
   });
 
@@ -178,7 +180,7 @@ describe('Meridian Frontend Core', () => {
       document
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute('content'),
-    ).toBe('#F6F7F9');
+    ).toBe('#F5F3EE');
 
     // Click System (OS prefers light -> resolves light)
     fireEvent.click(screen.getByRole('button', { name: /System Match OS/i }));
@@ -195,7 +197,7 @@ describe('Meridian Frontend Core', () => {
       document
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute('content'),
-    ).toBe('#090B0E');
+    ).toBe('#0B0C0E');
   });
 
   it('filters tickers and 13F funds in CommandPalette and displays market status & FX in AppShell', () => {
@@ -419,5 +421,38 @@ describe('Meridian Frontend Core', () => {
     expect(formatMarketCap(485.2)).toBe('$485.2B');
     expect(formatCountdown(3665)).toBe('01:01:05');
     expect(formatRelativeSeconds(1000, 16_000)).toBe('15s ago');
+  });
+
+  it('renders Sparkline without SVG gradients and recovers cleanly in ErrorBoundary', () => {
+    const { container } = render(
+      <Sparkline data={[100, 102, 101, 106]} label="NVDA trend" />,
+    );
+    expect(container.querySelector('linearGradient')).toBeNull();
+    expect(container.querySelectorAll('path').length).toBeGreaterThanOrEqual(2);
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let shouldThrow = true;
+    const MaybeBroken: React.FC = () => {
+      if (shouldThrow) {
+        throw new Error('Chart render glitch');
+      }
+      return <div>Recovered Workspace</div>;
+    };
+
+    render(
+      <ErrorBoundary>
+        <MaybeBroken />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'View Rendering Interrupted',
+    );
+    expect(screen.getByText('Chart render glitch')).toBeInTheDocument();
+
+    shouldThrow = false;
+    fireEvent.click(screen.getByRole('button', { name: /Retry View/i }));
+    expect(screen.getByText('Recovered Workspace')).toBeInTheDocument();
+    errSpy.mockRestore();
   });
 });

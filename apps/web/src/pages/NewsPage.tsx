@@ -95,7 +95,7 @@ export const NewsPage: React.FC = () => {
       if (since) {
         qs.set('since', since);
       }
-      qs.set('limit', '60');
+      qs.set('limit', '100');
 
       const res = await apiGet<NewsFeedResponse>(`/api/news?${qs.toString()}`);
       setClusters(res.clusters ?? []);
@@ -214,7 +214,7 @@ export const NewsPage: React.FC = () => {
     <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
       {/* Page Header */}
       <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+        className="flex flex-wrap items-center justify-between gap-3 rounded border p-4"
         style={SURFACE_CARD_STYLE}
       >
         <div>
@@ -247,10 +247,10 @@ export const NewsPage: React.FC = () => {
               onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
               placeholder="Filter ticker (e.g. NVDA)"
               aria-label="Filter news by ticker"
-              className="min-h-[48px] md:min-h-[36px] w-44 rounded-lg border pl-8 pr-2.5 text-xs outline-none"
+              className="h-12 md:h-9 w-44 rounded border pl-8 pr-2.5 text-xs outline-none"
               style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-input)',
+                borderColor: 'var(--border-strong)',
                 color: 'var(--text-primary)',
               }}
             />
@@ -259,7 +259,7 @@ export const NewsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => void loadFeed()}
-            className="inline-flex min-h-[48px] md:min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium"
+            className="inline-flex h-12 md:h-9 items-center gap-1.5 rounded border px-3 text-xs font-medium"
             style={ELEVATED_CARD_STYLE}
           >
             <RefreshCw
@@ -273,7 +273,7 @@ export const NewsPage: React.FC = () => {
 
       {/* Source & Sentiment Summary Bar */}
       <div
-        className="grid gap-3 rounded-xl border p-3.5 md:grid-cols-12"
+        className="grid gap-3 rounded border p-3.5 md:grid-cols-12"
         style={SURFACE_CARD_STYLE}
       >
         <div className="space-y-1.5 md:col-span-5">
@@ -282,7 +282,9 @@ export const NewsPage: React.FC = () => {
             style={TABULAR_STYLE}
           >
             <span className="font-semibold">
-              Sentiment Distribution ({total} clusters)
+              {total > clusters.length
+                ? `Sentiment Distribution (shown: ${clusters.length} of ${total})`
+                : `Sentiment Distribution (${clusters.length} ${clusters.length === 1 ? 'cluster' : 'clusters'})`}
             </span>
             {updatedAt && (
               <span style={{ color: 'var(--text-secondary)' }}>
@@ -291,7 +293,7 @@ export const NewsPage: React.FC = () => {
             )}
           </div>
           <div
-            className="flex h-2.5 w-full overflow-hidden rounded-full border"
+            className="flex h-2.5 w-full overflow-hidden rounded-sm border"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             <div
@@ -347,7 +349,10 @@ export const NewsPage: React.FC = () => {
                 selectedSource === 'all'
                   ? 'var(--accent)'
                   : 'var(--border-subtle)',
-              color: selectedSource === 'all' ? '#FFFFFF' : 'var(--text-primary)',
+              color:
+                selectedSource === 'all'
+                  ? 'var(--accent-fg)'
+                  : 'var(--text-primary)',
             }}
           >
             All
@@ -364,7 +369,7 @@ export const NewsPage: React.FC = () => {
                   ...TABULAR_STYLE,
                   backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
                   borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                  color: active ? '#FFFFFF' : 'var(--text-primary)',
+                  color: active ? 'var(--accent-fg)' : 'var(--text-primary)',
                 }}
               >
                 {src} ({cnt})
@@ -376,7 +381,7 @@ export const NewsPage: React.FC = () => {
 
       {errorMsg && (
         <div
-          className="rounded-xl border px-4 py-3 text-xs"
+          className="rounded border px-4 py-3 text-xs"
           style={{
             borderColor: 'var(--loss)',
             backgroundColor: 'var(--loss-soft, rgba(244, 63, 94, 0.12))',

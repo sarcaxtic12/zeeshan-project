@@ -109,7 +109,7 @@ function applyDomTheme(next: PreferencesState): void {
   if (meta) {
     meta.setAttribute(
       'content',
-      next.resolvedTheme === 'dark' ? '#090B0E' : '#F6F7F9',
+      next.resolvedTheme === 'dark' ? '#0B0C0E' : '#F5F3EE',
     );
   }
   void syncNativeStatusBar(next.resolvedTheme);

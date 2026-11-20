@@ -4,12 +4,12 @@ const config: CapacitorConfig = {
   appId: 'com.meridian.research',
   appName: 'Meridian',
   webDir: '../web/dist',
-  backgroundColor: '#090B0E',
+  backgroundColor: '#0B0C0E',
   server: {
     androidScheme: 'https',
   },
   android: {
-    backgroundColor: '#090B0E',
+    backgroundColor: '#0B0C0E',
     includePlugins: [
       '@capacitor/app',
       '@capacitor/haptics',

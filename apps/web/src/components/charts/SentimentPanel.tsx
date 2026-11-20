@@ -88,7 +88,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
     return (
       <section
         ref={containerRef}
-        className="rounded-xl border p-4 text-xs"
+        className="rounded border p-4 text-xs"
         style={SURFACE_CARD_STYLE}
       >
         <p style={{ color: 'var(--text-secondary)' }}>
@@ -159,7 +159,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
   return (
     <section
       ref={containerRef}
-      className="rounded-xl border p-4"
+      className="rounded border p-4"
       style={SURFACE_CARD_STYLE}
       aria-label={`${symbol} public and market sentiment panel`}
     >
@@ -176,14 +176,14 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 text-xs" style={TABULAR_STYLE}>
           <span
-            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-semibold"
+            className="inline-flex items-center gap-1 rounded border px-2.5 py-1 font-semibold"
             style={{ ...ELEVATED_CARD_STYLE, color: overallMeta.color }}
           >
             {overallMeta.arrow} {overallMeta.text} ({clampedScore >= 0 ? '+' : ''}
             {clampedScore.toFixed(2)})
           </span>
           <span
-            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1"
+            className="inline-flex items-center gap-1 rounded border px-2.5 py-1"
             style={{ ...ELEVATED_CARD_STYLE, color: 'var(--text-secondary)' }}
           >
             <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
@@ -196,7 +196,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Semicircular Arc Sentiment Gauge */}
         <div
-          className="flex flex-col items-center justify-center rounded-lg border p-3 lg:col-span-4"
+          className="flex flex-col items-center justify-center rounded border p-3 lg:col-span-4"
           style={ELEVATED_CARD_STYLE}
         >
           <svg
@@ -288,7 +288,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
 
         {/* Dual-Axis Sentiment Overlaid on Price SVG */}
         <div
-          className="relative rounded-lg border p-3 lg:col-span-8"
+          className="relative rounded border p-3 lg:col-span-8"
           style={ELEVATED_CARD_STYLE}
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -454,10 +454,12 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
 
               {activePoint && hoverIdx != null && (
                 <div
-                  className="pointer-events-none absolute top-1 z-10 rounded-lg border px-2.5 py-1.5 text-[11px] shadow-sm"
+                  className="pointer-events-none absolute top-1 z-10 rounded border px-2.5 py-1.5 text-[11px]"
                   style={{
                     ...SURFACE_CARD_STYLE,
                     ...TABULAR_STYLE,
+                    borderColor: 'var(--border-strong)',
+                    boxShadow: 'var(--shadow-overlay)',
                     left: xForIdx(hoverIdx) > chartWidth * 0.55 ? 46 : undefined,
                     right: xForIdx(hoverIdx) <= chartWidth * 0.55 ? 60 : undefined,
                   }}
@@ -469,7 +471,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                     Sentiment: {activePoint.sentimentScore >= 0 ? '+' : ''}
                     {activePoint.sentimentScore.toFixed(2)}
                   </div>
-                  <div style={{ color: 'var(--gain)' }}>
+                  <div style={{ color: 'var(--gain-text, var(--gain))' }}>
                     Price: {formatDualPrice(activePoint.priceUsd, safeFx, primaryCurrency).primary}{' '}
                     ({formatDualPrice(activePoint.priceUsd, safeFx, primaryCurrency).secondary})
                   </div>
@@ -493,7 +495,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
               return (
                 <div
                   key={src.source}
-                  className="rounded-lg border p-2.5 text-xs"
+                  className="rounded border p-2.5 text-xs"
                   style={ELEVATED_CARD_STYLE}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -507,7 +509,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                     </span>
                   </div>
                   <div
-                    className="mt-2 flex h-2 w-full overflow-hidden rounded-full"
+                    className="mt-2 flex h-2 w-full overflow-hidden rounded-sm"
                     style={{ backgroundColor: 'var(--bg-surface)' }}
                   >
                     <div
@@ -558,12 +560,12 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
               return (
                 <article
                   key={ev.id}
-                  className="rounded-lg border p-3 text-xs"
+                  className="rounded border p-3 text-xs"
                   style={ELEVATED_CARD_STYLE}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span
-                      className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                      className="rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold uppercase"
                       style={{
                         borderColor: 'var(--border-subtle)',
                         backgroundColor: 'var(--bg-surface)',

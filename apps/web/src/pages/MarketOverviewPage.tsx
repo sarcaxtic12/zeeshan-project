@@ -370,7 +370,7 @@ export const MarketOverviewPage: React.FC = () => {
               </span>
               <span className="text-xs text-muted">Declining</span>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-sm bg-elevated">
               <div
                 className="h-full bg-gain transition-all"
                 style={{
@@ -670,9 +670,9 @@ export const MarketOverviewPage: React.FC = () => {
               role="tab"
               aria-selected={activeTab === 'equities'}
               onClick={() => setActiveTab('equities')}
-              className={`min-h-[38px] rounded px-3 text-xs font-semibold transition-colors ${
+              className={`min-h-[38px] rounded-sm px-3 text-xs font-semibold transition-colors ${
                 activeTab === 'equities'
-                  ? 'bg-accent text-white'
+                  ? 'bg-accent text-accent-fg'
                   : 'text-secondary hover:text-primary'
               }`}
             >
@@ -683,9 +683,9 @@ export const MarketOverviewPage: React.FC = () => {
               role="tab"
               aria-selected={activeTab === 'earnings'}
               onClick={() => setActiveTab('earnings')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded px-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-sm px-3 text-xs font-semibold transition-colors ${
                 activeTab === 'earnings'
-                  ? 'bg-accent text-white'
+                  ? 'bg-accent text-accent-fg'
                   : 'text-secondary hover:text-primary'
               }`}
             >
@@ -707,7 +707,7 @@ export const MarketOverviewPage: React.FC = () => {
                   onChange={(e) => setTableQuery(e.target.value)}
                   placeholder="Filter symbol or name…"
                   aria-label="Filter Top 100 equities"
-                  className="h-9 w-48 rounded-md border border-subtle bg-input pl-8 pr-3 text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-56"
+                  className="h-10 w-48 rounded border border-strong bg-input pl-8 pr-3 text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-56 md:h-9"
                 />
               </div>
 
@@ -715,7 +715,7 @@ export const MarketOverviewPage: React.FC = () => {
                 value={sectorFilter}
                 onChange={(e) => setSectorFilter(e.target.value)}
                 aria-label="Filter by sector"
-                className="h-9 rounded-md border border-subtle bg-input px-2.5 text-xs text-primary focus:border-accent focus:outline-none"
+                className="h-10 self-center rounded border border-strong bg-input px-2.5 py-0 text-xs leading-normal text-primary focus:border-accent focus:outline-none md:h-9"
               >
                 <option value="ALL">All Sectors</option>
                 {sectorsList.map((sec) => (
@@ -731,8 +731,8 @@ export const MarketOverviewPage: React.FC = () => {
         {activeTab === 'equities' ? (
           <div>
             {/* Table Header */}
-            <div className="grid grid-cols-12 items-center border-b border-subtle bg-elevated/50 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <div className="col-span-4 sm:col-span-3">
+            <div className="grid grid-cols-12 items-center border-b border-subtle bg-elevated px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted sm:px-4">
+              <div className="col-span-6 sm:col-span-4 lg:col-span-3">
                 <button
                   type="button"
                   onClick={() => toggleSort('symbol')}
@@ -742,7 +742,7 @@ export const MarketOverviewPage: React.FC = () => {
                   <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
-              <div className="col-span-5 text-right sm:col-span-3">
+              <div className="col-span-3 text-right sm:col-span-3">
                 <button
                   type="button"
                   onClick={() => toggleSort('price')}
@@ -828,7 +828,7 @@ export const MarketOverviewPage: React.FC = () => {
                           height: `${vRow.size}px`,
                           transform: `translateY(${vRow.start}px)`,
                         }}
-                        className={`grid grid-cols-12 items-center border-b border-subtle px-4 transition-colors hover:bg-hover ${
+                        className={`grid grid-cols-12 items-center border-b border-subtle px-3 transition-colors hover:bg-hover sm:px-4 ${
                           flash === 'up'
                             ? 'tick-up'
                             : flash === 'down'
@@ -837,7 +837,7 @@ export const MarketOverviewPage: React.FC = () => {
                         }`}
                       >
                         {/* Symbol + Watch Star */}
-                        <div className="col-span-4 flex min-w-0 items-center gap-2 sm:col-span-3">
+                        <div className="col-span-6 flex min-w-0 items-center gap-1 sm:col-span-4 sm:gap-2 lg:col-span-3">
                           <button
                             type="button"
                             onClick={() => toggleWatchlist(row.symbol)}
@@ -846,7 +846,7 @@ export const MarketOverviewPage: React.FC = () => {
                                 ? `Remove ${row.symbol} from watchlist`
                                 : `Add ${row.symbol} to watchlist`
                             }
-                            className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-md text-muted hover:bg-elevated hover:text-warn lg:h-9 lg:w-9"
+                            className="-ml-1 inline-flex h-11 w-9 shrink-0 items-center justify-center rounded text-muted hover:bg-elevated hover:text-warn sm:ml-0 sm:h-9 sm:w-9"
                           >
                             <Star
                               className={`h-4 w-4 ${
@@ -867,7 +867,7 @@ export const MarketOverviewPage: React.FC = () => {
                               <span className="font-mono text-sm font-semibold text-primary">
                                 {row.symbol}
                               </span>
-                              <span className="hidden rounded bg-elevated px-1.5 py-0.5 text-[10px] text-muted xl:inline">
+                              <span className="hidden rounded-sm bg-elevated px-1.5 py-0.5 text-[10px] text-muted xl:inline">
                                 {row.sector}
                               </span>
                             </div>
@@ -883,7 +883,7 @@ export const MarketOverviewPage: React.FC = () => {
                           onClick={() =>
                             navigate(`/stock/${encodeURIComponent(row.symbol)}`)
                           }
-                          className="col-span-5 text-right font-mono tabular-nums sm:col-span-3"
+                          className="col-span-3 text-right font-mono tabular-nums sm:col-span-3"
                         >
                           <div className="text-xs font-semibold text-primary sm:text-sm">
                             {primaryCurrency === 'CAD'

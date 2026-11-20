@@ -222,12 +222,12 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
       ),
       li: ({ children }) => <li className="text-[13px]">{children}</li>,
       blockquote: ({ children }) => (
-        <blockquote className="my-2 rounded-r border-l-2 border-accent bg-elevated/80 px-2.5 py-1.5 text-xs text-secondary">
+        <blockquote className="my-2 rounded-r border-l-2 border-accent bg-elevated px-2.5 py-1.5 text-xs text-secondary">
           {children}
         </blockquote>
       ),
       table: ({ children }) => (
-        <div className="my-2 overflow-x-auto rounded-md border border-subtle">
+        <div className="my-2 overflow-x-auto rounded border border-subtle">
           <table className="w-full border-collapse text-left font-mono text-[11px] tabular-nums">
             {children}
           </table>
@@ -242,7 +242,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
         </th>
       ),
       td: ({ children }) => (
-        <td className="border-b border-subtle/60 px-2.5 py-1.5 text-primary">
+        <td className="border-b border-subtle px-2.5 py-1.5 text-primary">
           {children}
         </td>
       ),
@@ -256,7 +256,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                 type="button"
                 onClick={() => handleCitationActivate(citation)}
                 title={citation.label}
-                className="mx-0.5 inline-flex items-center rounded border border-accent/40 bg-accent-soft px-1.5 py-0.5 align-baseline font-mono text-[10px] font-semibold text-accent transition-colors hover:bg-accent hover:text-white"
+                className="mx-0.5 inline-flex items-center rounded-sm border border-accent/40 bg-accent-soft px-1.5 py-0.5 align-baseline font-mono text-[10px] font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-fg"
               >
                 [{children}]
               </button>
@@ -310,7 +310,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   if (isUser) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[88%] rounded-lg border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-primary">
+        <div className="max-w-[88%] rounded border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-primary">
           <p className="whitespace-pre-wrap">{message.content}</p>
         </div>
       </div>
@@ -319,9 +319,9 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
   return (
     <article
-      className={`rounded-lg border px-3.5 py-3 ${
+      className={`rounded border px-3.5 py-3 ${
         message.isError
-          ? 'border-loss/40 bg-loss-soft/40'
+          ? 'border-loss/40 bg-loss-soft'
           : 'border-subtle bg-surface'
       }`}
       aria-label="Assistant response"

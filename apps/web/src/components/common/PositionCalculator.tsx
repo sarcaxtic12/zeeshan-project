@@ -84,9 +84,9 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
               setMode('shares');
               setRawInput('10');
             }}
-            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+            className={`rounded-sm px-2.5 py-1 font-medium transition-colors ${
               mode === 'shares'
-                ? 'bg-accent text-white'
+                ? 'bg-accent text-accent-fg'
                 : 'text-secondary hover:text-primary'
             }`}
           >
@@ -98,9 +98,9 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
               setMode('amount');
               setRawInput('1000');
             }}
-            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+            className={`rounded-sm px-2.5 py-1 font-medium transition-colors ${
               mode === 'amount'
-                ? 'bg-accent text-white'
+                ? 'bg-accent text-accent-fg'
                 : 'text-secondary hover:text-primary'
             }`}
           >
@@ -165,7 +165,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-2 rounded-md border border-subtle bg-elevated/60 p-3 sm:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 gap-2 rounded border border-subtle bg-elevated p-3 sm:grid-cols-3">
         <div>
           <div className="text-[11px] uppercase tracking-wider text-muted">
             Est. Shares

@@ -572,7 +572,7 @@ export const StockDetailPage: React.FC = () => {
           </div>
 
           {/* Key Fundamentals Strip */}
-          <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 rounded-lg border border-subtle bg-elevated/50 p-3.5 text-xs sm:grid-cols-3 lg:w-[440px]">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 rounded border border-subtle bg-elevated p-3.5 text-xs sm:grid-cols-3 lg:w-[440px]">
             <div>
               <div className="text-[11px] text-muted">Day Range</div>
               <div className="mt-0.5 font-mono font-medium tabular-nums text-primary">
@@ -637,9 +637,9 @@ export const StockDetailPage: React.FC = () => {
                   <span>52W Low {formatCurrency(w52Low, 'USD')}</span>
                   <span>52W High {formatCurrency(w52High, 'USD')}</span>
                 </div>
-                <div className="relative mt-1 h-1.5 rounded-full bg-subtle">
+                <div className="relative mt-1 h-1.5 rounded-sm bg-subtle">
                   <div
-                    className="h-full rounded-full bg-accent"
+                    className="h-full rounded-sm bg-accent"
                     style={{ width: `${w52Pct}%` }}
                   />
                 </div>
@@ -666,10 +666,10 @@ export const StockDetailPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'overview'}
           onClick={() => setActiveTab('overview')}
-          className={`min-h-[48px] rounded-md px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
+          className={`min-h-[44px] rounded px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
             activeTab === 'overview'
-              ? 'bg-accent text-white'
-              : 'bg-surface text-secondary hover:bg-hover hover:text-primary'
+              ? 'bg-accent text-accent-fg'
+              : 'border border-subtle bg-surface text-secondary hover:bg-hover hover:text-primary'
           }`}
         >
           Charts, Projections &amp; Sentiment
@@ -679,10 +679,10 @@ export const StockDetailPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'news'}
           onClick={() => setActiveTab('news')}
-          className={`min-h-[48px] rounded-md px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
+          className={`min-h-[44px] rounded px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
             activeTab === 'news'
-              ? 'bg-accent text-white'
-              : 'bg-surface text-secondary hover:bg-hover hover:text-primary'
+              ? 'bg-accent text-accent-fg'
+              : 'border border-subtle bg-surface text-secondary hover:bg-hover hover:text-primary'
           }`}
         >
           News &amp; Catalysts ({newsClusters.length})
@@ -692,10 +692,10 @@ export const StockDetailPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'smart-money'}
           onClick={() => setActiveTab('smart-money')}
-          className={`min-h-[48px] rounded-md px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
+          className={`min-h-[44px] rounded px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
             activeTab === 'smart-money'
-              ? 'bg-accent text-white'
-              : 'bg-surface text-secondary hover:bg-hover hover:text-primary'
+              ? 'bg-accent text-accent-fg'
+              : 'border border-subtle bg-surface text-secondary hover:bg-hover hover:text-primary'
           }`}
         >
           Smart Money ({smartMoneyTotal})
@@ -799,7 +799,7 @@ export const StockDetailPage: React.FC = () => {
                       href={cluster.representativeArticle.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block rounded-md border border-subtle bg-elevated/50 p-2.5 transition-colors hover:border-strong"
+                      className="block rounded border border-subtle bg-elevated p-2.5 transition-colors hover:border-strong"
                     >
                       <div className="flex items-center justify-between gap-2 text-[10px] text-muted">
                         <span className="font-medium text-secondary">
@@ -828,7 +828,7 @@ export const StockDetailPage: React.FC = () => {
           </div>
 
           {/* Visually Separate Forward Projections & Sentiment Section */}
-          <div className="rounded-xl border border-strong/60 bg-surface/40 p-4 sm:p-5">
+          <div className="rounded border border-strong bg-surface p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
               <div>
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-primary">
@@ -919,7 +919,7 @@ export const StockDetailPage: React.FC = () => {
                   {smartMoney.notableAlerts.map((alert) => (
                     <div
                       key={alert.id}
-                      className="rounded-md border border-accent/30 bg-accent-soft/50 p-3 text-xs"
+                      className="rounded border border-accent/30 bg-accent-soft p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-primary">

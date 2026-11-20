@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ChatWidget } from './components/chat/ChatWidget';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { useScreenContext } from './lib/contextBus';
 import { initNativeBridge } from './lib/native';
@@ -100,19 +101,24 @@ export const App: React.FC = () => {
   return (
     <>
       <AppShell>
-        <Routes>
-          <Route path="/" element={<MarketOverviewPage />} />
-          <Route path="/stock/:symbol" element={<StockDetailPage />} />
-          <Route path="/news" element={<NewsPage />} />
-          <Route path="/smart-money" element={<SmartMoneyPage />} />
-          <Route
-            path="/smart-money/funds/:fundId"
-            element={<FundProfilePage />}
-          />
-          <Route path="/watchlist" element={<WatchlistAlertsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <ErrorBoundary
+          resetKey={location.pathname}
+          onNavigateHome={() => navigate('/')}
+        >
+          <Routes>
+            <Route path="/" element={<MarketOverviewPage />} />
+            <Route path="/stock/:symbol" element={<StockDetailPage />} />
+            <Route path="/news" element={<NewsPage />} />
+            <Route path="/smart-money" element={<SmartMoneyPage />} />
+            <Route
+              path="/smart-money/funds/:fundId"
+              element={<FundProfilePage />}
+            />
+            <Route path="/watchlist" element={<WatchlistAlertsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </ErrorBoundary>
       </AppShell>
 
       <ChatWidget

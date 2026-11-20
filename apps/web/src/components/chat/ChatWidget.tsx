@@ -570,14 +570,14 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
 
   return (
     <>
-      {/* Floating Launcher Button (visible when panel is closed) */}
+      {/* Desktop Floating Launcher Button (mobile uses opaque top-bar Research AI button to prevent table row overlap) */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open Meridian AI Research Assistant"
           data-testid="chat-launcher-button"
-          className="touch-target fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-4 z-40 inline-flex items-center gap-2 rounded-lg border border-accent bg-accent px-3.5 py-2.5 text-xs font-semibold text-white shadow-overlay transition-colors hover:bg-accent-hover lg:bottom-6 lg:right-6"
+          className="fixed bottom-6 right-6 z-40 hidden items-center gap-2 rounded-md border border-accent bg-accent px-3.5 py-2.5 text-xs font-semibold text-accent-fg shadow-overlay transition-colors hover:bg-accent-hover lg:inline-flex"
         >
           <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Research AI</span>
@@ -601,16 +601,16 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
           />
 
           {/* Panel Container */}
-          <section className="animate-enter relative z-10 flex h-[86vh] w-full flex-col rounded-t-xl border-t border-subtle bg-canvas shadow-overlay md:h-full md:w-[440px] md:rounded-none md:border-l md:border-t-0 lg:w-[468px]">
+          <section className="animate-enter relative z-10 flex h-[88vh] w-full flex-col rounded-t-md border-t border-strong bg-canvas shadow-overlay md:h-full md:w-[440px] md:rounded-none md:border-l md:border-t-0 lg:w-[468px]">
             {/* Mobile drag handle indicator */}
-            <div className="flex justify-center pt-2 md:hidden" aria-hidden="true">
-              <div className="h-1 w-10 rounded-full bg-strong" />
+            <div className="flex justify-center pt-1.5 md:hidden" aria-hidden="true">
+              <div className="h-1 w-10 rounded-sm bg-strong" />
             </div>
 
             {/* Header */}
-            <header className="flex items-center justify-between gap-2 border-b border-subtle bg-surface px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent/40 bg-accent-soft text-accent">
+            <header className="flex items-center justify-between gap-2 border-b border-subtle bg-surface px-3.5 py-2 md:px-4 md:py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-accent/40 bg-accent-soft text-accent md:h-8 md:w-8">
                   <Terminal className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
@@ -632,7 +632,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                     onClick={handleClear}
                     aria-label="Clear chat history"
                     title="Clear chat history"
-                    className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-md border border-transparent text-secondary transition-colors hover:border-subtle hover:bg-hover hover:text-primary md:min-h-[40px] md:min-w-[40px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-transparent text-secondary transition-colors hover:border-subtle hover:bg-hover hover:text-primary md:min-h-[38px] md:min-w-[38px]"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -641,19 +641,19 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Close AI Research Assistant"
-                  className="touch-target inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-md border border-subtle bg-elevated text-secondary transition-colors hover:border-strong hover:text-primary"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-subtle bg-elevated text-secondary transition-colors hover:border-strong hover:text-primary md:min-h-[38px] md:min-w-[38px]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </header>
 
-            {/* Context Chip + Model & Grounding Controls */}
-            <div className="space-y-2 border-b border-subtle bg-surface/75 px-4 py-2.5">
+            {/* Context Chip + Model & Grounding Controls (opaque) */}
+            <div className="space-y-1.5 border-b border-subtle bg-surface px-3.5 py-2 md:space-y-2 md:px-4 md:py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   data-testid="chat-context-chip"
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary"
                 >
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
@@ -688,7 +688,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {/* Fast vs Deep Analysis Segmented Toggle */}
                 <div
-                  className="inline-flex rounded-md border border-subtle bg-elevated p-0.5 text-[11px]"
+                  className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[11px]"
                   role="group"
                   aria-label="Analysis depth mode"
                 >
@@ -696,9 +696,9 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                     type="button"
                     onClick={() => setDeepAnalysis(false)}
                     aria-pressed={!deepAnalysis}
-                    className={`inline-flex min-h-[48px] items-center gap-1 rounded px-2.5 font-medium transition-colors md:min-h-[32px] ${
+                    className={`inline-flex min-h-[36px] items-center gap-1 rounded-sm px-2.5 font-medium transition-colors md:min-h-[30px] ${
                       !deepAnalysis
-                        ? 'bg-accent text-white'
+                        ? 'bg-accent text-accent-fg'
                         : 'text-secondary hover:text-primary'
                     }`}
                   >
@@ -709,9 +709,9 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                     type="button"
                     onClick={() => setDeepAnalysis(true)}
                     aria-pressed={deepAnalysis}
-                    className={`inline-flex min-h-[48px] items-center gap-1 rounded px-2.5 font-medium transition-colors md:min-h-[32px] ${
+                    className={`inline-flex min-h-[36px] items-center gap-1 rounded-sm px-2.5 font-medium transition-colors md:min-h-[30px] ${
                       deepAnalysis
-                        ? 'bg-accent text-white'
+                        ? 'bg-accent text-accent-fg'
                         : 'text-secondary hover:text-primary'
                     }`}
                   >
@@ -725,7 +725,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                   type="button"
                   onClick={() => setEnableGoogleSearch((v) => !v)}
                   aria-pressed={enableGoogleSearch}
-                  className={`inline-flex min-h-[48px] items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors md:min-h-[34px] ${
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded border px-2.5 text-[11px] font-medium transition-colors md:min-h-[32px] ${
                     enableGoogleSearch
                       ? 'border-accent bg-accent-soft text-accent'
                       : 'border-subtle bg-elevated text-secondary hover:border-strong hover:text-primary'
@@ -740,11 +740,11 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
             {/* Messages Thread */}
             <div
               ref={scrollRef}
-              className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
+              className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3 md:px-4 md:py-4"
             >
               {messages.length === 0 ? (
                 <div className="space-y-4">
-                  <div className="rounded-lg border border-subtle bg-surface p-3.5">
+                  <div className="rounded border border-subtle bg-surface p-3.5">
                     <div className="mb-1 text-xs font-semibold text-primary">
                       Context-Aware Equity &amp; Filing Research
                     </div>
@@ -871,7 +871,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                   type="submit"
                   disabled={isStreaming || input.trim().length === 0}
                   aria-label="Send message"
-                  className="touch-target inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-md bg-accent text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  className="touch-target inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <ArrowUp className="h-4 w-4" aria-hidden="true" />
                 </button>

@@ -13,8 +13,8 @@ export default defineConfig({
         short_name: 'Meridian',
         description:
           'Institutional-grade live equities, dual USD/CAD pricing, multi-source news sentiment, smart money filings, and AI research.',
-        theme_color: '#090B0E',
-        background_color: '#090B0E',
+        theme_color: '#0B0C0E',
+        background_color: '#0B0C0E',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',

@@ -362,6 +362,7 @@ export function formatLongDate(dateStr: string): string {
 
 export const TABULAR_STYLE: React.CSSProperties = {
   fontVariantNumeric: 'tabular-nums',
+  fontFeatureSettings: "'tnum' 1",
 };
 
 export const SURFACE_CARD_STYLE: React.CSSProperties = {
@@ -386,7 +387,7 @@ export function ChartSkeleton({
   return React.createElement(
     'div',
     {
-      className: 'rounded-xl border p-4',
+      className: 'rounded border p-4',
       style: SURFACE_CARD_STYLE,
       role: 'status',
       'aria-label': label,
@@ -395,19 +396,16 @@ export function ChartSkeleton({
       'div',
       { className: 'mb-4 flex items-center justify-between gap-3' },
       React.createElement('div', {
-        className: 'h-5 w-48 animate-pulse rounded',
-        style: { backgroundColor: 'var(--bg-elevated)' },
+        className: 'h-5 w-48 skeleton-shimmer rounded-sm',
       }),
       React.createElement('div', {
-        className: 'h-7 w-64 animate-pulse rounded',
-        style: { backgroundColor: 'var(--bg-elevated)' },
+        className: 'h-7 w-64 skeleton-shimmer rounded-sm',
       }),
     ),
     React.createElement('div', {
-      className: 'w-full animate-pulse rounded-lg border',
+      className: 'w-full skeleton-shimmer rounded border',
       style: {
         height,
-        backgroundColor: 'var(--bg-elevated)',
         borderColor: 'var(--border-subtle)',
       },
     }),

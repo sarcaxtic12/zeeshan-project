@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React from 'react';
 
 export interface SparklineProps {
   data: number[];
@@ -21,7 +21,6 @@ export const Sparkline: React.FC<SparklineProps> = ({
   label = 'Price trend sparkline',
   className = '',
 }) => {
-  const gradId = useId().replace(/:/g, '');
   const valid = data.filter((v) => Number.isFinite(v));
 
   if (valid.length < 2) {
@@ -81,21 +80,15 @@ export const Sparkline: React.FC<SparklineProps> = ({
       aria-label={label}
     >
       {showArea && (
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
+        <path d={areaPath} fill={strokeColor} fillOpacity={0.06} />
       )}
-      {showArea && <path d={areaPath} fill={`url(#${gradId})`} />}
       <path
         d={linePath}
         fill="none"
         stroke={strokeColor}
         strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
       />
     </svg>
   );

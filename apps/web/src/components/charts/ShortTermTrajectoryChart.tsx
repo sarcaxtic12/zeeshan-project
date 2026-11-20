@@ -175,7 +175,7 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
   return (
     <section
       ref={containerRef}
-      className="rounded-xl border border-dashed p-4"
+      className="rounded border border-dashed p-4"
       style={{
         ...SURFACE_CARD_STYLE,
         borderColor: 'var(--accent)',
@@ -187,7 +187,7 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
+              className="rounded-sm border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
               style={{
                 borderColor: 'var(--accent)',
                 color: 'var(--accent)',
@@ -210,7 +210,7 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
         {trajectory && (
           <div className="flex flex-wrap items-center gap-2" style={TABULAR_STYLE}>
             <span
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold"
+              className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-semibold"
               style={{
                 ...ELEVATED_CARD_STYLE,
                 color: dirStyle.color,
@@ -225,7 +225,7 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
               {trajectory.horizonDays}D)
             </span>
             <span
-              className="rounded-md border px-2.5 py-1 text-xs"
+              className="rounded border px-2.5 py-1 text-xs"
               style={{ ...ELEVATED_CARD_STYLE, color: 'var(--text-secondary)' }}
             >
               Momentum:{' '}
@@ -241,7 +241,7 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
       {/* Trajectory SVG */}
       {points.length === 0 ? (
         <div
-          className="flex h-48 items-center justify-center rounded-lg border text-xs"
+          className="flex h-48 items-center justify-center rounded border text-xs"
           style={{
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-secondary)',
@@ -462,10 +462,12 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
           {/* Hover Tooltip */}
           {activePoint && hoverIdx != null && (
             <div
-              className="pointer-events-none absolute top-2 z-10 rounded-lg border px-3 py-2 text-xs shadow-sm"
+              className="pointer-events-none absolute top-2 z-10 rounded border px-3 py-2 text-xs"
               style={{
                 ...ELEVATED_CARD_STYLE,
                 ...TABULAR_STYLE,
+                borderColor: 'var(--border-strong)',
+                boxShadow: 'var(--shadow-overlay)',
                 left: xForIdx(hoverIdx) > svgWidth * 0.55 ? 12 : undefined,
                 right: xForIdx(hoverIdx) <= svgWidth * 0.55 ? 72 : undefined,
               }}
@@ -514,7 +516,7 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
                   key={cat.id}
                   type="button"
                   onClick={() => handleCatalystActivate(cat)}
-                  className="flex min-h-[48px] items-start justify-between gap-2 rounded-lg border p-2.5 text-left text-xs transition-colors"
+                  className="flex min-h-[48px] items-start justify-between gap-2 rounded border p-2.5 text-left text-xs transition-colors"
                   style={{
                     ...ELEVATED_CARD_STYLE,
                     borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',

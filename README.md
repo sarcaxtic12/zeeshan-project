@@ -7,6 +7,37 @@ Meridian is a full-stack financial research platform for tracking the **Top 100 
 
 ---
 
+## Quick Test & Run
+
+Start or verify the entire Meridian stack (auto-bootstraps `.env`, builds `@meridian/shared`, backfills 5-year 100-ticker SQLite history if needed, and runs live checks) in one command:
+
+```powershell
+# Windows PowerShell launcher (installs node_modules if missing and starts backend :4000 + web :5173)
+.\start-meridian.ps1
+
+# Start and open http://localhost:5173 in your browser automatically
+.\start-meridian.ps1 -Open
+
+# Run full end-to-end verification (typecheck, tests, web PWA build, 5Y DB check, live API + WS /ws probe)
+.\start-meridian.ps1 -Smoke
+```
+
+Cross-platform npm scripts (Windows, macOS, and Linux):
+
+```bash
+# 1-command local launcher (supports -- --open and -- --no-backfill)
+npm run quickstart
+
+# 1-command full verification & live API/WebSocket smoke suite
+npm run smoke
+```
+
+- **Web App:** `http://localhost:5173` (press `Ctrl+K` / `Cmd+K` for Command Palette)
+- **Backend Health:** `http://localhost:4000/api/health`
+- **Visual System Spec:** See [DESIGN_GUIDE.md](DESIGN_GUIDE.md) (**Obsidian Carbon** dark & **Financial Broadsheet** light specification).
+
+---
+
 ## Core Capabilities
 
 - **Live Dual-Currency Pricing (USD + CAD):** 60-second central scheduler refreshes share prices, daily changes, day high/low, and volume alongside live USD/CAD FX rates (Bank of Canada Valet API, Open ER, Yahoo FX) with tabular numerals, up/down tick animations, and explicit delayed/stale badges when upstream feeds fall back.
@@ -33,6 +64,9 @@ meridian/
 │                          #   node:sqlite / Postgres+TimescaleDB storage, Redis/memory cache, schedulers, Gemini AI
 ├── apps/web/              # @meridian/web — React 18 + Vite 6 + Tailwind CSS + VitePWA + SVG financial charts
 ├── apps/android/          # @meridian/android — Capacitor 6 Android native shell (Android only; no iOS)
+├── scripts/               # Zero-dependency Node ESM quickstart & E2E smoke test runners
+├── start-meridian.ps1     # Windows 1-command launcher (-Open, -Smoke)
+├── DESIGN_GUIDE.md        # Obsidian Carbon & Financial Broadsheet design system specification
 ├── docker-compose.yml     # Optional production stack (TimescaleDB + Redis + backend + web)
 ├── .github/workflows/ci.yml # Node typecheck/build/test CI + Java 17 Android debug APK CI
 ├── .env.example           # Documented environment configuration template

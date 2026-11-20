@@ -32,7 +32,10 @@ import {
   analyzeSmartMoneyNotable,
   detectNotableAlerts,
 } from '../pipelines/smart-money/notable.js';
-import { createSmartMoneyService } from '../pipelines/smart-money/service.js';
+import {
+  createSmartMoneyService,
+  dedupeHoldingsByLatestFiling,
+} from '../pipelines/smart-money/service.js';
 import { createSmartMoneyRouter } from '../routes/smartMoney.js';
 import type {
   CacheAdapter,
@@ -804,7 +807,7 @@ describe('SmartMoneyService & Express Router', () => {
     const app = express();
     app.use('/api/smart-money', createSmartMoneyRouter(service));
 
-    return { app, service };
+    return { app, service, storage };
   }
 
   async function invokeExpressGet(
@@ -1092,5 +1095,231 @@ describe('SmartMoneyService & Express Router', () => {
     const nvdaData = await standaloneService.getTickerSmartMoney('NVDA');
     expect(nvdaData.investorNews.length).toBeGreaterThan(0);
     expect(nvdaData.lagNotice).toBe(SEC_13F_LAG_NOTICE);
+  });
+
+  it('deduplicates holdings by latest reportPeriod then filingDate (tie-breaking on valueUsd) across fund profiles, fund list, and ticker smart money', async () => {
+    const { service, storage } = setupApp();
+
+    const berkshire = FUNDS.find((f) => f.id === 'berkshire-hathaway')!;
+    const coatue = FUNDS.find((f) => f.id === 'coatue')!;
+    await storage.upsertFunds([
+      { ...berkshire },
+      { ...coatue },
+    ]);
+
+    const duplicateHoldings: InstitutionalHolding[] = [
+      // Same reportPeriod ('2026-09-30'), two filing dates ('2026-11-13' vs '2026-11-15').
+      // Older filing deliberately has larger valueUsd to verify filingDate takes precedence.
+      {
+        id: '13f-hr-berkshire-hathaway-AAPL-2026-09-30',
+        fundId: 'berkshire-hathaway',
+        fundName: berkshire.name,
+        fundCik: berkshire.cik,
+        symbol: 'AAPL',
+        companyName: 'Apple Inc.',
+        action: 'REDUCED',
+        shares: 350_000_000,
+        sharesChange: -40_000_000,
+        sharesChangePct: -10.2,
+        valueUsdThousands: 80_000_000,
+        valueUsd: 80_000_000_000,
+        portfolioPct: 40.0,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-13',
+        filingType: '13F-HR',
+      },
+      {
+        id: '13f-berkshire-hathaway-AAPL-2026-09-30',
+        fundId: 'berkshire-hathaway',
+        fundName: berkshire.name,
+        fundCik: berkshire.cik,
+        symbol: 'AAPL',
+        companyName: 'Apple Inc.',
+        action: 'HELD',
+        shares: 300_000_000,
+        sharesChange: 0,
+        sharesChangePct: 0,
+        valueUsdThousands: 70_000_000,
+        valueUsd: 70_000_000_000,
+        portfolioPct: 35.0,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-15',
+        filingType: '13F-HR',
+      },
+      // Earlier reportPeriod ('2026-06-30') with later filingDate string must lose to newer reportPeriod ('2026-09-30').
+      {
+        id: '13f-berkshire-hathaway-AXP-2026-06-30',
+        fundId: 'berkshire-hathaway',
+        fundName: berkshire.name,
+        fundCik: berkshire.cik,
+        symbol: 'AXP',
+        companyName: 'American Express Company',
+        action: 'HELD',
+        shares: 200_000_000,
+        sharesChange: 0,
+        sharesChangePct: 0,
+        valueUsdThousands: 50_000_000,
+        valueUsd: 50_000_000_000,
+        portfolioPct: 25.0,
+        reportPeriod: '2026-06-30',
+        filingDate: '2026-11-16',
+        filingType: '13F-HR',
+      },
+      {
+        id: '13f-berkshire-hathaway-AXP-2026-09-30',
+        fundId: 'berkshire-hathaway',
+        fundName: berkshire.name,
+        fundCik: berkshire.cik,
+        symbol: 'AXP',
+        companyName: 'American Express Company',
+        action: 'HELD',
+        shares: 120_000_000,
+        sharesChange: 0,
+        sharesChangePct: 0,
+        valueUsdThousands: 30_000_000,
+        valueUsd: 30_000_000_000,
+        portfolioPct: 15.0,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-15',
+        filingType: '13F-HR',
+      },
+      // Exact tie on reportPeriod and filingDate: higher valueUsd must win.
+      {
+        id: '13f-hr-berkshire-hathaway-KO-2026-09-30',
+        fundId: 'berkshire-hathaway',
+        fundName: berkshire.name,
+        fundCik: berkshire.cik,
+        symbol: 'KO',
+        companyName: 'The Coca-Cola Company',
+        action: 'HELD',
+        shares: 150_000_000,
+        sharesChange: 0,
+        sharesChangePct: 0,
+        valueUsdThousands: 10_000_000,
+        valueUsd: 10_000_000_000,
+        portfolioPct: 5.0,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-15',
+        filingType: '13F-HR',
+      },
+      {
+        id: '13f-berkshire-hathaway-KO-2026-09-30',
+        fundId: 'berkshire-hathaway',
+        fundName: berkshire.name,
+        fundCik: berkshire.cik,
+        symbol: 'KO',
+        companyName: 'The Coca-Cola Company',
+        action: 'INCREASED',
+        shares: 300_000_000,
+        sharesChange: 25_000_000,
+        sharesChangePct: 9.1,
+        valueUsdThousands: 20_000_000,
+        valueUsd: 20_000_000_000,
+        portfolioPct: 10.0,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-15',
+        filingType: '13F-HR',
+      },
+      // Second fund with duplicate filings on AAPL to test getTickerSmartMoney deduplication by fundId.
+      {
+        id: '13f-hr-coatue-AAPL-2026-09-30',
+        fundId: 'coatue',
+        fundName: coatue.name,
+        fundCik: coatue.cik,
+        symbol: 'AAPL',
+        companyName: 'Apple Inc.',
+        action: 'HELD',
+        shares: 10_000_000,
+        sharesChange: 0,
+        sharesChangePct: 0,
+        valueUsdThousands: 2_300_000,
+        valueUsd: 2_300_000_000,
+        portfolioPct: 4.8,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-13',
+        filingType: '13F-HR',
+      },
+      {
+        id: '13f-coatue-AAPL-2026-09-30',
+        fundId: 'coatue',
+        fundName: coatue.name,
+        fundCik: coatue.cik,
+        symbol: 'AAPL',
+        companyName: 'Apple Inc.',
+        action: 'INCREASED',
+        shares: 8_000_000,
+        sharesChange: 1_000_000,
+        sharesChangePct: 14.3,
+        valueUsdThousands: 1_800_000,
+        valueUsd: 1_800_000_000,
+        portfolioPct: 3.7,
+        reportPeriod: '2026-09-30',
+        filingDate: '2026-11-15',
+        filingType: '13F-HR',
+      },
+    ];
+
+    await storage.upsertInstitutionalHoldings(duplicateHoldings);
+
+    // Direct helper check
+    const directDeduped = dedupeHoldingsByLatestFiling(
+      duplicateHoldings.filter((h) => h.fundId === 'berkshire-hathaway'),
+      'symbol',
+    );
+    expect(directDeduped.map((h) => h.id)).toEqual([
+      '13f-berkshire-hathaway-AAPL-2026-09-30',
+      '13f-berkshire-hathaway-AXP-2026-09-30',
+      '13f-berkshire-hathaway-KO-2026-09-30',
+    ]);
+
+    // Fund profile reflects deduplicated holdings, portfolioPct sum, and topSectors
+    const profile = await service.getFundProfile('berkshire-hathaway');
+    expect(profile).not.toBeNull();
+    expect(profile!.latestReportPeriod).toBe('2026-09-30');
+    expect(profile!.latestFilingDate).toBe('2026-11-15');
+    expect(profile!.holdings).toHaveLength(3);
+    expect(profile!.holdings!.map((h) => h.symbol)).toEqual(['AAPL', 'AXP', 'KO']);
+    expect(profile!.holdings!.map((h) => h.id)).toEqual([
+      '13f-berkshire-hathaway-AAPL-2026-09-30',
+      '13f-berkshire-hathaway-AXP-2026-09-30',
+      '13f-berkshire-hathaway-KO-2026-09-30',
+    ]);
+
+    const totalPortfolioPct = profile!.holdings!.reduce(
+      (sum, h) => sum + h.portfolioPct,
+      0,
+    );
+    expect(totalPortfolioPct).toBe(60);
+    expect(profile!.topSectors).toEqual([
+      { sector: 'Information Technology', pct: 58.3 },
+      { sector: 'Financials', pct: 25 },
+      { sector: 'Consumer Staples', pct: 16.7 },
+    ]);
+
+    // getFunds() uses deduplicated holdings for topSectors & latest dates
+    const funds = await service.getFunds();
+    const berkshireSummary = funds.find((f) => f.id === 'berkshire-hathaway');
+    expect(berkshireSummary).toBeDefined();
+    expect(berkshireSummary!.latestReportPeriod).toBe('2026-09-30');
+    expect(berkshireSummary!.latestFilingDate).toBe('2026-11-15');
+    expect(berkshireSummary!.topSectors).toEqual([
+      { sector: 'Information Technology', pct: 58.3 },
+      { sector: 'Financials', pct: 25 },
+      { sector: 'Consumer Staples', pct: 16.7 },
+    ]);
+
+    // getTickerSmartMoney() deduplicates institutional holders by fundId keeping latest filing
+    const aaplSmartMoney = await service.getTickerSmartMoney('AAPL');
+    expect(aaplSmartMoney.institutional).toHaveLength(2);
+    expect(aaplSmartMoney.institutional.map((h) => h.fundId)).toEqual([
+      'berkshire-hathaway',
+      'coatue',
+    ]);
+    expect(aaplSmartMoney.institutional.map((h) => h.id)).toEqual([
+      '13f-berkshire-hathaway-AAPL-2026-09-30',
+      '13f-coatue-AAPL-2026-09-30',
+    ]);
+    expect(aaplSmartMoney.institutional[0].portfolioPct).toBe(35);
+    expect(aaplSmartMoney.institutional[1].portfolioPct).toBe(3.7);
   });
 });

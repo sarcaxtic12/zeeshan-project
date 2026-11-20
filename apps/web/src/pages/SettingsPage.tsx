@@ -193,13 +193,13 @@ export const SettingsPage: React.FC = () => {
     {
       mode: 'dark',
       label: 'Dark',
-      desc: 'Institutional charcoal',
+      desc: 'Institutional Obsidian',
       icon: Moon,
     },
     {
       mode: 'light',
       label: 'Light',
-      desc: 'Daylight terminal',
+      desc: 'Daylight Broadsheet',
       icon: Sun,
     },
   ];
@@ -230,10 +230,10 @@ export const SettingsPage: React.FC = () => {
                 type="button"
                 onClick={() => setTheme(mode)}
                 aria-pressed={active}
-                className={`flex min-h-[56px] items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
+                className={`flex min-h-[56px] items-center gap-3 rounded border p-3 text-left transition-colors ${
                   active
                     ? 'border-accent bg-accent-soft text-primary'
-                    : 'border-subtle bg-elevated/50 text-secondary hover:border-strong hover:text-primary'
+                    : 'border-subtle bg-elevated text-secondary hover:border-strong hover:text-primary'
                 }`}
               >
                 <Icon
@@ -297,9 +297,9 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   onClick={() => setPrimaryCurrency(code)}
                   aria-pressed={primaryCurrency === code}
-                  className={`min-h-[40px] rounded px-4 font-mono text-xs font-semibold transition-colors ${
+                  className={`min-h-[40px] rounded-sm px-4 font-mono text-xs font-semibold transition-colors ${
                     primaryCurrency === code
-                      ? 'bg-accent text-white'
+                      ? 'bg-accent text-accent-fg'
                       : 'text-secondary hover:text-primary'
                   }`}
                 >
@@ -327,7 +327,7 @@ export const SettingsPage: React.FC = () => {
                   defaultChartRange: e.target.value as ChartRange,
                 })
               }
-              className="h-10 w-full rounded-md border border-subtle bg-input px-3 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+              className="h-10 w-full self-center rounded border border-strong bg-input px-3 py-0 font-mono text-xs leading-normal text-primary focus:border-accent focus:outline-none md:h-9"
             >
               {CHART_RANGES.map((r) => (
                 <option key={r} value={r}>
@@ -380,7 +380,7 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         {user && !user.isGuest && getAuthToken() ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gain/40 bg-gain-soft/40 p-3.5">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded border border-gain/40 bg-gain-soft p-3.5">
             <div>
               <div className="flex items-center gap-1.5 text-sm font-semibold text-primary">
                 <CheckCircle2
@@ -411,9 +411,9 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setAuthMode('login')}
-                className={`min-h-[36px] rounded px-3 font-medium ${
+                className={`min-h-[36px] rounded-sm px-3 font-medium ${
                   authMode === 'login'
-                    ? 'bg-accent text-white'
+                    ? 'bg-accent text-accent-fg'
                     : 'text-secondary hover:text-primary'
                 }`}
               >
@@ -422,9 +422,9 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setAuthMode('register')}
-                className={`min-h-[36px] rounded px-3 font-medium ${
+                className={`min-h-[36px] rounded-sm px-3 font-medium ${
                   authMode === 'register'
-                    ? 'bg-accent text-white'
+                    ? 'bg-accent text-accent-fg'
                     : 'text-secondary hover:text-primary'
                 }`}
               >
@@ -468,7 +468,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={authLoading}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-60 sm:col-span-3 sm:w-fit"
+                className="inline-flex min-h-[44px] items-center justify-center rounded bg-accent px-4 text-xs font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-60 sm:col-span-3 sm:w-fit"
               >
                 {authLoading
                   ? 'Syncing…'
@@ -510,7 +510,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               <button
                 type="submit"
-                className="min-h-[40px] rounded-md bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover"
+                className="min-h-[40px] rounded bg-accent px-3 text-xs font-semibold text-accent-fg hover:bg-accent-hover"
               >
                 Save Override
               </button>

@@ -76,8 +76,8 @@ export const CongressTable: React.FC<CongressTableProps> = ({
   if (isLoading && trades.length === 0) {
     return (
       <div
-        className="h-56 animate-pulse rounded-xl border"
-        style={SURFACE_CARD_STYLE}
+        className="h-56 skeleton-shimmer rounded border"
+        style={{ borderColor: 'var(--border-subtle)' }}
         role="status"
         aria-label="Loading congressional STOCK Act trades"
       />
@@ -87,7 +87,7 @@ export const CongressTable: React.FC<CongressTableProps> = ({
   if (trades.length === 0) {
     return (
       <div
-        className="rounded-xl border p-6 text-center text-xs"
+        className="rounded border p-6 text-center text-xs"
         style={{ ...SURFACE_CARD_STYLE, color: 'var(--text-secondary)' }}
       >
         No congressional STOCK Act disclosures found.
@@ -97,7 +97,7 @@ export const CongressTable: React.FC<CongressTableProps> = ({
 
   return (
     <section
-      className="overflow-x-auto rounded-xl border"
+      className="overflow-x-auto rounded border"
       style={SURFACE_CARD_STYLE}
       aria-label="Congressional STOCK Act disclosures"
     >

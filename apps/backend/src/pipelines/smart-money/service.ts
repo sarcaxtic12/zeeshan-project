@@ -76,6 +76,71 @@ function computeTopSectors(
     .sort((a, b) => b.pct - a.pct);
 }
 
+export type HoldingDedupeKey = 'symbol' | 'fundId' | 'fundSymbol';
+
+function isNewerHoldingFiling(
+  candidate: InstitutionalHolding,
+  existing: InstitutionalHolding,
+): boolean {
+  const candidateReport = candidate.reportPeriod ?? '';
+  const existingReport = existing.reportPeriod ?? '';
+  if (candidateReport !== existingReport) {
+    return candidateReport > existingReport;
+  }
+
+  const candidateFiling = candidate.filingDate ?? '';
+  const existingFiling = existing.filingDate ?? '';
+  if (candidateFiling !== existingFiling) {
+    return candidateFiling > existingFiling;
+  }
+
+  return candidate.valueUsd > existing.valueUsd;
+}
+
+/**
+ * Deduplicates institutional holdings by the specified key, keeping the entry
+ * with the newest `reportPeriod`, then newest `filingDate` (tie-breaking on
+ * higher `valueUsd`), and returns holdings sorted descending by `valueUsd`.
+ */
+export function dedupeHoldingsByLatestFiling(
+  holdings: readonly InstitutionalHolding[],
+  keyBy: HoldingDedupeKey = 'fundSymbol',
+): InstitutionalHolding[] {
+  const deduped = new Map<string, InstitutionalHolding>();
+
+  for (const holding of holdings) {
+    const symbolKey = holding.symbol.trim().toUpperCase();
+    const fundKey = holding.fundId.trim().toLowerCase();
+    const key =
+      keyBy === 'symbol'
+        ? symbolKey
+        : keyBy === 'fundId'
+          ? fundKey
+          : `${fundKey}:${symbolKey}`;
+
+    const existing = deduped.get(key);
+    if (!existing || isNewerHoldingFiling(holding, existing)) {
+      deduped.set(key, holding);
+    }
+  }
+
+  return Array.from(deduped.values()).sort((a, b) => b.valueUsd - a.valueUsd);
+}
+
+function getLatestFilingMeta(
+  holdings: readonly InstitutionalHolding[],
+): { reportPeriod: string; filingDate: string } | null {
+  let latest: InstitutionalHolding | null = null;
+  for (const holding of holdings) {
+    if (!latest || isNewerHoldingFiling(holding, latest)) {
+      latest = holding;
+    }
+  }
+  return latest
+    ? { reportPeriod: latest.reportPeriod, filingDate: latest.filingDate }
+    : null;
+}
+
 export function createSmartMoneyService(
   deps: SmartMoneyServiceDeps,
 ): ExtendedSmartMoneyService {
@@ -151,8 +216,9 @@ export function createSmartMoneyService(
           : Promise.resolve(orchestrator.getInvestorNewsFallback(upperSymbol)),
       ]);
 
-    const sortedInstitutional = [...institutional].sort(
-      (a, b) => b.valueUsd - a.valueUsd,
+    const sortedInstitutional = dedupeHoldingsByLatestFiling(
+      institutional,
+      'fundId',
     );
 
     const analyzed = analyzeSmartMoneyNotable({
@@ -195,18 +261,17 @@ export function createSmartMoneyService(
     const enriched = await Promise.all(
       funds.map(async (fund) => {
         const holdings = await storage.getInstitutionalHoldingsByFund(fund.id);
-        const sortedHoldings = [...holdings].sort(
-          (a, b) => b.valueUsd - a.valueUsd,
-        );
+        const sortedHoldings = dedupeHoldingsByLatestFiling(holdings, 'symbol');
+        const latestFiling = getLatestFilingMeta(sortedHoldings);
         return {
           ...fund,
           latestReportPeriod:
             fund.latestReportPeriod ??
-            sortedHoldings[0]?.reportPeriod ??
+            latestFiling?.reportPeriod ??
             defaultQuarter.reportPeriod,
           latestFilingDate:
             fund.latestFilingDate ??
-            sortedHoldings[0]?.filingDate ??
+            latestFiling?.filingDate ??
             defaultQuarter.filingDate,
           topSectors:
             fund.topSectors ?? computeTopSectors(sortedHoldings),
@@ -244,18 +309,19 @@ export function createSmartMoneyService(
     const holdings = await storage.getInstitutionalHoldingsByFund(
       matchedFund.id,
     );
-    const sortedHoldings = [...holdings].sort((a, b) => b.valueUsd - a.valueUsd);
+    const sortedHoldings = dedupeHoldingsByLatestFiling(holdings, 'symbol');
     const defaultQuarter = getLatest13FQuarter();
+    const latestFiling = getLatestFilingMeta(sortedHoldings);
 
     const profile: FundProfile = {
       ...matchedFund,
       latestReportPeriod:
         matchedFund.latestReportPeriod ??
-        sortedHoldings[0]?.reportPeriod ??
+        latestFiling?.reportPeriod ??
         defaultQuarter.reportPeriod,
       latestFilingDate:
         matchedFund.latestFilingDate ??
-        sortedHoldings[0]?.filingDate ??
+        latestFiling?.filingDate ??
         defaultQuarter.filingDate,
       holdings: sortedHoldings,
       topSectors: computeTopSectors(sortedHoldings),
@@ -335,7 +401,7 @@ export function createSmartMoneyService(
         storage.getCongressTrades({ symbol: cleanSymbol, limit: 150 }),
       ]);
       return detectNotableAlerts({
-        institutional,
+        institutional: dedupeHoldingsByLatestFiling(institutional, 'fundId'),
         insiders,
         congress,
         symbol: cleanSymbol,
@@ -358,7 +424,7 @@ export function createSmartMoneyService(
       storage.getCongressTrades({ limit: 500 }),
     ]);
 
-    const institutional = fundHoldingsLists.flat();
+    const institutional = dedupeHoldingsByLatestFiling(fundHoldingsLists.flat());
     const alerts = detectNotableAlerts({
       institutional,
       insiders,

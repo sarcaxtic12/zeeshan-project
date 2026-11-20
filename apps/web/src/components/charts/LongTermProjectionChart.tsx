@@ -194,7 +194,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
   return (
     <section
       ref={containerRef}
-      className="rounded-xl border p-4"
+      className="rounded border p-4"
       style={SURFACE_CARD_STYLE}
       aria-label={`${symbol} long-term projections and analyst targets`}
     >
@@ -203,7 +203,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
+              className="rounded-sm border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
               style={{
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
@@ -225,25 +225,27 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
         {analystConsensus && (
           <div className="flex flex-wrap items-center gap-2" style={TABULAR_STYLE}>
             <span
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold"
+              className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-semibold"
               style={{
                 ...ELEVATED_CARD_STYLE,
                 color:
                   analystConsensus.consensusLabel.includes('Buy')
-                    ? 'var(--gain)'
+                    ? 'var(--gain-text, var(--gain))'
                     : analystConsensus.consensusLabel === 'Hold'
-                      ? 'var(--warn)'
-                      : 'var(--loss)',
+                      ? 'var(--warn-text, var(--warn))'
+                      : 'var(--loss-text, var(--loss))',
               }}
             >
               <Target className="h-3.5 w-3.5" aria-hidden="true" />
               {analystConsensus.consensusLabel} ({analystConsensus.totalAnalysts})
             </span>
             <span
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold"
+              className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-semibold"
               style={{
                 ...ELEVATED_CARD_STYLE,
-                color: upsidePositive ? 'var(--gain)' : 'var(--loss)',
+                color: upsidePositive
+                  ? 'var(--gain-text, var(--gain))'
+                  : 'var(--loss-text, var(--loss))',
               }}
             >
               {upsidePositive ? (
@@ -261,7 +263,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
       {/* Unified P10/P50/P90 + Analyst Target SVG */}
       {bands.length === 0 ? (
         <div
-          className="flex h-48 items-center justify-center rounded-lg border text-xs"
+          className="flex h-48 items-center justify-center rounded border text-xs"
           style={{
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-secondary)',
@@ -522,8 +524,13 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
 
           {activeBand && (
             <div
-              className="pointer-events-none absolute left-3 top-2 z-10 rounded-lg border px-3 py-2 text-xs shadow-sm"
-              style={{ ...ELEVATED_CARD_STYLE, ...TABULAR_STYLE }}
+              className="pointer-events-none absolute left-3 top-2 z-10 rounded border px-3 py-2 text-xs"
+              style={{
+                ...ELEVATED_CARD_STYLE,
+                ...TABULAR_STYLE,
+                borderColor: 'var(--border-strong)',
+                boxShadow: 'var(--shadow-overlay)',
+              }}
               role="tooltip"
             >
               <div className="font-semibold">
@@ -532,13 +539,13 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
                   : `${activeBand.monthsAhead}M Horizon (${activeBand.date})`}
               </div>
               <div className="mt-1 space-y-0.5">
-                <div style={{ color: 'var(--gain)' }}>
+                <div style={{ color: 'var(--gain-text, var(--gain))' }}>
                   P90: {formatPriceDual(activeBand.p90Usd, primaryCurrency, safeFx)}
                 </div>
                 <div style={{ color: 'var(--accent)' }}>
                   P50: {formatPriceDual(activeBand.p50Usd, primaryCurrency, safeFx)}
                 </div>
-                <div style={{ color: 'var(--loss)' }}>
+                <div style={{ color: 'var(--loss-text, var(--loss))' }}>
                   P10: {formatPriceDual(activeBand.p10Usd, primaryCurrency, safeFx)}
                 </div>
               </div>
@@ -556,7 +563,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
           {milestoneBands.map((b) => (
             <div
               key={b.monthsAhead}
-              className="rounded-lg border px-3 py-2 text-xs"
+              className="rounded border px-3 py-2 text-xs"
               style={ELEVATED_CARD_STYLE}
             >
               <div className="flex items-center justify-between font-semibold">
@@ -565,7 +572,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1 text-[11px]">
                 <div>
-                  <span style={{ color: 'var(--loss)' }}>P10</span>
+                  <span style={{ color: 'var(--loss-text, var(--loss))' }}>P10</span>
                   <div className="font-medium">
                     {formatAxisMoney(b.p10Usd, primaryCurrency, safeFx)}
                   </div>
@@ -577,7 +584,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
                   </div>
                 </div>
                 <div>
-                  <span style={{ color: 'var(--gain)' }}>P90</span>
+                  <span style={{ color: 'var(--gain-text, var(--gain))' }}>P90</span>
                   <div className="font-medium">
                     {formatAxisMoney(b.p90Usd, primaryCurrency, safeFx)}
                   </div>
@@ -605,7 +612,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
               </span>
             </div>
             <div
-              className="flex h-3 w-full overflow-hidden rounded-full border"
+              className="flex h-3 w-full overflow-hidden rounded-sm border"
               style={{ borderColor: 'var(--border-subtle)' }}
               aria-label={`Buy ${analystConsensus.buyCount}, Hold ${analystConsensus.holdCount}, Sell ${analystConsensus.sellCount}`}
             >
@@ -626,13 +633,13 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
               className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs"
               style={TABULAR_STYLE}
             >
-              <span style={{ color: 'var(--gain)' }}>
+              <span style={{ color: 'var(--gain-text, var(--gain))' }}>
                 ▲ Buy: {analystConsensus.buyCount} ({buyPct.toFixed(0)}%)
               </span>
-              <span style={{ color: 'var(--warn)' }}>
+              <span style={{ color: 'var(--warn-text, var(--warn))' }}>
                 — Hold: {analystConsensus.holdCount} ({holdPct.toFixed(0)}%)
               </span>
-              <span style={{ color: 'var(--loss)' }}>
+              <span style={{ color: 'var(--loss-text, var(--loss))' }}>
                 ▼ Sell: {analystConsensus.sellCount} ({sellPct.toFixed(0)}%)
               </span>
             </div>
@@ -652,7 +659,7 @@ export const LongTermProjectionChart: React.FC<LongTermProjectionChartProps> = (
                 {analystConsensus.recentChanges.slice(0, 5).map((chg) => (
                   <li
                     key={chg.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5"
                     style={ELEVATED_CARD_STYLE}
                   >
                     <div className="min-w-0">

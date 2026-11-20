@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Base application theme (Material 3 DayNight - Light) -->
+    <!-- Base application theme (Material 3 DayNight - Financial Broadsheet Light #F5F3EE) -->
     <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/meridian_accent</item>
         <item name="colorPrimaryDark">@color/meridian_bg_light</item>

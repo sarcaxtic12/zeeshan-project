@@ -27,7 +27,7 @@ import {
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
-import { formatDateShort } from '../lib/format';
+import { formatDateShort, formatMarketCap } from '../lib/format';
 
 type SmartMoneyTab = 'FUNDS' | 'INSIDERS' | 'CONGRESS' | 'INVESTOR_NEWS';
 
@@ -180,7 +180,7 @@ export const SmartMoneyPage: React.FC = () => {
     <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
       {/* Header */}
       <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+        className="flex flex-wrap items-center justify-between gap-3 rounded border p-4"
         style={SURFACE_CARD_STYLE}
       >
         <div>
@@ -202,7 +202,7 @@ export const SmartMoneyPage: React.FC = () => {
 
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5"
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
             style={{ color: 'var(--text-secondary)' }}
             aria-hidden="true"
           />
@@ -212,10 +212,10 @@ export const SmartMoneyPage: React.FC = () => {
             onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
             placeholder="Filter ticker (e.g. NVDA)"
             aria-label="Filter smart money activity by ticker"
-            className="min-h-[36px] w-48 rounded-lg border pl-8 pr-2.5 text-xs outline-none"
+            className="h-12 md:h-9 w-48 rounded border pl-8 pr-2.5 text-xs outline-none"
             style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-strong)',
               color: 'var(--text-primary)',
             }}
           />
@@ -225,14 +225,14 @@ export const SmartMoneyPage: React.FC = () => {
       {/* Notable Activity Alerts Strip */}
       {alerts.length > 0 && (
         <div
-          className="rounded-xl border p-3.5"
+          className="rounded border p-3.5"
           style={SURFACE_CARD_STYLE}
           aria-label="Notable smart money alerts"
         >
           <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold">
             <AlertTriangle
               className="h-3.5 w-3.5"
-              style={{ color: 'var(--warn)' }}
+              style={{ color: 'var(--warn-text, var(--warn))' }}
               aria-hidden="true"
             />
             <span>Notable Activity Highlights</span>
@@ -245,7 +245,7 @@ export const SmartMoneyPage: React.FC = () => {
                 onClick={() =>
                   navigate(`/stock/${encodeURIComponent(alert.symbol)}`)
                 }
-                className="rounded-lg border p-2.5 text-left text-xs transition-colors"
+                className="rounded border p-2.5 text-left text-xs transition-colors"
                 style={{
                   ...ELEVATED_CARD_STYLE,
                   borderColor:
@@ -277,7 +277,7 @@ export const SmartMoneyPage: React.FC = () => {
 
       {/* Navigation Tabs */}
       <div
-        className="flex flex-wrap items-center gap-1.5 rounded-xl border p-2"
+        className="flex flex-wrap items-center gap-1.5 rounded border p-2"
         style={SURFACE_CARD_STYLE}
         role="tablist"
         aria-label="Smart Money categories"
@@ -292,22 +292,21 @@ export const SmartMoneyPage: React.FC = () => {
               role="tab"
               aria-selected={active}
               onClick={() => selectTab(tab.id)}
-              className="inline-flex min-h-[48px] md:min-h-[42px] items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors"
+              className="inline-flex min-h-[48px] md:min-h-[42px] items-center gap-2 rounded border px-3 py-1.5 text-xs font-semibold transition-colors"
               style={{
                 ...TABULAR_STYLE,
                 backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
                 borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                color: active ? '#FFFFFF' : 'var(--text-primary)',
+                color: active ? 'var(--accent-fg)' : 'var(--text-primary)',
               }}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{tab.label}</span>
               <span
-                className="rounded px-1.5 py-0.5 text-[10px]"
+                className="rounded-sm px-1.5 py-0.5 text-[10px]"
                 style={{
-                  backgroundColor: active
-                    ? 'rgba(255,255,255,0.2)'
-                    : 'var(--bg-surface)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
                 }}
               >
                 {tab.count}
@@ -319,7 +318,7 @@ export const SmartMoneyPage: React.FC = () => {
 
       {errorMsg && (
         <div
-          className="rounded-xl border px-4 py-3 text-xs"
+          className="rounded border px-4 py-3 text-xs"
           style={{
             borderColor: 'var(--loss)',
             backgroundColor: 'var(--loss-soft, rgba(244, 63, 94, 0.12))',
@@ -335,7 +334,7 @@ export const SmartMoneyPage: React.FC = () => {
         <div className="space-y-3">
           <div
             role="note"
-            className="flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs"
+            className="flex items-start gap-2.5 rounded border px-3.5 py-2.5 text-xs"
             style={{
               backgroundColor: 'var(--warn-soft, rgba(245, 158, 11, 0.12))',
               borderColor: 'var(--warn)',
@@ -353,8 +352,8 @@ export const SmartMoneyPage: React.FC = () => {
               {[0, 1, 2, 3, 4, 5].map((idx) => (
                 <div
                   key={idx}
-                  className="h-36 animate-pulse rounded-xl border"
-                  style={SURFACE_CARD_STYLE}
+                  className="h-36 skeleton-shimmer rounded border"
+                  style={{ borderColor: 'var(--border-subtle)' }}
                 />
               ))}
             </div>
@@ -367,7 +366,7 @@ export const SmartMoneyPage: React.FC = () => {
                   onClick={() =>
                     navigate(`/smart-money/funds/${encodeURIComponent(fund.id)}`)
                   }
-                  className="flex flex-col justify-between rounded-xl border p-4 text-left transition-colors hover:opacity-95"
+                  className="flex flex-col justify-between rounded border p-4 text-left transition-colors hover:opacity-95"
                   style={SURFACE_CARD_STYLE}
                 >
                   <div>
@@ -379,10 +378,10 @@ export const SmartMoneyPage: React.FC = () => {
                         {fund.name}
                       </h2>
                       <span
-                        className="rounded border px-2 py-0.5 text-[11px] font-semibold"
+                        className="rounded-sm border px-2 py-0.5 text-[11px] font-semibold font-mono"
                         style={{ ...ELEVATED_CARD_STYLE, ...TABULAR_STYLE }}
                       >
-                        ${fund.aumBillions.toFixed(0)}B AUM
+                        {formatMarketCap(fund.aumBillions)} AUM
                       </span>
                     </div>
                     <div
@@ -424,7 +423,7 @@ export const SmartMoneyPage: React.FC = () => {
       {activeTab === 'INSIDERS' && (
         <div className="space-y-3">
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs"
             style={SURFACE_CARD_STYLE}
           >
             <span style={{ color: 'var(--text-secondary)' }}>
@@ -453,11 +452,11 @@ export const SmartMoneyPage: React.FC = () => {
       {activeTab === 'CONGRESS' && (
         <div className="space-y-3">
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs"
             style={SURFACE_CARD_STYLE}
           >
             <div
-              className="inline-flex rounded-md border p-0.5"
+              className="inline-flex rounded border p-0.5"
               style={ELEVATED_CARD_STYLE}
               role="group"
               aria-label="Filter by chamber"
@@ -470,10 +469,10 @@ export const SmartMoneyPage: React.FC = () => {
                     type="button"
                     onClick={() => setChamberFilter(ch)}
                     aria-pressed={active}
-                    className="rounded px-2.5 py-1 text-xs font-medium"
+                    className="min-h-[48px] md:min-h-[30px] rounded-sm px-2.5 py-1 text-xs font-medium"
                     style={{
                       backgroundColor: active ? 'var(--accent)' : 'transparent',
-                      color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                      color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
                     }}
                   >
                     {ch === 'ALL' ? 'All Chambers' : ch}
@@ -488,10 +487,10 @@ export const SmartMoneyPage: React.FC = () => {
               onChange={(e) => setPoliticianFilter(e.target.value)}
               placeholder="Filter politician..."
               aria-label="Filter by politician name"
-              className="min-h-[34px] w-48 rounded-md border px-2.5 py-1 text-xs outline-none"
+              className="h-12 md:h-9 w-48 rounded border px-2.5 text-xs outline-none"
               style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-input)',
+                borderColor: 'var(--border-strong)',
                 color: 'var(--text-primary)',
               }}
             />

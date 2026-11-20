@@ -18,7 +18,7 @@ export const DisclaimerNote: React.FC<DisclaimerNoteProps> = ({
     return (
       <div
         role="note"
-        className={`flex items-start gap-2 rounded-md border border-subtle bg-elevated/70 px-3 py-2 text-xs text-secondary ${className}`}
+        className={`flex items-start gap-2 rounded border border-subtle bg-elevated px-3 py-2 text-xs text-secondary ${className}`}
       >
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
         <div>

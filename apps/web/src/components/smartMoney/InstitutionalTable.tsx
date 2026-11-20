@@ -98,7 +98,7 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
       {/* Mandatory 45-Day Lag Notice */}
       <div
         role="note"
-        className="flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs"
+        className="flex items-start gap-2.5 rounded border px-3.5 py-2.5 text-xs"
         style={{
           backgroundColor: 'var(--warn-soft, rgba(245, 158, 11, 0.12))',
           borderColor: 'var(--warn)',
@@ -114,21 +114,21 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
 
       {isLoading && holdings.length === 0 ? (
         <div
-          className="h-56 animate-pulse rounded-xl border"
-          style={SURFACE_CARD_STYLE}
+          className="h-56 skeleton-shimmer rounded border"
+          style={{ borderColor: 'var(--border-subtle)' }}
           role="status"
           aria-label="Loading institutional holdings"
         />
       ) : sortedHoldings.length === 0 ? (
         <div
-          className="rounded-xl border p-6 text-center text-xs"
+          className="rounded border p-6 text-center text-xs"
           style={{ ...SURFACE_CARD_STYLE, color: 'var(--text-secondary)' }}
         >
           No institutional 13F/13D/13G filings found.
         </div>
       ) : (
         <div
-          className="overflow-x-auto rounded-xl border"
+          className="overflow-x-auto rounded border"
           style={SURFACE_CARD_STYLE}
         >
           <table className="w-full border-collapse text-left text-xs">

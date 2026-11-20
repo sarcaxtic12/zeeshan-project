@@ -231,11 +231,8 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
       .slice(0, 6);
   }, [compareQuery, symbol]);
 
-  if (isLoading && bars.length === 0) {
-    return <ChartSkeleton height={380} label={`Loading ${symbol} historical chart`} />;
-  }
-
-  // Layout geometry
+  // Layout geometry & scales computed unconditionally BEFORE early returns
+  // so every hook below runs in an identical order across loading transitions.
   const svgWidth = Math.max(320, width);
   const margin = { top: 18, right: 64, bottom: 26, left: 12 };
   const priceHeight = isCompareMode ? 270 : 230;
@@ -311,37 +308,59 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
   const yForPrice = (val: number): number =>
     scaleLinear(val, domainMin, domainMax, priceBottom, margin.top);
 
-  const positivePeriod = (stats?.totalReturnPct ?? 0) >= 0;
-  const strokeColor = positivePeriod ? 'var(--gain)' : 'var(--loss)';
-
-  const closePoints = bars.map((b, i) => ({
-    x: xForIndex(i),
-    y: yForPrice(b.close),
-  }));
-  const linePath = buildPolylinePath(closePoints);
-  const areaPath = buildAreaPath(closePoints, priceBottom);
-
   const sma50Path = useMemo(() => {
     if (!sma50On || isCompareMode) return '';
     const pts: Array<{ x: number; y: number }> = [];
     computedSma50.forEach((v, idx) => {
       if (v != null && Number.isFinite(v)) {
-        pts.push({ x: xForIndex(idx), y: yForPrice(v) });
+        const px =
+          countForX <= 1
+            ? margin.left + plotWidth / 2
+            : margin.left + (idx / (countForX - 1)) * plotWidth;
+        const py = scaleLinear(v, domainMin, domainMax, priceBottom, margin.top);
+        pts.push({ x: px, y: py });
       }
     });
     return buildPolylinePath(pts);
-  }, [sma50On, isCompareMode, computedSma50, svgWidth, domainMin, domainMax]);
+  }, [
+    sma50On,
+    isCompareMode,
+    computedSma50,
+    countForX,
+    margin.left,
+    margin.top,
+    plotWidth,
+    priceBottom,
+    domainMin,
+    domainMax,
+  ]);
 
   const sma200Path = useMemo(() => {
     if (!sma200On || isCompareMode) return '';
     const pts: Array<{ x: number; y: number }> = [];
     computedSma200.forEach((v, idx) => {
       if (v != null && Number.isFinite(v)) {
-        pts.push({ x: xForIndex(idx), y: yForPrice(v) });
+        const px =
+          countForX <= 1
+            ? margin.left + plotWidth / 2
+            : margin.left + (idx / (countForX - 1)) * plotWidth;
+        const py = scaleLinear(v, domainMin, domainMax, priceBottom, margin.top);
+        pts.push({ x: px, y: py });
       }
     });
     return buildPolylinePath(pts);
-  }, [sma200On, isCompareMode, computedSma200, svgWidth, domainMin, domainMax]);
+  }, [
+    sma200On,
+    isCompareMode,
+    computedSma200,
+    countForX,
+    margin.left,
+    margin.top,
+    plotWidth,
+    priceBottom,
+    domainMin,
+    domainMax,
+  ]);
 
   const xTickIndices = useMemo(() => {
     if (countForX <= 1) return [0];
@@ -356,6 +375,20 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
     }
     return indices;
   }, [countForX, svgWidth]);
+
+  if (isLoading && bars.length === 0) {
+    return <ChartSkeleton height={380} label={`Loading ${symbol} historical chart`} />;
+  }
+
+  const positivePeriod = (stats?.totalReturnPct ?? 0) >= 0;
+  const strokeColor = positivePeriod ? 'var(--gain)' : 'var(--loss)';
+
+  const closePoints = bars.map((b, i) => ({
+    x: xForIndex(i),
+    y: yForPrice(b.close),
+  }));
+  const linePath = buildPolylinePath(closePoints);
+  const areaPath = buildAreaPath(closePoints, priceBottom);
 
   const handlePointerMove = (clientX: number, target: SVGSVGElement) => {
     if (countForX <= 0) return;
@@ -387,7 +420,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
   return (
     <section
       ref={containerRef}
-      className="rounded-xl border p-4"
+      className="rounded border p-4"
       style={SURFACE_CARD_STYLE}
       aria-label={`${symbol} historical price chart`}
     >
@@ -402,12 +435,12 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
                 type="button"
                 onClick={() => onRangeChange(r)}
                 aria-pressed={active}
-                className="min-h-[48px] sm:min-h-[34px] rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+                className="min-h-[48px] sm:min-h-[34px] rounded border px-2.5 py-1 text-xs font-medium font-mono transition-colors"
                 style={{
                   ...TABULAR_STYLE,
                   backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
                   borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                  color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                  color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
                 }}
               >
                 {r}
@@ -422,7 +455,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
               className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium"
               style={{
                 borderColor: 'var(--warn)',
-                color: 'var(--warn)',
+                color: 'var(--warn-text, var(--warn))',
                 backgroundColor: 'var(--bg-elevated)',
               }}
             >
@@ -433,7 +466,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
 
           {/* Mode Toggle */}
           <div
-            className="inline-flex rounded-md border p-0.5"
+            className="inline-flex rounded border p-0.5"
             style={ELEVATED_CARD_STYLE}
             role="group"
             aria-label="Chart mode"
@@ -442,11 +475,14 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
               type="button"
               onClick={() => handleModeSelect('line')}
               aria-pressed={effectiveMode === 'line'}
-              className="inline-flex min-h-[48px] sm:min-h-[30px] items-center gap-1 rounded px-2.5 py-1 text-xs font-medium"
+              className="inline-flex min-h-[48px] sm:min-h-[30px] items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium"
               style={{
                 backgroundColor:
                   effectiveMode === 'line' ? 'var(--accent)' : 'transparent',
-                color: effectiveMode === 'line' ? '#FFFFFF' : 'var(--text-secondary)',
+                color:
+                  effectiveMode === 'line'
+                    ? 'var(--accent-fg)'
+                    : 'var(--text-secondary)',
               }}
             >
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
@@ -456,13 +492,13 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
               type="button"
               onClick={() => handleModeSelect('candlestick')}
               aria-pressed={effectiveMode === 'candlestick'}
-              className="inline-flex min-h-[48px] sm:min-h-[30px] items-center gap-1 rounded px-2.5 py-1 text-xs font-medium"
+              className="inline-flex min-h-[48px] sm:min-h-[30px] items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium"
               style={{
                 backgroundColor:
                   effectiveMode === 'candlestick' ? 'var(--accent)' : 'transparent',
                 color:
                   effectiveMode === 'candlestick'
-                    ? '#FFFFFF'
+                    ? 'var(--accent-fg)'
                     : 'var(--text-secondary)',
               }}
             >
@@ -476,7 +512,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             type="button"
             onClick={() => setSma50On((v) => !v)}
             aria-pressed={sma50On}
-            className="min-h-[48px] sm:min-h-[34px] rounded-md border px-2.5 py-1 text-xs font-medium"
+            className="min-h-[48px] sm:min-h-[34px] rounded border px-2.5 py-1 text-xs font-medium"
             style={{
               ...TABULAR_STYLE,
               backgroundColor: sma50On ? 'var(--bg-elevated)' : 'transparent',
@@ -491,12 +527,12 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             type="button"
             onClick={() => setSma200On((v) => !v)}
             aria-pressed={sma200On}
-            className="min-h-[48px] sm:min-h-[34px] rounded-md border px-2.5 py-1 text-xs font-medium"
+            className="min-h-[48px] sm:min-h-[34px] rounded border px-2.5 py-1 text-xs font-medium"
             style={{
               ...TABULAR_STYLE,
               backgroundColor: sma200On ? 'var(--bg-elevated)' : 'transparent',
               borderColor: sma200On ? 'var(--warn)' : 'var(--border-subtle)',
-              color: sma200On ? 'var(--warn)' : 'var(--text-secondary)',
+              color: sma200On ? 'var(--warn-text, var(--warn))' : 'var(--text-secondary)',
             }}
           >
             SMA 200
@@ -506,11 +542,11 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             type="button"
             onClick={() => setDrawdownsOn((v) => !v)}
             aria-pressed={drawdownsOn}
-            className="min-h-[48px] sm:min-h-[34px] rounded-md border px-2.5 py-1 text-xs font-medium"
+            className="min-h-[48px] sm:min-h-[34px] rounded border px-2.5 py-1 text-xs font-medium"
             style={{
               backgroundColor: drawdownsOn ? 'var(--bg-elevated)' : 'transparent',
               borderColor: drawdownsOn ? 'var(--loss)' : 'var(--border-subtle)',
-              color: drawdownsOn ? 'var(--loss)' : 'var(--text-secondary)',
+              color: drawdownsOn ? 'var(--loss-text, var(--loss))' : 'var(--text-secondary)',
             }}
           >
             Drawdowns
@@ -520,7 +556,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             type="button"
             onClick={() => setCompareOpen((v) => !v)}
             aria-expanded={compareOpen}
-            className="inline-flex min-h-[48px] sm:min-h-[34px] items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium"
+            className="inline-flex min-h-[48px] sm:min-h-[34px] items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium"
             style={{
               backgroundColor:
                 compareOpen || compareSymbols.length > 0
@@ -545,7 +581,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
       {/* Compare Picker Strip */}
       {(compareOpen || compareSymbols.length > 0) && (
         <div
-          className="mb-3 rounded-lg border p-2.5 text-xs"
+          className="mb-3 rounded border p-2.5 text-xs"
           style={ELEVATED_CARD_STYLE}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -567,7 +603,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
                       }}
                     >
                       <span
-                        className="h-2 w-2 rounded-full"
+                        className="h-2 w-2 rounded-sm"
                         style={{
                           backgroundColor:
                             COMPARE_COLORS[idx % COMPARE_COLORS.length],
@@ -666,7 +702,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
       {/* Live OHLCV + Dual Currency Readout Bar */}
       {activeBar && !isCompareMode && (
         <div
-          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 text-xs"
           style={ELEVATED_CARD_STYLE}
         >
           <div className="flex flex-wrap items-center gap-3" style={TABULAR_STYLE}>
@@ -730,7 +766,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
       {/* Main SVG Plot */}
       {bars.length === 0 && !isCompareMode ? (
         <div
-          className="flex h-64 items-center justify-center rounded-lg border text-sm"
+          className="flex h-64 items-center justify-center rounded border text-sm"
           style={{
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-secondary)',
@@ -754,13 +790,6 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             }}
             onTouchEnd={() => setHoverIndex(null)}
           >
-            <defs>
-              <linearGradient id={`hist-grad-${symbol}`} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor={strokeColor} stopOpacity="0.22" />
-                <stop offset="100%" stopColor={strokeColor} stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-
             {/* Horizontal Grid + Right Y-Axis */}
             {yTicks.map((tick) => {
               const y = yForPrice(tick);
@@ -830,7 +859,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
                       y={badgeY - 12}
                       width={64}
                       height={18}
-                      rx={4}
+                      rx={2}
                       fill="var(--bg-surface)"
                       stroke="var(--loss)"
                       strokeWidth={1}
@@ -865,7 +894,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
                     d={pathD}
                     fill="none"
                     stroke={color}
-                    strokeWidth={series.symbol === symbol ? 2.4 : 1.8}
+                    strokeWidth={series.symbol === symbol ? 2 : 1.75}
                     strokeLinejoin="round"
                     strokeLinecap="round"
                     style={
@@ -879,14 +908,14 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             ) : effectiveMode === 'line' ? (
               <>
                 {areaPath && (
-                  <path d={areaPath} fill={`url(#hist-grad-${symbol})`} />
+                  <path d={areaPath} fill={strokeColor} fillOpacity={0.06} />
                 )}
                 {linePath && (
                   <path
                     d={linePath}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={2}
+                    strokeWidth={1.75}
                     strokeLinejoin="round"
                     strokeLinecap="round"
                     style={
@@ -1061,10 +1090,12 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
           {/* Floating Crosshair Tooltip */}
           {hoverIndex != null && (activeHoverBar || isCompareMode) && (
             <div
-              className="pointer-events-none absolute top-3 z-10 rounded-lg border px-3 py-2 text-xs shadow-sm"
+              className="pointer-events-none absolute top-3 z-10 rounded border px-3 py-2 text-xs"
               style={{
                 ...ELEVATED_CARD_STYLE,
                 ...TABULAR_STYLE,
+                borderColor: 'var(--border-strong)',
+                boxShadow: 'var(--shadow-overlay)',
                 left:
                   xForIndex(hoverIndex) > svgWidth * 0.55 ? 16 : undefined,
                 right:
@@ -1136,10 +1167,10 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
       {/* Drawdowns List when toggled on */}
       {drawdownsOn && drawdowns.length > 0 && !isCompareMode && (
         <div
-          className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs"
+          className="mt-3 flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-xs"
           style={ELEVATED_CARD_STYLE}
         >
-          <span className="font-semibold" style={{ color: 'var(--loss)' }}>
+          <span className="font-semibold" style={{ color: 'var(--loss-text, var(--loss))' }}>
             Top Peak-to-Trough Drawdowns:
           </span>
           {drawdowns.map((dd, i) => (
@@ -1152,7 +1183,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
                 backgroundColor: 'var(--bg-surface)',
               }}
             >
-              <strong style={{ color: 'var(--loss)' }}>
+              <strong style={{ color: 'var(--loss-text, var(--loss))' }}>
                 ▼ {dd.maxDrawdownPct.toFixed(1)}%
               </strong>{' '}
               ({formatAxisDate(dd.peakDate)} → {formatAxisDate(dd.troughDate)})
@@ -1167,7 +1198,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
           className="mt-3 grid grid-cols-2 gap-2 border-t pt-3 sm:grid-cols-4"
           style={{ borderColor: 'var(--border-subtle)', ...TABULAR_STYLE }}
         >
-          <div className="rounded-lg border px-3 py-2" style={ELEVATED_CARD_STYLE}>
+          <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               Total Return ({range})
             </div>
@@ -1184,7 +1215,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             </div>
           </div>
 
-          <div className="rounded-lg border px-3 py-2" style={ELEVATED_CARD_STYLE}>
+          <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               CAGR
             </div>
@@ -1196,7 +1227,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             </div>
           </div>
 
-          <div className="rounded-lg border px-3 py-2" style={ELEVATED_CARD_STYLE}>
+          <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               Max Drawdown
             </div>
@@ -1208,7 +1239,7 @@ export const HistoricalChart: React.FC<HistoricalChartProps> = ({
             </div>
           </div>
 
-          <div className="rounded-lg border px-3 py-2" style={ELEVATED_CARD_STYLE}>
+          <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               Annualized Volatility
             </div>

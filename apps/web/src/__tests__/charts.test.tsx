@@ -28,12 +28,14 @@ import { FundPortfolioChart } from '../components/smartMoney/FundPortfolioChart'
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
 import { ScreenContextProvider } from '../lib/contextBus';
+import { clearApiCache } from '../lib/api';
 import { FundProfilePage } from '../pages/FundProfilePage';
 import { NewsPage } from '../pages/NewsPage';
 import { SmartMoneyPage } from '../pages/SmartMoneyPage';
 
 afterEach(() => {
   cleanup();
+  clearApiCache();
   vi.restoreAllMocks();
 });
 
@@ -230,6 +232,60 @@ describe('HistoricalChart', () => {
       fireEvent.mouseMove(svg, { clientX: 600 });
       expect(screen.getByRole('tooltip')).toBeInTheDocument();
     }
+  });
+
+  it('transitions cleanly from loading skeleton to populated history without React hooks order errors or SVG gradients', () => {
+    const onRangeChange = vi.fn();
+    const { container, rerender } = render(
+      <HistoricalChart
+        symbol="NVDA"
+        history={null}
+        range="1Y"
+        onRangeChange={onRangeChange}
+        primaryCurrency="USD"
+        fxRate={1.38}
+        isLoading={true}
+      />,
+    );
+
+    expect(
+      screen.getByRole('status', { name: /Loading NVDA historical chart/i }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <HistoricalChart
+        symbol="NVDA"
+        history={SAMPLE_HISTORY}
+        range="1Y"
+        onRangeChange={onRangeChange}
+        primaryCurrency="USD"
+        fxRate={1.38}
+        isLoading={false}
+      />,
+    );
+
+    expect(screen.getByText(/Total Return \(1Y\)/i)).toBeInTheDocument();
+    expect(container.querySelector('svg')).toBeTruthy();
+    expect(container.querySelector('linearGradient')).toBeNull();
+
+    // Toggle overlays and transition back to loading to verify unconditional hooks
+    fireEvent.click(screen.getByRole('button', { name: 'SMA 50' }));
+    fireEvent.click(screen.getByRole('button', { name: 'SMA 200' }));
+
+    rerender(
+      <HistoricalChart
+        symbol="NVDA"
+        history={null}
+        range="5Y"
+        onRangeChange={onRangeChange}
+        primaryCurrency="USD"
+        fxRate={1.38}
+        isLoading={true}
+      />,
+    );
+    expect(
+      screen.getByRole('status', { name: /Loading NVDA historical chart/i }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -520,6 +576,50 @@ describe('SentimentPanel & SectorHeatmap', () => {
     fireEvent.click(nvdaTile);
     expect(onSelectTicker).toHaveBeenCalledWith('NVDA');
     expect(screen.getByText(/▼ -0\.82%/)).toBeInTheDocument();
+  });
+
+  it('adds full sector & stock title tooltips and avoids clipping percentage text on small tiles', () => {
+    const sectors: HeatmapSector[] = [
+      {
+        sector: 'Communication Services',
+        totalMarketCapBillions: 5000,
+        avgChangePct: -1.25,
+        stocks: [
+          {
+            symbol: 'META',
+            name: 'Meta Platforms',
+            sector: 'Communication Services',
+            priceUsd: 590,
+            priceCad: 814.2,
+            changePct: 1.4,
+            marketCapBillions: 4850,
+          },
+          {
+            symbol: 'AMD',
+            name: 'Advanced Micro Devices',
+            sector: 'Communication Services',
+            priceUsd: 120,
+            priceCad: 165.6,
+            changePct: -11.42,
+            marketCapBillions: 150,
+          },
+        ],
+      },
+    ];
+
+    render(
+      <SectorHeatmap
+        sectors={sectors}
+        primaryCurrency="USD"
+        onSelectTicker={vi.fn()}
+      />,
+    );
+
+    const amdTile = screen.getByRole('button', { name: /AMD, Advanced Micro Devices/i });
+    expect(amdTile).toHaveAttribute('title', expect.stringContaining('AMD'));
+    expect(amdTile).toHaveAttribute('title', expect.stringContaining('-11.42%'));
+    // Small tile (~3% area) should not render a clipped percentage string
+    expect(screen.queryByText(/-11\.42%/)).toBeNull();
   });
 });
 
@@ -862,5 +962,185 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     expect(
       screen.getAllByText(/delayed up to 45 days after quarter-end/i).length,
     ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows transparent "shown: N of total" label on NewsPage when total exceeds loaded clusters', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/news')) {
+        return new Response(
+          JSON.stringify({
+            clusters: [
+              {
+                clusterId: 'cl-page-1',
+                representativeArticle: {
+                  id: 'art-page-1',
+                  title: 'Semi Stocks Lead Broad Rally',
+                  snippet: 'AI hardware orders lifted semiconductor benchmarks.',
+                  url: 'https://example.com/semi',
+                  source: 'Reuters',
+                  publishedAt: new Date().toISOString(),
+                  tickers: ['NVDA'],
+                  sentiment: 'bullish',
+                  sentimentScore: 0.55,
+                  sentimentConfidence: 0.88,
+                  impactTag: 'Product',
+                },
+                sourcesCount: 1,
+                sources: ['Reuters'],
+                articles: [],
+                tickers: ['NVDA'],
+                sentiment: 'bullish',
+                sentimentScore: 0.55,
+                sentimentConfidence: 0.88,
+                impactTag: 'Product',
+                latestPublishedAt: new Date().toISOString(),
+              },
+            ],
+            total: 245,
+            updatedAt: new Date().toISOString(),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <ScreenContextProvider>
+        <MemoryRouter initialEntries={['/news']}>
+          <NewsPage />
+        </MemoryRouter>
+      </ScreenContextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Sentiment Distribution (shown: 1 of 245)'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('formats mega-fund AUM as $X.XXT and deduplicates duplicate 13F holdings on FundProfilePage', async () => {
+    const megaFund: FundProfile = {
+      id: 'blackrock',
+      name: 'BlackRock Inc.',
+      cik: '0001364742',
+      manager: 'Larry Fink',
+      aumBillions: 5310,
+      strategy: 'Index & Active Institutional',
+      description: 'Global asset manager.',
+      latestReportPeriod: '2026-09-30',
+      latestFilingDate: '2026-11-15',
+      lagNotice: 'SEC Form 13F filings are delayed up to 45 days after quarter-end.',
+      holdings: [
+        {
+          id: 'ih-old',
+          fundId: 'blackrock',
+          fundName: 'BlackRock Inc.',
+          fundCik: '0001364742',
+          symbol: 'AAPL',
+          action: 'HELD',
+          shares: 200_000_000,
+          sharesChange: 0,
+          sharesChangePct: 0,
+          valueUsdThousands: 45_000_000,
+          valueUsd: 45_000_000_000,
+          portfolioPct: 10.0,
+          reportPeriod: '2026-09-30',
+          filingDate: '2026-11-13',
+          filingType: '13F-HR',
+        },
+        {
+          id: 'ih-new',
+          fundId: 'blackrock',
+          fundName: 'BlackRock Inc.',
+          fundCik: '0001364742',
+          symbol: 'AAPL',
+          action: 'INCREASED',
+          shares: 300_000_000,
+          sharesChange: 100_000_000,
+          sharesChangePct: 50.0,
+          valueUsdThousands: 68_000_000,
+          valueUsd: 68_000_000_000,
+          portfolioPct: 24.5,
+          reportPeriod: '2026-09-30',
+          filingDate: '2026-11-15',
+          filingType: '13F-HR',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      let payload: unknown = {};
+      if (url.includes('/api/smart-money/funds/blackrock')) {
+        payload = megaFund;
+      } else if (url.includes('/api/smart-money/funds')) {
+        payload = { funds: [megaFund] };
+      } else if (url.includes('/api/smart-money/insiders')) {
+        payload = { trades: [] };
+      } else if (url.includes('/api/smart-money/congress')) {
+        payload = { trades: [] };
+      } else if (url.includes('/api/smart-money/alerts')) {
+        payload = { alerts: [] };
+      } else if (url.includes('/api/news')) {
+        payload = { clusters: [], total: 0, updatedAt: new Date().toISOString() };
+      } else if (url.includes('/api/market/tickers')) {
+        payload = {
+          quotes: [],
+          fx: {
+            pair: 'USD/CAD',
+            base: 'USD',
+            quote: 'CAD',
+            rate: 1.38,
+            updatedAt: new Date().toISOString(),
+            source: 'test',
+            isStale: false,
+          },
+        };
+      }
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <ScreenContextProvider>
+        <MemoryRouter initialEntries={['/smart-money']}>
+          <SmartMoneyPage />
+        </MemoryRouter>
+      </ScreenContextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('$5.31T AUM')).toBeInTheDocument();
+    });
+
+    cleanup();
+
+    render(
+      <ScreenContextProvider>
+        <MemoryRouter initialEntries={['/smart-money/funds/blackrock']}>
+          <Routes>
+            <Route
+              path="/smart-money/funds/:fundId"
+              element={<FundProfilePage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </ScreenContextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('$5.31T')).toBeInTheDocument();
+    });
+    // Only the latest filing (24.50%) should remain after deduplication
+    expect(screen.getAllByText('24.50%').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('10.00%')).toBeNull();
   });
 });

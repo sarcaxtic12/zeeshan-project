@@ -244,7 +244,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-strong bg-surface shadow-overlay"
+        className="w-full max-w-xl overflow-hidden rounded-md border border-strong bg-surface shadow-overlay"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
@@ -286,7 +286,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => selectHit(hit)}
-                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
+                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded px-3 py-2 text-left transition-colors ${
                     selected
                       ? 'bg-accent-soft text-primary'
                       : 'text-primary hover:bg-hover'
@@ -345,7 +345,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-subtle bg-elevated/50 px-4 py-2 text-[11px] text-muted">
+        <div className="flex items-center justify-between border-t border-subtle bg-elevated px-4 py-2 text-[11px] text-muted">
           <span>↑↓ Navigate · Enter Open · Esc Close</span>
           <span className="font-mono">Ctrl/Cmd + K</span>
         </div>

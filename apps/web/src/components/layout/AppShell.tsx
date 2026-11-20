@@ -107,27 +107,27 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="min-h-screen bg-canvas text-primary">
-      {/* Top Bar */}
+      {/* Top Bar (100% opaque, single-row on desktop) */}
       <header
-        className="sticky top-0 z-40 border-b border-subtle bg-surface/95 backdrop-blur-sm"
+        className="sticky top-0 z-40 border-b border-subtle bg-surface"
         style={{ paddingTop: 'var(--safe-top)' }}
       >
-        <div className="mx-auto flex min-h-[56px] max-w-[1600px] items-center justify-between gap-2 px-3 py-1 sm:px-5">
+        <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-5">
           {/* Brand + Search Trigger */}
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 shrink-0 items-center gap-3">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="flex min-h-[48px] items-center gap-2.5 text-left lg:min-h-[44px]"
+              className="flex min-h-[48px] shrink-0 items-center gap-2.5 whitespace-nowrap text-left lg:min-h-[40px]"
               aria-label="Meridian Home"
             >
               <img
                 src="/favicon.svg"
                 alt=""
-                className="h-7 w-7 rounded-md"
+                className="h-7 w-7 shrink-0 rounded"
                 aria-hidden="true"
               />
-              <span className="text-sm font-bold tracking-[0.08em] text-primary">
+              <span className="text-sm font-bold tracking-[0.09em] text-primary">
                 MERIDIAN
               </span>
             </button>
@@ -136,26 +136,26 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open global search (Ctrl+K)"
-              className="hidden min-h-[38px] items-center gap-2.5 rounded-md border border-subtle bg-elevated px-3 text-xs text-secondary transition-colors hover:border-strong hover:text-primary md:inline-flex md:w-64 lg:w-72"
+              className="hidden h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-strong bg-elevated px-2.5 text-xs text-secondary transition-colors hover:border-accent hover:text-primary md:inline-flex md:w-52 lg:w-60 xl:w-64"
             >
               <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
               <span className="truncate">Search tickers, funds, politicians…</span>
-              <kbd className="ml-auto rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
+              <kbd className="ml-auto shrink-0 rounded-sm border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
                 ⌘K
               </kbd>
             </button>
           </div>
 
-          {/* Live Telemetry + Controls */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Live Telemetry + Controls (single non-wrapping line) */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Market Status + Countdown */}
             <div
-              className="hidden items-center gap-2 rounded-md border border-subtle bg-elevated px-2.5 py-1.5 text-xs xl:flex"
+              className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-subtle bg-elevated px-2.5 text-xs xl:flex"
               title={`US Equities (${marketStatus.timezone}) · Next transition at ${nextTransitionLocal} local time`}
               data-testid="market-status-badge"
             >
               <span
-                className={`h-2 w-2 rounded-full ${sessionDotClass}`}
+                className={`h-2 w-2 shrink-0 rounded-full ${sessionDotClass}`}
                 aria-hidden="true"
               />
               <span className="font-medium text-primary">
@@ -165,15 +165,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <span className="text-secondary">
                 {marketStatus.nextTransitionLabel}
               </span>
-              <span className="font-mono tabular-nums font-semibold text-primary">
+              <span className="font-mono font-semibold tabular-nums text-primary">
                 {formatCountdown(marketStatus.countdownSec)}
               </span>
-              <span className="text-muted">({nextTransitionLocal})</span>
+              <span className="hidden text-muted 2xl:inline">
+                ({nextTransitionLocal})
+              </span>
             </div>
 
             {/* Live FX Badge */}
             <div
-              className="hidden items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2.5 py-1.5 font-mono text-xs tabular-nums md:flex"
+              className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-subtle bg-elevated px-2.5 font-mono text-xs tabular-nums md:flex"
               title={`USD/CAD spot rate (${fx.source})`}
               data-testid="fx-rate-badge"
             >
@@ -184,7 +186,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <span className="text-muted">·</span>
               <span className="text-muted">{fxTimeLocal}</span>
               {fx.isStale && (
-                <span className="ml-1 rounded bg-warn-soft px-1 text-[10px] font-medium text-warn-text">
+                <span className="ml-1 rounded-sm bg-warn-soft px-1 text-[10px] font-medium text-warn-text">
                   DELAYED
                 </span>
               )}
@@ -195,14 +197,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Search"
-              className="inline-flex h-12 w-12 min-h-[48px] min-w-[48px] items-center justify-center rounded-md border border-subtle bg-elevated text-secondary hover:text-primary md:hidden"
+              className="inline-flex h-12 w-12 min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded border border-strong bg-elevated text-secondary hover:text-primary md:hidden"
             >
               <Search className="h-4 w-4" />
             </button>
 
             {/* Primary Currency Toggle */}
             <div
-              className="inline-flex rounded-md border border-subtle bg-elevated p-0.5 text-xs"
+              className="inline-flex shrink-0 whitespace-nowrap rounded border border-subtle bg-elevated p-0.5 text-xs"
               role="group"
               aria-label="Primary display currency"
             >
@@ -212,9 +214,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   type="button"
                   onClick={() => setPrimaryCurrency(code)}
                   aria-pressed={primaryCurrency === code}
-                  className={`min-h-[48px] min-w-[44px] rounded px-2.5 font-mono text-[11px] font-semibold transition-colors lg:min-h-[32px] lg:min-w-0 lg:px-2 ${
+                  className={`min-h-[44px] min-w-[42px] whitespace-nowrap rounded-sm px-2 font-mono text-[11px] font-semibold transition-colors lg:min-h-[30px] lg:min-w-0 lg:px-2 ${
                     primaryCurrency === code
-                      ? 'bg-accent text-white'
+                      ? 'bg-accent text-accent-fg'
                       : 'text-secondary hover:text-primary'
                   }`}
                 >
@@ -225,7 +227,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
             {/* 3-Way Theme Toggle (System / Dark / Light) */}
             <div
-              className="hidden rounded-md border border-subtle bg-elevated p-0.5 sm:inline-flex"
+              className="hidden shrink-0 whitespace-nowrap rounded border border-subtle bg-elevated p-0.5 sm:inline-flex"
               role="group"
               aria-label="Theme mode"
             >
@@ -239,14 +241,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     aria-pressed={active}
                     aria-label={`${label} theme`}
                     title={`${label} theme`}
-                    className={`inline-flex min-h-[32px] items-center gap-1 rounded px-2 text-xs font-medium transition-colors ${
+                    className={`inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-sm px-2 text-xs font-medium transition-colors ${
                       active
-                        ? 'bg-surface text-primary shadow-sm'
-                        : 'text-muted hover:text-primary'
+                        ? 'border border-strong bg-surface text-primary'
+                        : 'border border-transparent text-muted hover:text-primary'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden xl:inline">{label}</span>
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="hidden 2xl:inline">{label}</span>
                   </button>
                 );
               })}
@@ -258,21 +260,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               onClick={() => setChatOpen(!chatOpen)}
               aria-pressed={chatOpen}
               aria-label="Toggle AI Research Assistant"
-              className={`inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors lg:min-h-[36px] lg:min-w-0 ${
+              className={`inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 text-xs font-semibold transition-colors lg:min-h-[34px] lg:min-w-0 ${
                 chatOpen
-                  ? 'border-accent bg-accent text-white'
-                  : 'border-subtle bg-elevated text-primary hover:border-strong hover:bg-hover'
+                  ? 'border-accent bg-accent text-accent-fg'
+                  : 'border-strong bg-elevated text-primary hover:border-accent hover:bg-hover'
               }`}
             >
-              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Research AI</span>
             </button>
           </div>
         </div>
 
-        {/* Compact Mobile Telemetry Bar */}
-        <div className="flex items-center justify-between border-t border-subtle bg-elevated/60 px-3 py-1.5 text-[11px] xl:hidden">
-          <div className="flex items-center gap-1.5">
+        {/* Compact Mobile/Tablet Telemetry Bar (100% opaque) */}
+        <div className="flex items-center justify-between border-t border-subtle bg-elevated px-3 py-1.5 text-[11px] xl:hidden">
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
             <span
               className={`h-1.5 w-1.5 rounded-full ${sessionDotClass}`}
               aria-hidden="true"
@@ -284,7 +286,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               {formatCountdown(marketStatus.countdownSec)}
             </span>
           </div>
-          <div className="font-mono tabular-nums text-secondary">
+          <div className="whitespace-nowrap font-mono tabular-nums text-secondary">
             1 USD = <span className="text-primary">{fx.rate.toFixed(4)}</span> CAD
             <span className="ml-1 text-muted">· {fxTimeLocal}</span>
           </div>
@@ -294,10 +296,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </header>
 
       <div className="mx-auto flex max-w-[1600px]">
-        {/* Desktop Sidebar */}
+        {/* Desktop Sidebar (100% opaque) */}
         <aside
           aria-label="Primary navigation"
-          className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-56 shrink-0 flex-col justify-between border-r border-subtle bg-surface/60 p-3 lg:flex"
+          className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-56 shrink-0 flex-col justify-between border-r border-subtle bg-surface p-3 lg:flex"
         >
           <div className="space-y-5 overflow-y-auto">
             <nav className="space-y-1">
@@ -307,10 +309,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   to={to}
                   end={end}
                   className={({ isActive }) =>
-                    `flex min-h-[42px] items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                    `flex min-h-[40px] items-center justify-between rounded-r border-l-2 px-3 py-2 text-sm font-medium transition-colors ${
                       isActive
-                        ? 'bg-accent-soft text-accent'
-                        : 'text-secondary hover:bg-hover hover:text-primary'
+                        ? 'border-accent bg-elevated text-primary'
+                        : 'border-transparent text-secondary hover:bg-hover hover:text-primary'
                     }`
                   }
                 >
@@ -319,12 +321,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     <span>{label}</span>
                   </span>
                   {to === '/news' && pendingNewsCount > 0 && (
-                    <span className="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                    <span className="rounded-sm bg-accent px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">
                       {pendingNewsCount}
                     </span>
                   )}
                   {to === '/watchlist' && unreadCount > 0 && (
-                    <span className="rounded-full bg-loss px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                    <span className="rounded-sm border border-loss/40 bg-loss-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-loss-text">
                       {unreadCount}
                     </span>
                   )}
@@ -363,7 +365,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       onClick={() =>
                         navigate(`/stock/${encodeURIComponent(item.symbol)}`)
                       }
-                      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover"
+                      className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover"
                     >
                       <span className="font-mono font-semibold text-primary">
                         {item.symbol}
@@ -417,15 +419,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </aside>
 
         {/* Main Workspace */}
-        <main className="min-w-0 flex-1 px-3 py-4 pb-24 sm:px-6 lg:pb-10">
+        <main className="min-w-0 flex-1 px-3 py-4 pb-20 sm:px-6 lg:pb-10">
           {children}
         </main>
       </div>
 
-      {/* Mobile / Android Bottom Navigation (>= 48dp touch targets) */}
+      {/* Mobile / Android Bottom Navigation (100% opaque, >= 48dp touch targets) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-subtle bg-surface/95 backdrop-blur-sm lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-subtle bg-surface lg:hidden"
         style={{ paddingBottom: 'var(--safe-bottom)' }}
       >
         <div className="grid grid-cols-5">
@@ -435,20 +437,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition-colors ${
-                  isActive ? 'text-accent' : 'text-secondary hover:text-primary'
+                `relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 border-t-2 px-1 py-1.5 text-[10px] font-medium transition-colors ${
+                  isActive
+                    ? 'border-accent text-accent'
+                    : 'border-transparent text-secondary hover:text-primary'
                 }`
               }
             >
               <Icon className="h-5 w-5" aria-hidden="true" />
               <span className="truncate">{label}</span>
               {to === '/watchlist' && unreadCount > 0 && (
-                <span className="absolute right-3 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-loss px-1 font-mono text-[9px] font-bold text-white">
+                <span className="absolute right-3 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-sm border border-loss/40 bg-loss-soft px-1 font-mono text-[9px] font-bold text-loss-text">
                   {unreadCount}
                 </span>
               )}
               {to === '/news' && pendingNewsCount > 0 && (
-                <span className="absolute right-3 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-bold text-white">
+                <span className="absolute right-3 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-sm bg-accent px-1 font-mono text-[9px] font-bold text-accent-fg">
                   {pendingNewsCount}
                 </span>
               )}

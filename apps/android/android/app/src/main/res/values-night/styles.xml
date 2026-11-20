@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Base application theme (Material 3 DayNight - Dark Charcoal #090B0E) -->
+    <!-- Base application theme (Material 3 DayNight - Obsidian Carbon #0B0C0E) -->
     <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/meridian_accent_dark</item>
         <item name="colorPrimaryDark">@color/meridian_bg_dark</item>

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="meridian_accent">#1D4ED8</color>
-    <color name="meridian_accent_dark">#3B82F6</color>
-    <color name="meridian_bg_light">#F6F7F9</color>
+    <color name="meridian_accent">#B45309</color>
+    <color name="meridian_accent_dark">#D9822B</color>
+    <color name="meridian_bg_light">#F5F3EE</color>
     <color name="meridian_surface_light">#FFFFFF</color>
-    <color name="meridian_bg_dark">#090B0E</color>
-    <color name="meridian_surface_dark">#10141A</color>
-    <color name="colorPrimary">#1D4ED8</color>
-    <color name="colorPrimaryDark">#090B0E</color>
-    <color name="colorAccent">#3B82F6</color>
+    <color name="meridian_bg_dark">#0B0C0E</color>
+    <color name="meridian_surface_dark">#121417</color>
+    <color name="colorPrimary">#B45309</color>
+    <color name="colorPrimaryDark">#0B0C0E</color>
+    <color name="colorAccent">#D9822B</color>
 </resources>

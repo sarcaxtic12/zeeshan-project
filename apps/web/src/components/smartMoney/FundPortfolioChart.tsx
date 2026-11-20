@@ -16,6 +16,12 @@ import {
 } from '../charts/chartUtils';
 
 function actionColor(action: HoldingAction): string {
+  if (action === 'NEW' || action === 'INCREASED') return 'var(--gain-text, var(--gain))';
+  if (action === 'REDUCED' || action === 'EXITED') return 'var(--loss-text, var(--loss))';
+  return 'var(--accent)';
+}
+
+function actionBarColor(action: HoldingAction): string {
   if (action === 'NEW' || action === 'INCREASED') return 'var(--gain)';
   if (action === 'REDUCED' || action === 'EXITED') return 'var(--loss)';
   return 'var(--accent)';
@@ -25,6 +31,37 @@ function actionArrow(action: HoldingAction): string {
   if (action === 'NEW' || action === 'INCREASED') return '▲';
   if (action === 'REDUCED' || action === 'EXITED') return '▼';
   return '•';
+}
+
+/**
+ * Defensively deduplicate holdings per (fundId, symbol) keeping the newest
+ * reportPeriod and newest filingDate (tie-breaking on higher valueUsd).
+ */
+export function dedupeFundHoldings(
+  holdings: ReadonlyArray<InstitutionalHolding>,
+): InstitutionalHolding[] {
+  const byKey = new Map<string, InstitutionalHolding>();
+  for (const h of holdings) {
+    const key = `${(h.fundId || '').toLowerCase()}::${h.symbol.toUpperCase()}`;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, h);
+      continue;
+    }
+    const periodCmp = h.reportPeriod.localeCompare(prev.reportPeriod);
+    if (periodCmp > 0) {
+      byKey.set(key, h);
+    } else if (periodCmp === 0) {
+      const filingCmp = h.filingDate.localeCompare(prev.filingDate);
+      if (
+        filingCmp > 0 ||
+        (filingCmp === 0 && h.valueUsd > prev.valueUsd)
+      ) {
+        byKey.set(key, h);
+      }
+    }
+  }
+  return Array.from(byKey.values());
 }
 
 export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
@@ -37,17 +74,22 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
   const width = useContainerWidth(containerRef, 680);
   const [viewMode, setViewMode] = useState<'bars' | 'treemap'>('bars');
 
+  const dedupedHoldings = useMemo(
+    () => dedupeFundHoldings(holdings),
+    [holdings],
+  );
+
   const topHoldings = useMemo(
     () =>
-      [...holdings]
+      [...dedupedHoldings]
         .sort((a, b) => b.portfolioPct - a.portfolioPct || b.valueUsd - a.valueUsd)
         .slice(0, 12),
-    [holdings],
+    [dedupedHoldings],
   );
 
   const latestChanges = useMemo(
     () =>
-      holdings
+      dedupedHoldings
         .filter((h) => h.action !== 'HELD')
         .sort(
           (a, b) =>
@@ -55,7 +97,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
             b.valueUsd - a.valueUsd,
         )
         .slice(0, 6),
-    [holdings],
+    [dedupedHoldings],
   );
 
   const maxPct = useMemo(
@@ -80,7 +122,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
     );
   }, [viewMode, topHoldings, treemapWidth, treemapHeight]);
 
-  if (isLoading && holdings.length === 0) {
+  if (isLoading && dedupedHoldings.length === 0) {
     return (
       <ChartSkeleton
         height={280}
@@ -92,7 +134,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
   return (
     <section
       ref={containerRef}
-      className="rounded-xl border p-4"
+      className="rounded border p-4"
       style={SURFACE_CARD_STYLE}
       aria-label={`${fund.name} portfolio concentration and latest changes`}
     >
@@ -107,7 +149,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
         </div>
 
         <div
-          className="inline-flex rounded-md border p-0.5"
+          className="inline-flex rounded border p-0.5"
           style={ELEVATED_CARD_STYLE}
           role="group"
           aria-label="Concentration chart view"
@@ -116,11 +158,14 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
             type="button"
             onClick={() => setViewMode('bars')}
             aria-pressed={viewMode === 'bars'}
-            className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium"
+            className="inline-flex min-h-[48px] md:min-h-[30px] items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium"
             style={{
               backgroundColor:
                 viewMode === 'bars' ? 'var(--accent)' : 'transparent',
-              color: viewMode === 'bars' ? '#FFFFFF' : 'var(--text-secondary)',
+              color:
+                viewMode === 'bars'
+                  ? 'var(--accent-fg)'
+                  : 'var(--text-secondary)',
             }}
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -130,11 +175,14 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
             type="button"
             onClick={() => setViewMode('treemap')}
             aria-pressed={viewMode === 'treemap'}
-            className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium"
+            className="inline-flex min-h-[48px] md:min-h-[30px] items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium"
             style={{
               backgroundColor:
                 viewMode === 'treemap' ? 'var(--accent)' : 'transparent',
-              color: viewMode === 'treemap' ? '#FFFFFF' : 'var(--text-secondary)',
+              color:
+                viewMode === 'treemap'
+                  ? 'var(--accent-fg)'
+                  : 'var(--text-secondary)',
             }}
           >
             <Grid className="h-3.5 w-3.5" aria-hidden="true" />
@@ -145,7 +193,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
 
       {topHoldings.length === 0 ? (
         <div
-          className="flex h-40 items-center justify-center rounded-lg border text-xs"
+          className="flex h-40 items-center justify-center rounded border text-xs"
           style={{
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-secondary)',
@@ -158,9 +206,10 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
           {topHoldings.map((h) => {
             const widthPct = Math.max(4, (h.portfolioPct / maxPct) * 100);
             const color = actionColor(h.action);
+            const barColor = actionBarColor(h.action);
             return (
               <div
-                key={h.id}
+                key={`${h.fundId}-${h.symbol}-${h.id}`}
                 className="grid grid-cols-12 items-center gap-2 text-xs"
               >
                 <div className="col-span-3 flex items-center gap-1.5 sm:col-span-2">
@@ -187,17 +236,17 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
 
                 <div className="col-span-5 sm:col-span-7">
                   <div
-                    className="h-4 w-full overflow-hidden rounded border"
+                    className="h-4 w-full overflow-hidden rounded-sm border"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       borderColor: 'var(--border-subtle)',
                     }}
                   >
                     <div
-                      className="h-full rounded-r"
+                      className="h-full"
                       style={{
                         width: `${widthPct}%`,
-                        backgroundColor: color,
+                        backgroundColor: barColor,
                         opacity: 0.85,
                       }}
                     />
@@ -221,7 +270,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
         </div>
       ) : (
         <div
-          className="relative w-full overflow-hidden rounded-lg border"
+          className="relative w-full overflow-hidden rounded border"
           style={{
             height: treemapHeight,
             borderColor: 'var(--border-subtle)',
@@ -231,11 +280,19 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
           {treemapRects.map((rect) => {
             const h = rect.data;
             const color = actionColor(h.action);
+            const pctLabel = `${actionArrow(h.action)} ${h.portfolioPct.toFixed(1)}%`;
+            const showSym =
+              rect.width >= h.symbol.length * 6.5 + 8 && rect.height >= 20;
+            const showPct =
+              showSym &&
+              rect.width >= Math.max(56, pctLabel.length * 6 + 8) &&
+              rect.height >= 36;
             return (
               <button
                 key={rect.id}
                 type="button"
                 onClick={() => onSelectTicker?.(h.symbol)}
+                title={`${h.symbol} · ${h.portfolioPct.toFixed(2)}% (${h.action})`}
                 aria-label={`${h.symbol}, ${h.portfolioPct.toFixed(2)}% of portfolio, ${h.action}`}
                 className="absolute flex flex-col items-center justify-center overflow-hidden border p-1 text-center transition-opacity hover:opacity-90"
                 style={{
@@ -246,20 +303,25 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                   borderColor: 'var(--border-subtle)',
                   backgroundColor:
                     h.action === 'NEW' || h.action === 'INCREASED'
-                      ? 'var(--gain-soft, rgba(16, 185, 129, 0.22))'
+                      ? 'var(--gain-soft)'
                       : h.action === 'REDUCED' || h.action === 'EXITED'
-                        ? 'var(--loss-soft, rgba(244, 63, 94, 0.22))'
-                        : 'var(--accent-soft, rgba(59, 130, 246, 0.18))',
+                        ? 'var(--loss-soft)'
+                        : 'var(--accent-soft)',
                   color: 'var(--text-primary)',
                   ...TABULAR_STYLE,
                 }}
               >
-                {rect.width > 40 && rect.height > 24 && (
-                  <span className="font-mono text-xs font-bold">{h.symbol}</span>
+                {showSym && (
+                  <span className="whitespace-nowrap font-mono text-xs font-bold">
+                    {h.symbol}
+                  </span>
                 )}
-                {rect.width > 54 && rect.height > 40 && (
-                  <span className="text-[10px] font-semibold" style={{ color }}>
-                    {actionArrow(h.action)} {h.portfolioPct.toFixed(1)}%
+                {showPct && (
+                  <span
+                    className="whitespace-nowrap text-[10px] font-semibold"
+                    style={{ color }}
+                  >
+                    {pctLabel}
                   </span>
                 )}
               </button>
@@ -298,7 +360,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                   key={`chg-${chg.id}`}
                   type="button"
                   onClick={() => onSelectTicker?.(chg.symbol)}
-                  className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors"
+                  className="flex items-center justify-between gap-2 rounded border px-2.5 py-2 text-left text-xs transition-colors"
                   style={ELEVATED_CARD_STYLE}
                 >
                   <div>
