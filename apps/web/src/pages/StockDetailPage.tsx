@@ -162,7 +162,9 @@ export const StockDetailPage: React.FC = () => {
       { signal: controller.signal },
     )
       .then((res) => {
-        if (active) setProjections(res);
+        if (active && res && res.shortTerm && res.analystConsensus) {
+          setProjections(res);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -174,7 +176,9 @@ export const StockDetailPage: React.FC = () => {
       { signal: controller.signal },
     )
       .then((res) => {
-        if (active) setSentiment(res);
+        if (active && res && typeof res.mentionCount24h === 'number') {
+          setSentiment(res);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -186,7 +190,9 @@ export const StockDetailPage: React.FC = () => {
       { signal: controller.signal },
     )
       .then((res) => {
-        if (active) setSmartMoney(res);
+        if (active && res && Array.isArray(res.institutional)) {
+          setSmartMoney(res);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -377,8 +383,8 @@ export const StockDetailPage: React.FC = () => {
             totalReturnPct: history.stats.totalReturnPct,
             maxDrawdownPct: history.stats.maxDrawdown?.maxDrawdownPct,
             volatilityAnnualizedPct: history.stats.volatilityAnnualizedPct,
-            startDate: history.bars[0]?.date,
-            endDate: history.bars[history.bars.length - 1]?.date,
+            startDate: history.bars?.[0]?.date,
+            endDate: history.bars?.[history.bars.length - 1]?.date,
           }
         : undefined,
       visibleNews,
@@ -391,17 +397,18 @@ export const StockDetailPage: React.FC = () => {
         : undefined,
       projectionsSummary: projections
         ? {
-            shortTermDirection: projections.shortTerm.direction,
-            analystTargetMeanUsd: projections.analystConsensus.targetMeanUsd,
-            consensusLabel: projections.analystConsensus.consensusLabel,
+            shortTermDirection: projections.shortTerm?.direction,
+            analystTargetMeanUsd: projections.analystConsensus?.targetMeanUsd,
+            consensusLabel: projections.analystConsensus?.consensusLabel,
           }
         : undefined,
       smartMoneySummary: smartMoney
         ? {
-            institutionalCount: smartMoney.institutional.length,
-            insiderCount: smartMoney.insiders.length,
-            congressCount: smartMoney.congress.length,
-            notableHighlights: smartMoney.notableAlerts.map((a) => a.title),
+            institutionalCount: smartMoney.institutional?.length ?? 0,
+            insiderCount: smartMoney.insiders?.length ?? 0,
+            congressCount: smartMoney.congress?.length ?? 0,
+            notableHighlights:
+              smartMoney.notableAlerts?.map((a) => a.title) ?? [],
           }
         : undefined,
       visibleFilingsCount: filingsCount,
@@ -458,23 +465,38 @@ export const StockDetailPage: React.FC = () => {
   };
 
   const watched = isWatched(symbol);
-  const w52Low = displayProfile.fiftyTwoWeekLow;
-  const w52High = displayProfile.fiftyTwoWeekHigh;
+  const historyTrailingBars = history?.bars?.slice(-252) ?? [];
+  const positive52Lows = [
+    displayProfile.fiftyTwoWeekLow,
+    effectivePriceUsd,
+    ...historyTrailingBars.map((b) => b.low),
+  ].filter((v) => Number.isFinite(v) && v > 0);
+  const positive52Highs = [
+    displayProfile.fiftyTwoWeekHigh,
+    effectivePriceUsd,
+    ...historyTrailingBars.map((b) => b.high),
+  ].filter((v) => Number.isFinite(v) && v > 0);
+  const effective52Low =
+    positive52Lows.length > 0 ? Math.min(...positive52Lows) : 0;
+  const effective52High =
+    positive52Highs.length > 0 ? Math.max(...positive52Highs) : 0;
   const w52Pct =
-    w52High > w52Low && effectivePriceUsd > 0
+    effective52High > effective52Low && effectivePriceUsd > 0
       ? Math.max(
           0,
           Math.min(
             100,
-            ((effectivePriceUsd - w52Low) / (w52High - w52Low)) * 100,
+            ((effectivePriceUsd - effective52Low) /
+              (effective52High - effective52Low)) *
+              100,
           ),
         )
       : 50;
 
   const smartMoneyTotal =
-    (smartMoney?.institutional.length ?? 0) +
-    (smartMoney?.insiders.length ?? 0) +
-    (smartMoney?.congress.length ?? 0);
+    (smartMoney?.institutional?.length ?? 0) +
+    (smartMoney?.insiders?.length ?? 0) +
+    (smartMoney?.congress?.length ?? 0);
 
   return (
     <div className="space-y-5 animate-enter">
@@ -631,11 +653,11 @@ export const StockDetailPage: React.FC = () => {
                   : '—'}
               </div>
             </div>
-            {w52High > w52Low && (
+            {effective52High > effective52Low && (
               <div className="col-span-2 pt-1 sm:col-span-3">
                 <div className="flex justify-between text-[10px] font-mono tabular-nums text-muted">
-                  <span>52W Low {formatCurrency(w52Low, 'USD')}</span>
-                  <span>52W High {formatCurrency(w52High, 'USD')}</span>
+                  <span>52W Low {formatCurrency(effective52Low, 'USD')}</span>
+                  <span>52W High {formatCurrency(effective52High, 'USD')}</span>
                 </div>
                 <div className="relative mt-1 h-1.5 rounded-sm bg-subtle">
                   <div

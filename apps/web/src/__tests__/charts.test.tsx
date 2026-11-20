@@ -378,6 +378,43 @@ describe('ShortTermTrajectoryChart & LongTermProjectionChart', () => {
     );
   });
 
+  it('prevents X-axis label collision near the final Day 5 tick on dense ShortTermTrajectoryChart timelines', () => {
+    const densePoints = Array.from({ length: 17 }, (_, i) => ({
+      timestamp: new Date(1761955200000 + i * 8 * 3600_000).toISOString(),
+      label:
+        i === 0
+          ? 'Now'
+          : i === 15
+            ? 'D4 +4h'
+            : i === 16
+              ? 'Day 5'
+              : `D${Math.floor(i / 3)} +${(i % 3) * 8}h`,
+      isHistorical: i === 0,
+      projectedPriceUsd: 142 + i * 0.4,
+      projectedPriceCad: (142 + i * 0.4) * 1.38,
+      lowerBandUsd: 140 + i * 0.2,
+      upperBandUsd: 144 + i * 0.6,
+      lowerBandCad: (140 + i * 0.2) * 1.38,
+      upperBandCad: (144 + i * 0.6) * 1.38,
+      confidence: 0.75,
+    }));
+
+    render(
+      <ShortTermTrajectoryChart
+        symbol="NVDA"
+        trajectory={{ ...trajectory, points: densePoints }}
+        primaryCurrency="USD"
+        fxRate={1.38}
+        disclaimer="Projections are estimates, not financial advice."
+      />,
+    );
+
+    expect(screen.getByText('Now')).toBeInTheDocument();
+    expect(screen.getByText('Day 5')).toBeInTheDocument();
+    // Index 15 ("D4 +4h") is within ~34px of "Day 5" at default container width and must be skipped
+    expect(screen.queryByText('D4 +4h')).toBeNull();
+  });
+
   it('renders LongTermProjectionChart P10/P50/P90 cones, analyst targets, and mandatory disclaimer', () => {
     const bands: LongTermBandPoint[] = [
       {

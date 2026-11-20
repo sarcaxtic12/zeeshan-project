@@ -206,6 +206,27 @@ function isPortListening(port, host = '127.0.0.1') {
   });
 }
 
+async function isPortInUse(port) {
+  const tcpListening = await Promise.all([
+    isPortListening(port, '127.0.0.1'),
+    isPortListening(port, '::1'),
+  ]);
+  if (tcpListening.some(Boolean)) {
+    return true;
+  }
+
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', (err) => {
+      resolve(err && typeof err === 'object' && err.code === 'EADDRINUSE');
+    });
+    server.once('listening', () => {
+      server.close(() => resolve(false));
+    });
+    server.listen(port);
+  });
+}
+
 async function pollHttpReady(url, { timeoutMs, isAborted }) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -330,8 +351,8 @@ async function main() {
   }
 
   const [backendBusy, webBusy] = await Promise.all([
-    isPortListening(backendPort),
-    isPortListening(WEB_PORT),
+    isPortInUse(backendPort),
+    isPortInUse(WEB_PORT),
   ]);
   if (backendBusy || webBusy) {
     const busyList = [
@@ -344,15 +365,42 @@ async function main() {
   }
 
   console.log(`[quickstart] Starting backend (:${backendPort}) and web (:${WEB_PORT})...`);
-  const devCmd =
-    'npx concurrently -k -n backend,web -c cyan,green "npm run dev -w @meridian/backend" "npm run dev -w @meridian/web"';
-
-  const child = spawn(devCmd, {
-    cwd: REPO_ROOT,
-    shell: true,
-    stdio: 'inherit',
-    env: process.env,
-  });
+  const concurrentlyBin = path.join(
+    REPO_ROOT,
+    'node_modules',
+    'concurrently',
+    'dist',
+    'bin',
+    'concurrently.js',
+  );
+  const child = fs.existsSync(concurrentlyBin)
+    ? spawn(
+        process.execPath,
+        [
+          concurrentlyBin,
+          '-k',
+          '-n',
+          'backend,web',
+          '-c',
+          'cyan,green',
+          'npm run dev -w @meridian/backend',
+          'npm run dev -w @meridian/web',
+        ],
+        {
+          cwd: REPO_ROOT,
+          stdio: 'inherit',
+          env: process.env,
+        },
+      )
+    : spawn(
+        'npx concurrently -k -n backend,web -c cyan,green "npm run dev -w @meridian/backend" "npm run dev -w @meridian/web"',
+        {
+          cwd: REPO_ROOT,
+          shell: true,
+          stdio: 'inherit',
+          env: process.env,
+        },
+      );
 
   let childExited = false;
   let exitCode = 0;

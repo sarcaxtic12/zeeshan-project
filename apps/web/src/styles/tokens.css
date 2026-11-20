@@ -162,7 +162,7 @@
   min-height: 2.5rem;
   padding-top: 0;
   padding-bottom: 0;
-  line-height: 1.25;
+  line-height: 2.375rem;
   background-color: var(--bg-input);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -173,6 +173,7 @@
   .meridian-select {
     height: 2.25rem;
     min-height: 2.25rem;
+    line-height: 2.125rem;
   }
 }
 

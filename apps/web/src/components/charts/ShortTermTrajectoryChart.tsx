@@ -93,6 +93,44 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
     });
   }, [points, catalysts]);
 
+  const svgWidth = Math.max(300, width);
+  const margin = { top: 24, right: 62, bottom: 28, left: 12 };
+  const svgHeight = 250;
+  const plotWidth = Math.max(120, svgWidth - margin.left - margin.right);
+  const plotBottom = svgHeight - margin.bottom;
+
+  // Select evenly spaced X-axis labels while guaranteeing minimum horizontal clearance
+  // so adjacent/final labels (e.g. "D4 +4h" and "Day 5") never overlap.
+  const xTickIndices = useMemo(() => {
+    const count = points.length;
+    if (count === 0) return [];
+    if (count === 1) return [0];
+
+    const lastIdx = count - 1;
+    const minLabelGapPx = 62;
+    const xAt = (idx: number) =>
+      margin.left + (idx / lastIdx) * plotWidth;
+
+    const firstX = xAt(0);
+    const lastX = xAt(lastIdx);
+    const step = Math.max(1, Math.ceil(count / 6));
+    const chosen: number[] = [0];
+    let prevX = firstX;
+
+    for (let idx = step; idx < lastIdx; idx += step) {
+      const cx = xAt(idx);
+      if (cx - prevX >= minLabelGapPx && lastX - cx >= minLabelGapPx) {
+        chosen.push(idx);
+        prevX = cx;
+      }
+    }
+
+    if (lastX - firstX >= 28 || chosen.length === 1) {
+      chosen.push(lastIdx);
+    }
+    return chosen;
+  }, [points.length, margin.left, plotWidth]);
+
   if (isLoading && !trajectory) {
     return (
       <ChartSkeleton
@@ -101,12 +139,6 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
       />
     );
   }
-
-  const svgWidth = Math.max(300, width);
-  const margin = { top: 24, right: 62, bottom: 28, left: 12 };
-  const svgHeight = 250;
-  const plotWidth = Math.max(120, svgWidth - margin.left - margin.right);
-  const plotBottom = svgHeight - margin.bottom;
 
   let minUsd = Infinity;
   let maxUsd = -Infinity;
@@ -419,11 +451,9 @@ export const ShortTermTrajectoryChart: React.FC<ShortTermTrajectoryChartProps> =
             })}
 
             {/* X-axis labels */}
-            {points.map((pt, idx) => {
-              const step = Math.max(1, Math.ceil(points.length / 6));
-              if (idx !== 0 && idx !== points.length - 1 && idx % step !== 0) {
-                return null;
-              }
+            {xTickIndices.map((idx) => {
+              const pt = points[idx];
+              if (!pt) return null;
               return (
                 <text
                   key={`stx-${idx}`}

@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DualPrice } from '../components/common/DualPrice';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
@@ -33,6 +33,7 @@ import {
   formatVolume,
 } from '../lib/format';
 import { SettingsPage } from '../pages/SettingsPage';
+import { StockDetailPage } from '../pages/StockDetailPage';
 import { WatchlistAlertsPage } from '../pages/WatchlistAlertsPage';
 
 function installMatchMedia(prefersLight = false) {
@@ -245,11 +246,12 @@ describe('Meridian Frontend Core', () => {
       </MemoryRouter>,
     );
 
-    // Market status & FX rate visible in AppShell top bar
+    // Market status & FX rate visible in AppShell top bar + non-truncating search label
     expect(screen.getByTestId('market-status-badge')).toBeInTheDocument();
     expect(screen.getByTestId('fx-rate-badge')).toHaveTextContent(
       '1.3842 CAD',
     );
+    expect(screen.getByText('Search tickers or funds…')).toBeInTheDocument();
 
     // Open CommandPalette with Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
@@ -454,5 +456,103 @@ describe('Meridian Frontend Core', () => {
     fireEvent.click(screen.getByRole('button', { name: /Retry View/i }));
     expect(screen.getByText('Recovered Workspace')).toBeInTheDocument();
     errSpy.mockRestore();
+  });
+
+  it('expands StockDetailPage 52W bounds to include live spot price above static metadata', async () => {
+    seedLiveQuotesForTests(
+      [
+        {
+          symbol: 'NVDA',
+          priceUsd: 165.0,
+          priceCad: 228.0,
+          changeUsd: 4.5,
+          changeCad: 6.2,
+          changePct: 2.8,
+          previousCloseUsd: 160.5,
+          openUsd: 161.0,
+          highUsd: 166.0,
+          lowUsd: 160.0,
+          volume: 55_000_000,
+          fxRate: 1.3818,
+          updatedAt: new Date().toISOString(),
+          isStale: false,
+          source: 'test',
+        },
+      ],
+      {
+        pair: 'USD/CAD',
+        base: 'USD',
+        quote: 'CAD',
+        rate: 1.3818,
+        updatedAt: '2026-11-20T14:00:00.000Z',
+        source: 'BoC',
+        isStale: false,
+      },
+    );
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/market/tickers/NVDA/history')) {
+        return new Response(
+          JSON.stringify({
+            symbol: 'NVDA',
+            range: '1Y',
+            bars: [
+              { date: '2026-01-02', open: 90, high: 95, low: 82, close: 92, volume: 1000 },
+              { date: '2026-11-20', open: 161, high: 166, low: 160, close: 165, volume: 1000 },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/market/tickers/NVDA')) {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              symbol: 'NVDA',
+              name: 'NVIDIA Corporation',
+              sector: 'Technology',
+              industry: 'Semiconductors',
+              cik: '0001045810',
+              description: 'Accelerated computing.',
+              aliases: ['Nvidia'],
+              baselinePrice: 138,
+              marketCapBillions: 3400,
+              peRatio: 45,
+              dividendYield: 0.03,
+              fiftyTwoWeekLow: 85,
+              fiftyTwoWeekHigh: 150,
+              nextEarningsDate: '2026-11-25',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/news')) {
+        return new Response(JSON.stringify({ clusters: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Not mocked' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/stock/NVDA']}>
+        <ScreenContextProvider>
+          <Routes>
+            <Route path="/stock/:symbol" element={<StockDetailPage />} />
+          </Routes>
+        </ScreenContextProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/52W High \$166\.00/)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/52W Low \$82\.00/)).toBeInTheDocument();
   });
 });

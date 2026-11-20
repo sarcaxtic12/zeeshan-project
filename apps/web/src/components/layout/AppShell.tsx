@@ -139,7 +139,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               className="hidden h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-strong bg-elevated px-2.5 text-xs text-secondary transition-colors hover:border-accent hover:text-primary md:inline-flex md:w-52 lg:w-60 xl:w-64"
             >
               <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-              <span className="truncate">Search tickers, funds, politicians…</span>
+              <span className="truncate">Search tickers or funds…</span>
               <kbd className="ml-auto shrink-0 rounded-sm border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
                 ⌘K
               </kbd>

@@ -715,7 +715,7 @@ export const MarketOverviewPage: React.FC = () => {
                 value={sectorFilter}
                 onChange={(e) => setSectorFilter(e.target.value)}
                 aria-label="Filter by sector"
-                className="h-10 self-center rounded border border-strong bg-input px-2.5 py-0 text-xs leading-normal text-primary focus:border-accent focus:outline-none md:h-9"
+                className="meridian-select h-10 self-center rounded border border-strong bg-input px-2.5 py-0 text-xs leading-[38px] text-primary focus:border-accent focus:outline-none md:h-9 md:leading-[34px]"
               >
                 <option value="ALL">All Sectors</option>
                 {sectorsList.map((sec) => (
