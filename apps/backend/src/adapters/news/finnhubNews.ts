@@ -1,9 +1,15 @@
-import { ALL_SYMBOLS } from '@meridian/shared';
-import type { AppConfig } from '../../config.js';
+import { ALL_SYMBOLS, normalizeTickerSymbol } from '@meridian/shared';
 import { stripHtmlAndEntities } from './rss.js';
-import type { NewsFetchOptions, NewsSourceAdapter, RawNewsItem } from './types.js';
+import type {
+  NewsAdapterConfigLike,
+  NewsFetchOptions,
+  NewsSourceAdapter,
+  RawNewsItem,
+} from './types.js';
 
-const KNOWN_SYMBOLS = new Set(ALL_SYMBOLS.map((item) => item.symbol.toUpperCase()));
+const KNOWN_SYMBOLS = new Set(
+  ALL_SYMBOLS.map((item) => normalizeTickerSymbol(item.symbol)),
+);
 
 interface FinnhubNewsRecord {
   category?: string;
@@ -15,6 +21,12 @@ interface FinnhubNewsRecord {
   source?: string;
   summary?: string;
   url?: string;
+}
+
+function getFinnhubKey(config: NewsAdapterConfigLike): string | undefined {
+  const key =
+    config.finnhubApiKey?.trim() || config.providers?.finnhubApiKey?.trim();
+  return key && key.length > 0 ? key : undefined;
 }
 
 export function parseFinnhubNewsItems(
@@ -32,26 +44,27 @@ export function parseFinnhubNewsItems(
     if (!title || !/^https?:\/\//i.test(url)) continue;
 
     const snippet = stripHtmlAndEntities(item.summary ?? '', 280) || title;
-    const source = stripHtmlAndEntities(item.source ?? 'Finnhub', 64) || 'Finnhub';
+    const source =
+      stripHtmlAndEntities(item.source ?? 'Finnhub', 64) || 'Finnhub';
     const timestampMs =
       typeof item.datetime === 'number' && Number.isFinite(item.datetime)
         ? item.datetime * 1000
         : Date.now();
     const publishedAt = new Date(timestampMs).toISOString();
 
-    const relatedList = typeof item.related === 'string'
-      ? item.related
-          .split(',')
-          .map((s) => s.trim().toUpperCase())
-          .filter((sym) => KNOWN_SYMBOLS.has(sym))
-      : [];
+    const relatedList =
+      typeof item.related === 'string'
+        ? item.related
+            .split(',')
+            .map((s) => normalizeTickerSymbol(s))
+            .filter((sym) => sym.length > 0)
+        : [];
 
-    if (
-      fallbackSymbol &&
-      KNOWN_SYMBOLS.has(fallbackSymbol.toUpperCase()) &&
-      !relatedList.includes(fallbackSymbol.toUpperCase())
-    ) {
-      relatedList.push(fallbackSymbol.toUpperCase());
+    if (fallbackSymbol) {
+      const cleanFallback = normalizeTickerSymbol(fallbackSymbol);
+      if (cleanFallback && !relatedList.includes(cleanFallback)) {
+        relatedList.push(cleanFallback);
+      }
     }
 
     const imageUrl =
@@ -81,24 +94,27 @@ export interface FinnhubNewsAdapterOptions {
 
 export class FinnhubNewsAdapter implements NewsSourceAdapter {
   readonly name = 'finnhub';
-  private readonly config: AppConfig;
+  private readonly config: NewsAdapterConfigLike;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly companySymbolsLimit: number;
 
-  constructor(config: AppConfig, options: FinnhubNewsAdapterOptions = {}) {
+  constructor(
+    config: NewsAdapterConfigLike,
+    options: FinnhubNewsAdapterOptions = {},
+  ) {
     this.config = config;
     this.timeoutMs = options.timeoutMs ?? 6000;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.companySymbolsLimit = options.companySymbolsLimit ?? 5;
   }
 
-  isEnabled(config: AppConfig = this.config): boolean {
-    return Boolean(config.providers.finnhubApiKey);
+  isEnabled(config: NewsAdapterConfigLike = this.config): boolean {
+    return Boolean(getFinnhubKey(config));
   }
 
   async fetchNews(options: NewsFetchOptions = {}): Promise<RawNewsItem[]> {
-    const apiKey = this.config.providers.finnhubApiKey;
+    const apiKey = getFinnhubKey(this.config);
     if (!apiKey) return [];
 
     const tasks: Array<Promise<RawNewsItem[]>> = [
@@ -106,8 +122,13 @@ export class FinnhubNewsAdapter implements NewsSourceAdapter {
     ];
 
     const targetSymbols = (options.symbols ?? [])
-      .map((s) => s.trim().toUpperCase())
-      .filter((s) => KNOWN_SYMBOLS.has(s) && !s.startsWith('^'))
+      .map((s) => normalizeTickerSymbol(s))
+      .filter(
+        (s) =>
+          s.length > 0 &&
+          !s.startsWith('^') &&
+          (KNOWN_SYMBOLS.has(s) || /^[A-Z0-9.\-]{1,10}$/.test(s)),
+      )
       .slice(0, this.companySymbolsLimit);
 
     if (targetSymbols.length > 0) {

@@ -1,76 +1,144 @@
 import type {
   AlertEvent,
   AlertRule,
-  AnalystConsensus,
-  AuthUser,
+  AnalysisStatus,
+  AppSettings,
+  CalendarEvent,
+  CalendarResponse,
+  CatalystType,
   ChartRange,
   ChatRequest,
   ChatStreamEvent,
   CompanyProfile,
   CompareResponse,
-  CongressTrade,
+  CriticalSeverity,
   CurrencyCode,
+  CustomWatchTopic,
+  DataProvenance,
   EarningsCalendarItem,
   FundProfile,
   FxRate,
+  GeminiQuotaBucket,
+  GeminiQuotaStatus,
   HistoryResponse,
   ImpactTag,
   InsiderTrade,
   InstitutionalHolding,
+  MacroPulseResponse,
+  MacroQuote,
   MarketOverview,
   MarketStatusInfo,
   NewsArticle,
   NewsCluster,
+  NewsTriageRecord,
+  NoiseBlocklistEntry,
+  NoiseBlocklistKind,
+  NotableSmartMoneyAlert,
   OhlcvBar,
-  ProjectionsResponse,
+  PortfolioPosition,
+  PortfolioPositionMetrics,
+  PortfolioSummary,
+  PriceAnomalyEvent,
   Quote,
+  ScreenContextSnapshot,
+  Sec8kFilingEvent,
   SentimentLabel,
   SentimentResponse,
   SmartMoneyTickerResponse,
-  UserSettings,
+  TickerEntityMatches,
+  TriageFeedbackAction,
+  TriageFeedResponse,
+  TriageUserFeedback,
+  WatchlistAlertSensitivity,
   WatchlistItem,
   WsServerMessage,
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
 
-export interface StoredUserRecord extends AuthUser {
-  passwordHash?: string | null;
+export interface AlertCooldownRecord {
+  clusterKey: string;
+  lastSeverity: CriticalSeverity;
+  lastSentAt: string;
+  mutedUntil: string | null;
+  sourceCount: number;
 }
 
-export interface PushSubscriptionRecord {
-  id: string;
-  userId: string;
-  kind: 'web_push';
-  endpointOrToken: string;
-  payloadJson: string;
+export interface GeminiQuotaUsageRecord {
+  id?: number;
+  datePt: string;
+  minuteBucket: string;
+  bucket: GeminiQuotaBucket;
+  model: string;
+  requests: number;
+  promptTokens: number;
+  outputTokens: number;
+  hadRateLimitError: boolean;
+  createdAt: string;
+}
+
+export interface FeedEtagRecord {
+  feedUrl: string;
+  etag: string | null;
+  lastModified: string | null;
+  lastCheckedAt: string;
+  consecutiveErrors: number;
+}
+
+export interface StorageHealthResult {
+  ok: boolean;
+  engine: 'sqlite';
+  latencyMs: number;
+  dbSizeBytes: number;
+  lastBackupAt: string | null;
+  lastBackupFile: string | null;
+}
+
+export interface NightlyMaintenanceResult {
+  prunedArticles: number;
+  prunedAlerts: number;
+  prunedTriageNoise: number;
+  prunedFxRates: number;
+  prunedQuotaRows: number;
+  backupFile: string | null;
+}
+
+export interface HotBackupResult {
+  filePath: string;
+  sizeBytes: number;
   createdAt: string;
 }
 
 export interface StorageAdapter {
   init(): Promise<void>;
   close(): Promise<void>;
-  healthCheck(): Promise<{
-    ok: boolean;
-    engine: 'postgres' | 'sqlite';
-    latencyMs: number;
-  }>;
+  healthCheck(): Promise<StorageHealthResult>;
+  runNightlyMaintenance(): Promise<NightlyMaintenanceResult>;
+  createHotBackup(customDir?: string): Promise<HotBackupResult>;
 
   // Tickers & Market Data
   upsertTickers(tickers: readonly CompanyProfile[]): Promise<void>;
+  getTicker(symbol: string): Promise<CompanyProfile | null>;
   getTickers(): Promise<CompanyProfile[]>;
-  upsertQuotes(quotes: readonly Quote[]): Promise<void>;
+  upsertQuotes(quotes: readonly Quote[]): Promise<number>;
   getQuote(symbol: string): Promise<Quote | null>;
   getAllQuotes(): Promise<Quote[]>;
   upsertFxRate(fx: FxRate): Promise<void>;
   getLatestFxRate(): Promise<FxRate | null>;
-  upsertOhlcvBars(symbol: string, bars: readonly OhlcvBar[]): Promise<void>;
+  upsertOhlcvBars(
+    symbol: string,
+    bars: readonly OhlcvBar[],
+    dataSource?: string,
+  ): Promise<void>;
   getOhlcvBars(
     symbol: string,
     fromDate?: string,
     toDate?: string,
   ): Promise<OhlcvBar[]>;
+  purgeNonYahooOhlcvBars(): Promise<number>;
+  upsertMacroQuotes(quotes: readonly MacroQuote[]): Promise<void>;
+  getMacroQuotes(): Promise<MacroQuote[]>;
 
-  // News & Sentiment
+  // News, Sentiment, Triage & Conditional GET Cache
   upsertNewsArticles(articles: readonly NewsArticle[]): Promise<number>;
   getNewsArticles(filters?: {
     symbol?: string;
@@ -84,8 +152,27 @@ export interface StorageAdapter {
   }): Promise<{ articles: NewsArticle[]; total: number }>;
   saveSentimentSnapshot(snapshot: SentimentResponse): Promise<void>;
   getSentimentSnapshot(symbol: string): Promise<SentimentResponse | null>;
+  upsertTriageRecord(record: NewsTriageRecord): Promise<void>;
+  getTriageRecordById(id: string): Promise<NewsTriageRecord | null>;
+  getTriageFeed(filters?: {
+    severity?: CriticalSeverity | CriticalSeverity[];
+    symbol?: string;
+    symbols?: string[];
+    catalystType?: CatalystType;
+    analysisStatus?: AnalysisStatus;
+    sinceIso?: string;
+    limit?: number;
+  }): Promise<NewsTriageRecord[]>;
+  updateTriageFeedback(
+    id: string,
+    feedback: TriageUserFeedback | null,
+  ): Promise<NewsTriageRecord | null>;
+  getAlertCooldown(clusterKey: string): Promise<AlertCooldownRecord | null>;
+  upsertAlertCooldown(record: AlertCooldownRecord): Promise<void>;
+  getFeedEtag(feedUrl: string): Promise<FeedEtagRecord | null>;
+  upsertFeedEtag(record: FeedEtagRecord): Promise<void>;
 
-  // Smart Money
+  // Smart Money (Real SEC EDGAR 8-K, Form 4, 13F — Zero Congress)
   upsertFunds(funds: readonly FundProfile[]): Promise<void>;
   getFunds(): Promise<FundProfile[]>;
   upsertInstitutionalHoldings(
@@ -103,43 +190,57 @@ export interface StorageAdapter {
     notableOnly?: boolean;
     limit?: number;
   }): Promise<InsiderTrade[]>;
-  upsertCongressTrades(trades: readonly CongressTrade[]): Promise<void>;
-  getCongressTrades(filters?: {
+  upsertSec8kEvents(events: readonly Sec8kFilingEvent[]): Promise<number>;
+  getSec8kEvents(filters?: {
     symbol?: string;
-    chamber?: 'House' | 'Senate';
-    politician?: string;
+    severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM';
     limit?: number;
-  }): Promise<CongressTrade[]>;
+  }): Promise<Sec8kFilingEvent[]>;
 
-  // Analyst Consensus
-  upsertAnalystConsensus(consensus: AnalystConsensus): Promise<void>;
-  getAnalystConsensus(symbol: string): Promise<AnalystConsensus | null>;
-
-  // Users, Settings, Watchlist & Alerts
-  getOrCreateGuestUser(guestId: string): Promise<AuthUser>;
-  getUserById(userId: string): Promise<StoredUserRecord | null>;
-  getUserByEmail(email: string): Promise<StoredUserRecord | null>;
-  createUser(input: {
-    id: string;
-    email: string;
-    displayName: string;
-    passwordHash: string;
-  }): Promise<AuthUser>;
-  getUserSettings(userId: string): Promise<UserSettings | null>;
-  upsertUserSettings(userId: string, settings: UserSettings): Promise<void>;
-  getWatchlist(userId: string): Promise<WatchlistItem[]>;
-  replaceWatchlist(
-    userId: string,
-    items: readonly WatchlistItem[],
-  ): Promise<void>;
-  getAlertRules(userId?: string): Promise<AlertRule[]>;
-  upsertAlertRule(rule: AlertRule): Promise<void>;
-  deleteAlertRule(userId: string, ruleId: string): Promise<void>;
+  // Single-Owner State (AppSettings, Watchlist, Portfolio, Topics, Blocklist, Alerts)
+  getAppSettings(): Promise<AppSettings>;
+  updateAppSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  getWatchlist(): Promise<WatchlistItem[]>;
+  replaceWatchlist(items: readonly WatchlistItem[]): Promise<WatchlistItem[]>;
+  upsertWatchlistItem(item: WatchlistItem): Promise<WatchlistItem>;
+  removeWatchlistItem(symbol: string): Promise<void>;
+  getPortfolioPositions(): Promise<PortfolioPosition[]>;
+  upsertPortfolioPosition(
+    position: PortfolioPosition,
+  ): Promise<PortfolioPosition>;
+  deletePortfolioPosition(symbol: string): Promise<void>;
+  getCustomWatchTopics(): Promise<CustomWatchTopic[]>;
+  upsertCustomWatchTopic(topic: CustomWatchTopic): Promise<CustomWatchTopic>;
+  deleteCustomWatchTopic(id: string): Promise<void>;
+  getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]>;
+  upsertNoiseBlocklistEntry(
+    entry: NoiseBlocklistEntry,
+  ): Promise<NoiseBlocklistEntry>;
+  incrementNoiseBlocklistHit(id: string): Promise<void>;
+  deleteNoiseBlocklistEntry(id: string): Promise<void>;
+  getAlertRules(symbol?: string): Promise<AlertRule[]>;
+  upsertAlertRule(rule: AlertRule): Promise<AlertRule>;
+  deleteAlertRule(ruleId: string): Promise<void>;
   saveAlertEvent(event: AlertEvent): Promise<void>;
-  getAlertEvents(userId: string, limit?: number): Promise<AlertEvent[]>;
-  markAlertRead(userId: string, eventId: string): Promise<void>;
-  savePushSubscription(record: PushSubscriptionRecord): Promise<void>;
-  getPushSubscriptions(userId: string): Promise<PushSubscriptionRecord[]>;
+  getAlertEvents(limit?: number): Promise<AlertEvent[]>;
+  markAlertRead(eventId: string): Promise<void>;
+
+  // Calendar & Gemini Quota Ledger
+  upsertCalendarEvents(events: readonly CalendarEvent[]): Promise<void>;
+  getCalendarEvents(filters?: {
+    fromDate?: string;
+    toDate?: string;
+    symbol?: string;
+    kind?: CalendarEvent['kind'];
+    limit?: number;
+  }): Promise<CalendarEvent[]>;
+  recordGeminiQuotaUsage(
+    entry: Omit<GeminiQuotaUsageRecord, 'id'>,
+  ): Promise<void>;
+  getGeminiQuotaUsageForDate(
+    datePt: string,
+  ): Promise<GeminiQuotaUsageRecord[]>;
+  getGeminiQuotaRequestsSince(sinceIsoUtc: string): Promise<number>;
 }
 
 export interface CacheAdapter {
@@ -151,15 +252,65 @@ export interface CacheAdapter {
     channel: string,
     handler: (payload: unknown) => void,
   ): Promise<() => Promise<void>>;
-  healthCheck(): Promise<{ ok: boolean; engine: 'redis' | 'memory' }>;
+  size(): number;
+  healthCheck(): Promise<{ ok: boolean; engine: 'memory'; entries: number }>;
   close(): Promise<void>;
 }
 
 export interface RealtimeHub {
   broadcast(message: WsServerMessage): void;
   broadcastToSymbol(symbol: string, message: WsServerMessage): void;
-  sendToUser(userId: string, message: WsServerMessage): void;
   getClientCount(): number;
+}
+
+export interface OwnerStateService {
+  getSettings(): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  getWatchlist(): Promise<WatchlistItem[]>;
+  updateWatchlist(items: readonly WatchlistItem[]): Promise<WatchlistItem[]>;
+  addWatchlistTicker(input: {
+    symbol: string;
+    notes?: string | null;
+    alertSensitivity?: WatchlistAlertSensitivity;
+    isCustom?: boolean;
+  }): Promise<{
+    item: WatchlistItem;
+    profile: CompanyProfile;
+    quote: Quote | null;
+  }>;
+  removeWatchlistTicker(symbol: string): Promise<WatchlistItem[]>;
+  getActiveTrackedSymbols(): Promise<string[]>;
+  getPortfolio(): Promise<PortfolioSummary>;
+  upsertPortfolioPosition(input: {
+    symbol: string;
+    shares: number;
+    avgCost: number;
+    costCurrency?: CurrencyCode;
+    notes?: string | null;
+  }): Promise<PortfolioSummary>;
+  deletePortfolioPosition(symbol: string): Promise<PortfolioSummary>;
+  getCustomWatchTopics(): Promise<CustomWatchTopic[]>;
+  addCustomWatchTopic(input: {
+    query: string;
+    linkedTickers?: string[];
+    severityBoost?: number;
+    enabled?: boolean;
+  }): Promise<CustomWatchTopic>;
+  deleteCustomWatchTopic(id: string): Promise<void>;
+  getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]>;
+  addNoiseBlocklistEntry(input: {
+    kind: NoiseBlocklistKind;
+    pattern: string;
+    reason?: string | null;
+  }): Promise<NoiseBlocklistEntry>;
+  deleteNoiseBlocklistEntry(id: string): Promise<void>;
+  getAlerts(): Promise<{ rules: AlertRule[]; events: AlertEvent[] }>;
+  createAlertRule(
+    input: Omit<AlertRule, 'id' | 'createdAt'>,
+  ): Promise<AlertRule>;
+  deleteAlertRule(ruleId: string): Promise<void>;
+  markAlertRead(eventId: string): Promise<void>;
+  evaluateAlerts(): Promise<AlertEvent[]>;
 }
 
 export interface MarketService {
@@ -167,13 +318,19 @@ export interface MarketService {
     quotes: Quote[];
     fx: FxRate;
     marketStatus: MarketStatusInfo;
+    provenance: DataProvenance;
+    asOf: string;
   }>;
   getQuote(symbol: string): Promise<Quote | null>;
   getTickerDetail(symbol: string): Promise<{
     profile: CompanyProfile;
-    quote: Quote;
+    quote: Quote | null;
     fx: FxRate;
     marketStatus: MarketStatusInfo;
+    entities: TickerEntityMatches;
+    position: PortfolioPositionMetrics | null;
+    provenance: DataProvenance;
+    asOf: string;
   } | null>;
   getHistory(symbol: string, range: ChartRange): Promise<HistoryResponse>;
   compareTickers(
@@ -181,15 +338,32 @@ export interface MarketService {
     range: ChartRange,
   ): Promise<CompareResponse>;
   getFxRate(): Promise<FxRate>;
+  getMacroPulse(): Promise<MacroPulseResponse>;
   getMarketStatus(): MarketStatusInfo;
   getMarketOverview(): Promise<MarketOverview>;
   getEarningsCalendar(): Promise<EarningsCalendarItem[]>;
-  refreshLiveQuotes(): Promise<void>;
-  refreshFxRate(): Promise<void>;
+  onboardCustomSymbol(symbol: string): Promise<{
+    profile: CompanyProfile;
+    quote: Quote | null;
+    barsInserted: number;
+  }>;
+  refreshLiveQuotes(symbols?: string[]): Promise<Quote[]>;
+  refreshMacroQuotes(): Promise<MacroQuote[]>;
+  refreshFxRate(): Promise<FxRate>;
   backfillHistory(options?: {
     years?: number;
     symbols?: string[];
+    force?: boolean;
   }): Promise<{ processed: number; barsInserted: number }>;
+}
+
+export interface CalendarService {
+  getUpcomingCalendar(options?: {
+    daysAhead?: number;
+    symbol?: string;
+    limit?: number;
+  }): Promise<CalendarResponse>;
+  syncEarningsCalendar(symbols?: string[]): Promise<number>;
 }
 
 export interface NewsService {
@@ -201,11 +375,22 @@ export interface NewsService {
     sinceIso?: string;
     limit?: number;
     offset?: number;
-  }): Promise<{ clusters: NewsCluster[]; total: number; updatedAt: string }>;
+  }): Promise<{
+    clusters: NewsCluster[];
+    total: number;
+    provenance?: DataProvenance;
+    asOf?: string;
+    updatedAt: string;
+  }>;
   getTickerNews(
     symbol: string,
     limit?: number,
-  ): Promise<{ clusters: NewsCluster[]; updatedAt: string }>;
+  ): Promise<{
+    clusters: NewsCluster[];
+    provenance?: DataProvenance;
+    asOf?: string;
+    updatedAt: string;
+  }>;
   getInvestorNews(symbol?: string, limit?: number): Promise<NewsArticle[]>;
   getSentiment(symbol: string): Promise<SentimentResponse>;
   pollNewsSources(): Promise<{
@@ -215,6 +400,34 @@ export interface NewsService {
   }>;
 }
 
+export interface TriageService {
+  getFeed(filters?: {
+    severity?: CriticalSeverity | CriticalSeverity[];
+    watchlistOnly?: boolean;
+    symbol?: string;
+    catalystType?: CatalystType;
+    limit?: number;
+  }): Promise<TriageFeedResponse>;
+  ingestArticles(
+    articles: readonly NewsArticle[],
+  ): Promise<NewsTriageRecord[]>;
+  ingestSec8kEvents?(
+    events: readonly Sec8kFilingEvent[],
+  ): Promise<NewsTriageRecord[]>;
+  ingestPriceAnomaly?(
+    anomaly: PriceAnomalyEvent,
+  ): Promise<NewsTriageRecord | null>;
+  submitFeedback(
+    triageId: string,
+    action: TriageFeedbackAction,
+  ): Promise<{
+    record: NewsTriageRecord | null;
+    mutedUntil?: string;
+    addedBlocklistPattern?: string;
+  }>;
+  flushPendingBatch?(): Promise<NewsTriageRecord[]>;
+}
+
 export interface SmartMoneyService {
   getTickerSmartMoney(symbol: string): Promise<SmartMoneyTickerResponse>;
   getFunds(): Promise<FundProfile[]>;
@@ -222,19 +435,36 @@ export interface SmartMoneyService {
   getRecentInsiders(filters?: {
     symbol?: string;
     notableOnly?: boolean;
+    clusterOnly?: boolean;
     limit?: number;
   }): Promise<InsiderTrade[]>;
-  getRecentCongress(filters?: {
+  getRecent8kEvents(filters?: {
     symbol?: string;
-    chamber?: 'House' | 'Senate';
-    politician?: string;
+    severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM';
     limit?: number;
-  }): Promise<CongressTrade[]>;
-  refreshSmartMoney(): Promise<void>;
+  }): Promise<Sec8kFilingEvent[]>;
+  getNotableAlerts(symbol?: string): Promise<NotableSmartMoneyAlert[]>;
+  refreshSmartMoney(symbols?: string[]): Promise<{
+    insidersCount: number;
+    sec8kCount: number;
+    new8kEvents: Sec8kFilingEvent[];
+  }>;
 }
 
-export interface ProjectionsService {
-  getProjections(symbol: string): Promise<ProjectionsResponse>;
+export interface QuotaGovernor {
+  getStatus(): Promise<GeminiQuotaStatus>;
+  canMakeRequest(bucket: GeminiQuotaBucket): Promise<{
+    allowed: boolean;
+    reason?: string;
+    status: GeminiQuotaStatus;
+  }>;
+  recordRequest(input: {
+    bucket: GeminiQuotaBucket;
+    model: string;
+    promptTokens?: number;
+    outputTokens?: number;
+    hadRateLimitError?: boolean;
+  }): Promise<GeminiQuotaStatus>;
 }
 
 export interface ChatService {
@@ -243,44 +473,50 @@ export interface ChatService {
     onEvent: (event: ChatStreamEvent) => void,
     signal?: AbortSignal,
   ): Promise<void>;
+  getSuggestions?(context: ScreenContextSnapshot): Promise<string[]>;
+  explainSymbolCatalyst?(symbol: string): Promise<{
+    symbol: string;
+    summary: string;
+    bullets?: string[];
+    modelUsed: string;
+    citations?: string[];
+  }>;
+  generateDigest?(hours?: number): Promise<{
+    summary: string;
+    itemsCount: number;
+    modelUsed: string;
+  }>;
 }
 
-export interface UserService {
-  getProfile(userId: string): Promise<AuthUser>;
-  register(
-    email: string,
-    password: string,
-    displayName: string,
-  ): Promise<{ user: AuthUser; token: string }>;
-  login(
-    email: string,
-    password: string,
-  ): Promise<{ user: AuthUser; token: string }>;
-  getSettings(userId: string): Promise<UserSettings>;
-  updateSettings(
-    userId: string,
-    patch: Partial<UserSettings>,
-  ): Promise<UserSettings>;
-  getWatchlist(userId: string): Promise<WatchlistItem[]>;
-  updateWatchlist(
-    userId: string,
-    items: WatchlistItem[],
-  ): Promise<WatchlistItem[]>;
-  getAlerts(userId: string): Promise<{
-    rules: AlertRule[];
-    events: AlertEvent[];
+export interface DiscordBotService {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  isConnected(): boolean;
+  getLatencyMs(): number | null;
+  dispatchTriageAlert(record: NewsTriageRecord): Promise<{
+    sent: boolean;
+    messageId?: string;
+    channelId?: string;
   }>;
-  createAlertRule(
-    userId: string,
-    input: Omit<AlertRule, 'id' | 'userId' | 'createdAt'>,
-  ): Promise<AlertRule>;
-  deleteAlertRule(userId: string, ruleId: string): Promise<void>;
-  markAlertRead(userId: string, eventId: string): Promise<void>;
-  registerPushSubscription(
-    userId: string,
-    payload: { kind: 'web_push'; subscription: unknown },
-  ): Promise<void>;
-  evaluateAlerts(): Promise<AlertEvent[]>;
+  dispatchSec8kAlert?(event: Sec8kFilingEvent): Promise<{
+    sent: boolean;
+    messageId?: string;
+    channelId?: string;
+  }>;
+  dispatchAnomalyAlert?(
+    anomaly: PriceAnomalyEvent,
+    triage?: NewsTriageRecord | null,
+  ): Promise<{
+    sent: boolean;
+    messageId?: string;
+    channelId?: string;
+  }>;
+  sendTestAlert(): Promise<{
+    ok: boolean;
+    channelId?: string;
+    messageId?: string;
+    error?: string;
+  }>;
 }
 
 export interface AppServices {
@@ -288,10 +524,15 @@ export interface AppServices {
   storage: StorageAdapter;
   cache: CacheAdapter;
   realtime: RealtimeHub;
+  ownerState: OwnerStateService;
   market: MarketService;
+  calendar: CalendarService;
   news: NewsService;
+  triage?: TriageService;
   smartMoney: SmartMoneyService;
-  projections: ProjectionsService;
+  quotaGovernor?: QuotaGovernor;
   chat: ChatService;
-  user: UserService;
+  discord?: DiscordBotService;
 }
+
+export type ServiceContainer = AppServices;

@@ -1,24 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { FundProfile } from '@meridian/shared';
+import {
+  getFundProfileById,
+  type DataProvenance,
+  type FundProfile,
+} from '@meridian/shared';
 import { ArrowLeft, Building2, Clock } from 'lucide-react';
+import {
+  GlassBadge,
+  GlassButton,
+  GlassVessel,
+} from '../components/glass';
 import {
   dedupeFundHoldings,
   FundPortfolioChart,
 } from '../components/smartMoney/FundPortfolioChart';
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
-import {
-  ELEVATED_CARD_STYLE,
-  SURFACE_CARD_STYLE,
-  TABULAR_STYLE,
-} from '../components/charts/chartUtils';
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
 import { formatDateShort, formatMarketCap } from '../lib/format';
 
 const DEFAULT_LAG_NOTICE =
-  'SEC Form 13F filings are delayed up to 45 days after quarter-end.';
+  'SEC Form 13F-HR filings are delayed up to 45 days after quarter-end and fetched lazily from official SEC EDGAR (cached 24h in SQLite).';
 
 export const FundProfilePage: React.FC = () => {
   const { fundId = '' } = useParams<{ fundId: string }>();
@@ -26,7 +30,9 @@ export const FundProfilePage: React.FC = () => {
   const { updateScreenContext } = useScreenContext();
   const { fx } = useLiveQuotes();
 
-  const [fund, setFund] = useState<FundProfile | null>(null);
+  const staticFund = useMemo(() => getFundProfileById(fundId), [fundId]);
+
+  const [fund, setFund] = useState<FundProfile | null>(staticFund ?? null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -35,12 +41,13 @@ export const FundProfilePage: React.FC = () => {
     let cancelled = false;
     setIsLoading(true);
     setErrorMsg(null);
+    setFund(getFundProfileById(fundId) ?? null);
 
     void apiGet<FundProfile>(
       `/api/smart-money/funds/${encodeURIComponent(fundId)}`,
     )
       .then((res) => {
-        if (!cancelled) {
+        if (!cancelled && res) {
           setFund(res);
         }
       })
@@ -49,7 +56,7 @@ export const FundProfilePage: React.FC = () => {
           setErrorMsg(
             err instanceof Error
               ? err.message
-              : 'Unable to load institutional fund profile.',
+              : 'Live SEC 13F data unavailable right now — tap to retry.',
           );
         }
       })
@@ -70,128 +77,110 @@ export const FundProfilePage: React.FC = () => {
   useEffect(() => {
     if (!fund) return;
     updateScreenContext({
-      route: `/smart-money/funds/${fund.id}`,
+      route: `/funds/${fund.id}`,
       visibleFilingsCount: holdings.length,
-      contextChipLabel: `${fund.name} · ${holdings.length} holdings`,
+      contextChipLabel: `${fund.name} · ${holdings.length} 13F holdings`,
     });
   }, [fund, holdings.length, updateScreenContext]);
 
   if (isLoading && !fund) {
     return (
-      <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
+      <div className="space-y-4">
         <div
-          className="h-32 skeleton-shimmer rounded border"
-          style={{ borderColor: 'var(--border-subtle)' }}
+          className="h-32 skeleton-shimmer"
           role="status"
           aria-label="Loading fund profile"
         />
-        <div
-          className="h-72 skeleton-shimmer rounded border"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        />
+        <div className="h-72 skeleton-shimmer" />
       </div>
     );
   }
 
   if (!fund) {
     return (
-      <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
-        <button
-          type="button"
-          onClick={() => navigate('/smart-money')}
-          className="inline-flex min-h-[48px] md:min-h-[38px] items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium"
-          style={ELEVATED_CARD_STYLE}
+      <div className="space-y-4">
+        <GlassButton
+          size="sm"
+          variant="subtle"
+          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+          onClick={() => navigate('/smart-money?tab=FUNDS')}
         >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Back to Smart Money</span>
-        </button>
-        <div
-          className="rounded border p-6 text-xs"
-          style={SURFACE_CARD_STYLE}
-        >
-          {errorMsg || `Fund "${fundId}" was not found.`}
-        </div>
+          Back to Institutional Funds
+        </GlassButton>
+        <GlassVessel padding="lg">
+          <p className="text-xs text-secondary">
+            {errorMsg || `Institutional fund "${fundId}" was not found.`}
+          </p>
+        </GlassVessel>
       </div>
     );
   }
 
   const lagNotice = fund.lagNotice || DEFAULT_LAG_NOTICE;
+  const provenance: DataProvenance =
+    fund.provenance ?? (holdings.length > 0 ? 'live' : 'unavailable');
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
+    <div className="space-y-5 animate-enter">
       {/* Breadcrumb */}
       <div>
-        <button
-          type="button"
-          onClick={() => navigate('/smart-money')}
-          className="inline-flex min-h-[48px] md:min-h-[38px] items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium"
-          style={ELEVATED_CARD_STYLE}
+        <GlassButton
+          size="sm"
+          variant="subtle"
+          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+          onClick={() => navigate('/smart-money?tab=FUNDS')}
         >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>All Institutional Funds</span>
-        </button>
+          All Institutional 13F Funds
+        </GlassButton>
       </div>
 
       {/* Fund Profile Header */}
-      <section
-        className="rounded border p-4"
-        style={SURFACE_CARD_STYLE}
+      <GlassVessel
+        padding="lg"
+        variant="elevated"
         aria-label={`${fund.name} overview`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Building2
-                className="h-5 w-5"
-                style={{ color: 'var(--accent)' }}
+                className="h-5 w-5 text-accent"
                 aria-hidden="true"
               />
-              <h1 className="text-lg font-bold tracking-tight">{fund.name}</h1>
+              <h1 className="text-xl font-bold tracking-tight text-primary">
+                {fund.name}
+              </h1>
+              <GlassBadge variant="provenance" value={provenance} />
             </div>
-            <div
-              className="mt-1 text-xs font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Manager: <strong style={{ color: 'var(--text-primary)' }}>{fund.manager}</strong> ·{' '}
-              Strategy: {fund.strategy} · SEC CIK{' '}
+            <div className="mt-1 text-xs font-medium text-secondary">
+              Manager: <strong className="text-primary">{fund.manager}</strong>{' '}
+              · Strategy: {fund.strategy} · SEC CIK{' '}
               <span className="font-mono">{fund.cik}</span>
             </div>
-            <p
-              className="mt-2 max-w-3xl text-xs leading-relaxed"
-              style={{ color: 'var(--text-secondary)' }}
-            >
+            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-secondary">
               {fund.description}
             </p>
           </div>
 
-          <div
-            className="grid grid-cols-2 gap-2 text-xs sm:flex sm:flex-wrap"
-            style={TABULAR_STYLE}
-          >
-            <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
-              <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                Est. Equity AUM
-              </div>
-              <div className="font-mono text-sm font-bold">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <div className="lg-reading-well px-3.5 py-2">
+              <div className="text-[10px] text-secondary">Est. Equity AUM</div>
+              <div className="tabular-nums font-mono text-sm font-bold text-primary">
                 {formatMarketCap(fund.aumBillions)}
               </div>
             </div>
             {fund.latestReportPeriod && (
-              <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
-                <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                  Report Period
-                </div>
-                <div className="font-mono text-sm font-bold">
+              <div className="lg-reading-well px-3.5 py-2">
+                <div className="text-[10px] text-secondary">Report Period</div>
+                <div className="tabular-nums font-mono text-sm font-bold text-primary">
                   {fund.latestReportPeriod}
                 </div>
               </div>
             )}
             {fund.latestFilingDate && (
-              <div className="rounded border px-3 py-2" style={ELEVATED_CARD_STYLE}>
-                <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                  Filed Date
-                </div>
-                <div className="font-mono text-sm font-bold">
+              <div className="lg-reading-well px-3.5 py-2">
+                <div className="text-[10px] text-secondary">Filed Date</div>
+                <div className="tabular-nums font-mono text-sm font-bold text-primary">
                   {formatDateShort(fund.latestFilingDate)}
                 </div>
               </div>
@@ -201,17 +190,16 @@ export const FundProfilePage: React.FC = () => {
 
         <div
           role="note"
-          className="mt-3 flex items-center gap-2 rounded border px-3 py-2 text-xs"
-          style={{
-            backgroundColor: 'var(--warn-soft, rgba(245, 158, 11, 0.12))',
-            borderColor: 'var(--warn)',
-            color: 'var(--warn-text, var(--warn))',
-          }}
+          className="mt-4 flex items-center gap-2 rounded-full border border-[var(--warn-border)] bg-[var(--warn-soft)] px-4 py-2 text-xs text-warn-text"
         >
           <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{lagNotice}</span>
         </div>
-      </section>
+
+        {errorMsg && (
+          <p className="mt-2 text-xs text-loss-text">{errorMsg}</p>
+        )}
+      </GlassVessel>
 
       {/* Portfolio Concentration Chart */}
       <FundPortfolioChart
@@ -227,9 +215,7 @@ export const FundProfilePage: React.FC = () => {
         lagNotice={lagNotice}
         fxRate={fx.rate}
         onSelectTicker={(sym) => navigate(`/stock/${encodeURIComponent(sym)}`)}
-        onSelectFund={(id) =>
-          navigate(`/smart-money/funds/${encodeURIComponent(id)}`)
-        }
+        onSelectFund={(id) => navigate(`/funds/${encodeURIComponent(id)}`)}
         isLoading={isLoading}
       />
     </div>

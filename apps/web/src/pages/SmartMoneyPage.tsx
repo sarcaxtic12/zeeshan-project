@@ -1,38 +1,43 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type {
-  CongressTrade,
-  FundProfile,
-  InsiderTrade,
-  NewsCluster,
-  NotableSmartMoneyAlert,
-} from '@meridian/shared';
 import {
   AlertTriangle,
   Building2,
   Clock,
+  ExternalLink,
+  FileText,
   Landmark,
-  Newspaper,
+  RefreshCw,
   Search,
   UserCheck,
 } from 'lucide-react';
-import { NewsFeed } from '../components/news/NewsFeed';
-import { CongressTable } from '../components/smartMoney/CongressTable';
-import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import {
-  ELEVATED_CARD_STYLE,
-  SURFACE_CARD_STYLE,
-  TABULAR_STYLE,
-} from '../components/charts/chartUtils';
+  FUNDS,
+  type DataProvenance,
+  type FundProfile,
+  type FundsListResponse,
+  type InsiderFeedResponse,
+  type InsiderTrade,
+  type NotableSmartMoneyAlert,
+  type Sec8kFeedResponse,
+  type Sec8kFilingEvent,
+} from '@meridian/shared';
+import {
+  GlassBadge,
+  GlassButton,
+  GlassSegmentedPill,
+  GlassVessel,
+} from '../components/glass';
+import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
 import { formatDateShort, formatMarketCap } from '../lib/format';
 
-type SmartMoneyTab = 'FUNDS' | 'INSIDERS' | 'CONGRESS' | 'INVESTOR_NEWS';
+type SmartMoneyTab = 'SEC_8K' | 'INSIDERS' | 'FUNDS';
 
 const LAG_NOTICE =
-  'SEC Form 13F filings are delayed up to 45 days after quarter-end.';
+  'SEC Form 13F-HR institutional holdings are reported quarterly up to 45 days after quarter-end and fetched lazily on-demand from data.sec.gov (cached 24h in SQLite).';
 
 export const SmartMoneyPage: React.FC = () => {
   const navigate = useNavigate();
@@ -42,29 +47,23 @@ export const SmartMoneyPage: React.FC = () => {
 
   const initialTabParam = searchParams.get('tab')?.toUpperCase();
   const initialTab: SmartMoneyTab =
-    initialTabParam === 'INSIDERS' ||
-    initialTabParam === 'CONGRESS' ||
-    initialTabParam === 'INVESTOR_NEWS'
-      ? initialTabParam
-      : 'FUNDS';
+    initialTabParam === 'INSIDERS'
+      ? 'INSIDERS'
+      : initialTabParam === 'FUNDS'
+        ? 'FUNDS'
+        : 'SEC_8K';
 
   const [activeTab, setActiveTab] = useState<SmartMoneyTab>(initialTab);
   const [symbolFilter, setSymbolFilter] = useState<string>(
     () => searchParams.get('symbol') ?? '',
   );
-  const [notableOnly, setNotableOnly] = useState<boolean>(false);
-  const [chamberFilter, setChamberFilter] = useState<'ALL' | 'House' | 'Senate'>(
-    'ALL',
-  );
-  const [politicianFilter, setPoliticianFilter] = useState<string>(
-    () => searchParams.get('politician') ?? '',
-  );
+  const [clusterOnly, setClusterOnly] = useState<boolean>(false);
 
-  const [funds, setFunds] = useState<FundProfile[]>([]);
+  const [sec8kEvents, setSec8kEvents] = useState<Sec8kFilingEvent[]>([]);
   const [insiders, setInsiders] = useState<InsiderTrade[]>([]);
-  const [congress, setCongress] = useState<CongressTrade[]>([]);
+  const [funds, setFunds] = useState<FundProfile[]>(() => [...FUNDS]);
   const [alerts, setAlerts] = useState<NotableSmartMoneyAlert[]>([]);
-  const [investorNews, setInvestorNews] = useState<NewsCluster[]>([]);
+  const [provenance, setProvenance] = useState<DataProvenance>('live');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -79,57 +78,96 @@ export const SmartMoneyPage: React.FC = () => {
     setIsLoading(true);
     setErrorMsg(null);
     const cleanSym = symbolFilter.trim().toUpperCase();
+
     try {
+      const sec8kQs = new URLSearchParams();
+      if (cleanSym) sec8kQs.set('symbol', cleanSym);
+
       const insiderQs = new URLSearchParams({ limit: '60' });
       if (cleanSym) insiderQs.set('symbol', cleanSym);
-      if (notableOnly) insiderQs.set('notableOnly', 'true');
-
-      const congressQs = new URLSearchParams({ limit: '60' });
-      if (cleanSym) congressQs.set('symbol', cleanSym);
-      if (chamberFilter !== 'ALL') congressQs.set('chamber', chamberFilter);
-      if (politicianFilter.trim()) {
-        congressQs.set('politician', politicianFilter.trim());
+      if (clusterOnly) {
+        insiderQs.set('clusterOnly', 'true');
+        insiderQs.set('notableOnly', 'true');
       }
 
-      const alertQs = new URLSearchParams();
-      if (cleanSym) alertQs.set('symbol', cleanSym);
+      const [sec8kRes, insidersRes, fundsRes] = await Promise.allSettled([
+        apiGet<Sec8kFeedResponse | { events: Sec8kFilingEvent[] }>(
+          `/api/smart-money/8k${sec8kQs.toString() ? `?${sec8kQs.toString()}` : ''}`,
+        ),
+        apiGet<InsiderFeedResponse | { trades: InsiderTrade[] }>(
+          `/api/smart-money/insiders?${insiderQs.toString()}`,
+        ),
+        apiGet<FundsListResponse | { funds: FundProfile[] }>(
+          '/api/smart-money/funds',
+        ),
+      ]);
 
-      const newsQs = new URLSearchParams({
-        impactTag: 'Smart Money',
-        limit: '30',
-      });
-      if (cleanSym) newsQs.set('ticker', cleanSym);
+      if (sec8kRes.status === 'fulfilled' && sec8kRes.value) {
+        setSec8kEvents(sec8kRes.value.events ?? []);
+        if ('provenance' in sec8kRes.value && sec8kRes.value.provenance) {
+          setProvenance(sec8kRes.value.provenance);
+        }
+      }
+      if (insidersRes.status === 'fulfilled' && insidersRes.value) {
+        setInsiders(insidersRes.value.trades ?? []);
+      }
+      if (
+        fundsRes.status === 'fulfilled' &&
+        fundsRes.value &&
+        Array.isArray(fundsRes.value.funds) &&
+        fundsRes.value.funds.length > 0
+      ) {
+        setFunds(fundsRes.value.funds);
+      }
 
-      const [fundsRes, insidersRes, congressRes, alertsRes, newsRes] =
-        await Promise.all([
-          apiGet<{ funds: FundProfile[] }>('/api/smart-money/funds'),
-          apiGet<{ trades: InsiderTrade[] }>(
-            `/api/smart-money/insiders?${insiderQs.toString()}`,
-          ),
-          apiGet<{ trades: CongressTrade[] }>(
-            `/api/smart-money/congress?${congressQs.toString()}`,
-          ),
-          apiGet<{ alerts: NotableSmartMoneyAlert[] }>(
-            `/api/smart-money/alerts${alertQs.toString() ? `?${alertQs.toString()}` : ''}`,
-          ),
-          apiGet<{ clusters: NewsCluster[] }>(
-            `/api/news?${newsQs.toString()}`,
-          ),
-        ]);
+      // Build notable alerts from decoded 8-Ks and Cluster Insider Buys
+      const synthesizedAlerts: NotableSmartMoneyAlert[] = [];
+      const loaded8ks =
+        sec8kRes.status === 'fulfilled' ? (sec8kRes.value?.events ?? []) : [];
+      const loadedInsiders =
+        insidersRes.status === 'fulfilled'
+          ? (insidersRes.value?.trades ?? [])
+          : [];
 
-      setFunds(fundsRes.funds ?? []);
-      setInsiders(insidersRes.trades ?? []);
-      setCongress(congressRes.trades ?? []);
-      setAlerts(alertsRes.alerts ?? []);
-      setInvestorNews(newsRes.clusters ?? []);
+      for (const ev of loaded8ks.slice(0, 3)) {
+        synthesizedAlerts.push({
+          id: `alert-8k-${ev.id}`,
+          kind: 'sec_8k_material',
+          symbol: ev.symbol,
+          title: `Form 8-K (${ev.itemCodes.join(', ')})`,
+          description: ev.summary ?? ev.itemLabels.join(' • '),
+          severity: ev.severity === 'CRITICAL' ? 'critical' : 'high',
+          date: ev.filingDate,
+        });
+      }
+      for (const tr of loadedInsiders
+        .filter((t) => t.isClusterBuy || t.isNotable)
+        .slice(0, 3)) {
+        synthesizedAlerts.push({
+          id: `alert-ins-${tr.id}`,
+          kind: tr.isClusterBuy ? 'cluster_insider_buy' : 'large_insider_trade',
+          symbol: tr.symbol,
+          title: tr.isClusterBuy
+            ? `Cluster Insider Buy (${tr.insiderName})`
+            : `Form 4 ${tr.transactionType}: ${tr.insiderName}`,
+          description:
+            tr.notableReason ??
+            `${tr.shares.toLocaleString()} shares @ $${tr.priceUsd.toFixed(2)}`,
+          severity: tr.isClusterBuy ? 'critical' : 'high',
+          date: tr.transactionDate,
+        });
+      }
+      setAlerts(synthesizedAlerts);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to load Smart Money feeds.',
+        err instanceof Error
+          ? err.message
+          : 'Unable to load SEC EDGAR Smart Money feeds.',
       );
     } finally {
       setIsLoading(false);
     }
-  }, [symbolFilter, notableOnly, chamberFilter, politicianFilter]);
+  }, [symbolFilter, clusterOnly]);
 
   useEffect(() => {
     void loadSmartMoney();
@@ -142,102 +180,116 @@ export const SmartMoneyPage: React.FC = () => {
         ? symbolFilter.trim().toUpperCase()
         : undefined,
       smartMoneySummary: {
+        sec8kCount: sec8kEvents.length,
         institutionalCount: funds.length,
         insiderCount: insiders.length,
-        congressCount: congress.length,
         notableHighlights: alerts.slice(0, 4).map((a) => a.title),
       },
-      contextChipLabel: `Smart Money · ${activeTab}`,
+      contextChipLabel: `Smart Money SEC EDGAR · ${activeTab}`,
     });
   }, [
+    sec8kEvents.length,
     funds.length,
     insiders.length,
-    congress.length,
     alerts,
     activeTab,
     symbolFilter,
     updateScreenContext,
   ]);
 
-  const tabs: Array<{
-    id: SmartMoneyTab;
-    label: string;
-    count: number;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 'FUNDS', label: 'Institutional Funds', count: funds.length, icon: Building2 },
-    { id: 'INSIDERS', label: 'Form 4 Insiders', count: insiders.length, icon: UserCheck },
-    { id: 'CONGRESS', label: 'Congress STOCK Act', count: congress.length, icon: Landmark },
-    {
-      id: 'INVESTOR_NEWS',
-      label: 'Investor News',
-      count: investorNews.length,
-      icon: Newspaper,
-    },
-  ];
-
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
-      {/* Header */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded border p-4"
-        style={SURFACE_CARD_STYLE}
-      >
-        <div>
-          <div className="flex items-center gap-2">
-            <Landmark
-              className="h-5 w-5"
-              style={{ color: 'var(--accent)' }}
-              aria-hidden="true"
-            />
-            <h1 className="text-lg font-bold tracking-tight">
-              Smart Money Intelligence
-            </h1>
+    <div className="space-y-6 animate-enter">
+      {/* Page Header Vessel */}
+      <GlassVessel padding="md" variant="elevated">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Landmark className="h-5 w-5 text-accent" aria-hidden="true" />
+              <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
+                Smart Money &amp; SEC EDGAR Filings
+              </h1>
+              <GlassBadge variant="provenance" value={provenance} />
+            </div>
+            <p className="mt-1 text-xs text-secondary">
+              100% Real SEC EDGAR Data • Decoded Material Form 8-K Events •
+              Form 4 Insider Cluster Buys • Lazy On-Demand 13F Institutional
+              Portfolios
+            </p>
           </div>
-          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            SEC 13F/13D/13G institutional filings, Form 4 insider cluster buys,
-            and House/Senate STOCK Act trades
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={symbolFilter}
+                onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
+                placeholder="Filter ticker (e.g. NVDA)"
+                aria-label="Filter smart money activity by ticker"
+                className="h-9 w-48 rounded-full border border-strong bg-input pl-8 pr-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <GlassButton
+              size="sm"
+              variant="subtle"
+              leftIcon={
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                />
+              }
+              onClick={() => void loadSmartMoney()}
+            >
+              Refresh
+            </GlassButton>
+          </div>
         </div>
 
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
-            style={{ color: 'var(--text-secondary)' }}
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={symbolFilter}
-            onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
-            placeholder="Filter ticker (e.g. NVDA)"
-            aria-label="Filter smart money activity by ticker"
-            className="h-12 md:h-9 w-48 rounded border pl-8 pr-2.5 text-xs outline-none"
-            style={{
-              backgroundColor: 'var(--bg-input)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text-primary)',
-            }}
+        {/* 3 Clean V2 Smart Money Tabs (Zero Fake Congress!) */}
+        <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5">
+          <GlassSegmentedPill
+            ariaLabel="Smart Money categories"
+            options={[
+              {
+                value: 'SEC_8K',
+                label: 'Live SEC 8-K Material Events',
+                count: sec8kEvents.length,
+                icon: <FileText className="h-3.5 w-3.5" />,
+              },
+              {
+                value: 'INSIDERS',
+                label: 'SEC Form 4 Insider Trades',
+                count: insiders.length,
+                icon: <UserCheck className="h-3.5 w-3.5" />,
+              },
+              {
+                value: 'FUNDS',
+                label: 'Institutional 13F Funds',
+                count: funds.length,
+                icon: <Building2 className="h-3.5 w-3.5" />,
+              },
+            ]}
+            value={activeTab}
+            onChange={selectTab}
           />
         </div>
-      </div>
+      </GlassVessel>
 
-      {/* Notable Activity Alerts Strip */}
+      {/* Notable Activity Highlights */}
       {alerts.length > 0 && (
-        <div
-          className="rounded border p-3.5"
-          style={SURFACE_CARD_STYLE}
-          aria-label="Notable smart money alerts"
+        <GlassVessel
+          padding="sm"
+          header={
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <AlertTriangle className="h-4 w-4 text-warn-text" />
+              <span>Notable SEC Filing Signals</span>
+            </div>
+          }
         >
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold">
-            <AlertTriangle
-              className="h-3.5 w-3.5"
-              style={{ color: 'var(--warn-text, var(--warn))' }}
-              aria-hidden="true"
-            />
-            <span>Notable Activity Highlights</span>
-          </div>
-          <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {alerts.slice(0, 6).map((alert) => (
               <button
                 key={alert.id}
@@ -245,199 +297,160 @@ export const SmartMoneyPage: React.FC = () => {
                 onClick={() =>
                   navigate(`/stock/${encodeURIComponent(alert.symbol)}`)
                 }
-                className="rounded border p-2.5 text-left text-xs transition-colors"
-                style={{
-                  ...ELEVATED_CARD_STYLE,
-                  borderColor:
-                    alert.severity === 'high'
-                      ? 'var(--warn)'
-                      : 'var(--border-subtle)',
-                }}
+                className="lg-surface lg-surface-subtle rounded-[20px] p-3 text-left text-xs transition-colors hover:border-accent"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>
+                  <span className="font-mono font-bold text-accent">
                     {alert.symbol}
                   </span>
-                  <span style={{ color: 'var(--text-secondary)', ...TABULAR_STYLE }}>
+                  <span className="font-mono text-[11px] text-secondary">
                     {formatDateShort(alert.date)}
                   </span>
                 </div>
-                <div className="mt-1 font-semibold">{alert.title}</div>
-                <p
-                  className="mt-0.5 line-clamp-2 text-[11px]"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
+                <div className="mt-1 font-semibold text-primary">
+                  {alert.title}
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-[11px] text-secondary">
                   {alert.description}
                 </p>
               </button>
             ))}
           </div>
-        </div>
+        </GlassVessel>
       )}
-
-      {/* Navigation Tabs */}
-      <div
-        className="flex flex-wrap items-center gap-1.5 rounded border p-2"
-        style={SURFACE_CARD_STYLE}
-        role="tablist"
-        aria-label="Smart Money categories"
-      >
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => selectTab(tab.id)}
-              className="inline-flex min-h-[48px] md:min-h-[42px] items-center gap-2 rounded border px-3 py-1.5 text-xs font-semibold transition-colors"
-              style={{
-                ...TABULAR_STYLE,
-                backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
-                borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                color: active ? 'var(--accent-fg)' : 'var(--text-primary)',
-              }}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{tab.label}</span>
-              <span
-                className="rounded-sm px-1.5 py-0.5 text-[10px]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {tab.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
 
       {errorMsg && (
         <div
-          className="rounded border px-4 py-3 text-xs"
-          style={{
-            borderColor: 'var(--loss)',
-            backgroundColor: 'var(--loss-soft, rgba(244, 63, 94, 0.12))',
-            color: 'var(--loss-text, var(--loss))',
-          }}
+          role="alert"
+          className="lg-surface rounded-full border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-2 text-xs font-medium text-loss-text"
         >
           {errorMsg}
         </div>
       )}
 
-      {/* Tab Content */}
-      {activeTab === 'FUNDS' && (
-        <div className="space-y-3">
-          <div
-            role="note"
-            className="flex items-start gap-2.5 rounded border px-3.5 py-2.5 text-xs"
-            style={{
-              backgroundColor: 'var(--warn-soft, rgba(245, 158, 11, 0.12))',
-              borderColor: 'var(--warn)',
-              color: 'var(--warn-text, var(--warn))',
-            }}
-          >
-            <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              <strong>13F Filing Notice:</strong> {LAG_NOTICE}
-            </span>
-          </div>
-
-          {isLoading && funds.length === 0 ? (
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {[0, 1, 2, 3, 4, 5].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-36 skeleton-shimmer rounded border"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-              ))}
+      {/* TAB 1: Live Decoded SEC Form 8-K Material Events */}
+      {activeTab === 'SEC_8K' && (
+        <GlassVessel
+          readingWell
+          header={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-accent" />
+                <h2 className="text-sm font-semibold text-primary">
+                  Real-Time SEC Form 8-K Material Filings ({sec8kEvents.length})
+                </h2>
+              </div>
+              <span className="text-xs text-secondary">
+                Item 5.02 Officer Departure • 4.02 Restatement • 1.05 Cyber
+                Incident • 2.02 Results • 1.01 M&amp;A
+              </span>
+            </div>
+          }
+        >
+          {isLoading && sec8kEvents.length === 0 ? (
+            <div className="space-y-3 py-4">
+              <div className="h-16 skeleton-shimmer" />
+              <div className="h-16 skeleton-shimmer" />
+            </div>
+          ) : sec8kEvents.length === 0 ? (
+            <div className="py-10 text-center text-xs text-secondary">
+              No live SEC Form 8-K filings match your current ticker filter.
             </div>
           ) : (
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {funds.map((fund) => (
-                <button
-                  key={fund.id}
-                  type="button"
-                  onClick={() =>
-                    navigate(`/smart-money/funds/${encodeURIComponent(fund.id)}`)
-                  }
-                  className="flex flex-col justify-between rounded border p-4 text-left transition-colors hover:opacity-95"
-                  style={SURFACE_CARD_STYLE}
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {sec8kEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  data-testid={`sec-8k-row-${ev.id}`}
+                  className="py-3.5 first:pt-1 last:pb-1"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h2
-                        className="text-sm font-bold"
-                        style={{ color: 'var(--accent)' }}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/stock/${encodeURIComponent(ev.symbol)}`)
+                        }
+                        className="font-mono text-sm font-bold text-accent hover:underline"
                       >
-                        {fund.name}
-                      </h2>
-                      <span
-                        className="rounded-sm border px-2 py-0.5 text-[11px] font-semibold font-mono"
-                        style={{ ...ELEVATED_CARD_STYLE, ...TABULAR_STYLE }}
-                      >
-                        {formatMarketCap(fund.aumBillions)} AUM
+                        {ev.symbol}
+                      </button>
+                      <span className="text-xs font-medium text-primary">
+                        {ev.companyName}
                       </span>
+                      <GlassBadge
+                        size="xs"
+                        variant="severity"
+                        value={ev.severity}
+                      />
+                      {ev.itemCodes.map((code, idx) => (
+                        <GlassBadge key={code} size="xs" tone="accent">
+                          Item {code}
+                          {ev.itemLabels[idx] ? `: ${ev.itemLabels[idx]}` : ''}
+                        </GlassBadge>
+                      ))}
                     </div>
-                    <div
-                      className="mt-0.5 text-xs font-medium"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      {fund.manager} · {fund.strategy}
+
+                    <div className="flex items-center gap-2 font-mono text-xs text-secondary">
+                      <span>Filed {formatDateShort(ev.filingDate)}</span>
+                      {ev.provenance && (
+                        <GlassBadge
+                          size="xs"
+                          variant="provenance"
+                          value={ev.provenance}
+                        />
+                      )}
                     </div>
-                    <p
-                      className="mt-2 line-clamp-2 text-xs"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      {fund.description}
-                    </p>
                   </div>
 
-                  <div
-                    className="mt-3 flex items-center justify-between border-t pt-2 text-[11px]"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                      ...TABULAR_STYLE,
-                    }}
-                  >
-                    <span>CIK {fund.cik}</span>
-                    <span>
-                      {fund.latestReportPeriod
-                        ? `Qtr ${fund.latestReportPeriod}`
-                        : 'View Portfolio →'}
-                    </span>
+                  {ev.summary && (
+                    <p className="mt-1.5 text-xs leading-relaxed text-secondary">
+                      {ev.summary}
+                    </p>
+                  )}
+
+                  <div className="mt-2">
+                    <a
+                      href={ev.edgarUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                    >
+                      Open Official SEC EDGAR Form 8-K ({ev.id})
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           )}
-        </div>
+        </GlassVessel>
       )}
 
+      {/* TAB 2: SEC Form 4 Insider Trades (with Cluster Buy Filter) */}
       {activeTab === 'INSIDERS' && (
-        <div className="space-y-3">
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs"
-            style={SURFACE_CARD_STYLE}
-          >
-            <span style={{ color: 'var(--text-secondary)' }}>
-              Near-real-time SEC Form 4 officer &amp; director trades
-            </span>
-            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
-              <input
-                type="checkbox"
-                checked={notableOnly}
-                onChange={(e) => setNotableOnly(e.target.checked)}
-              />
-              <span>Notable cluster buys &amp; whale trades only</span>
-            </label>
-          </div>
+        <div className="space-y-4">
+          <GlassVessel padding="sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-secondary">
+                Verified SEC Form 4 officer &amp; director open-market purchases
+                and sales from <code className="font-mono">data.sec.gov</code>
+              </span>
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-primary">
+                <input
+                  type="checkbox"
+                  checked={clusterOnly}
+                  onChange={(e) => setClusterOnly(e.target.checked)}
+                  className="h-4 w-4 accent-accent"
+                />
+                <span>
+                  Highlight Cluster Buys (&ge;2 insiders buying within 14d) &amp;
+                  C-suite purchases only
+                </span>
+              </label>
+            </div>
+          </GlassVessel>
+
           <InsiderTable
             trades={insiders}
             fxRate={fx.rate}
@@ -449,73 +462,60 @@ export const SmartMoneyPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'CONGRESS' && (
-        <div className="space-y-3">
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs"
-            style={SURFACE_CARD_STYLE}
-          >
+      {/* TAB 3: Institutional 13F Funds (Lazy On-Demand Real EDGAR) */}
+      {activeTab === 'FUNDS' && (
+        <div className="space-y-4">
+          <GlassVessel padding="sm" tone="warn">
             <div
-              className="inline-flex rounded border p-0.5"
-              style={ELEVATED_CARD_STYLE}
-              role="group"
-              aria-label="Filter by chamber"
+              role="note"
+              className="flex items-start gap-2.5 text-xs text-warn-text"
             >
-              {(['ALL', 'House', 'Senate'] as const).map((ch) => {
-                const active = chamberFilter === ch;
-                return (
-                  <button
-                    key={ch}
-                    type="button"
-                    onClick={() => setChamberFilter(ch)}
-                    aria-pressed={active}
-                    className="min-h-[48px] md:min-h-[30px] rounded-sm px-2.5 py-1 text-xs font-medium"
-                    style={{
-                      backgroundColor: active ? 'var(--accent)' : 'transparent',
-                      color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                    }}
-                  >
-                    {ch === 'ALL' ? 'All Chambers' : ch}
-                  </button>
-                );
-              })}
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>13F Filing Lag Notice:</strong> {LAG_NOTICE}
+              </span>
             </div>
+          </GlassVessel>
 
-            <input
-              type="text"
-              value={politicianFilter}
-              onChange={(e) => setPoliticianFilter(e.target.value)}
-              placeholder="Filter politician..."
-              aria-label="Filter by politician name"
-              className="h-12 md:h-9 w-48 rounded border px-2.5 text-xs outline-none"
-              style={{
-                backgroundColor: 'var(--bg-input)',
-                borderColor: 'var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            />
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {funds.map((fund) => (
+              <GlassVessel
+                key={fund.id}
+                padding="md"
+                interactive
+                onClick={() => navigate(`/funds/${encodeURIComponent(fund.id)}`)}
+              >
+                <div className="flex h-full flex-col justify-between">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="text-base font-bold text-primary">
+                        {fund.name}
+                      </h2>
+                      <GlassBadge size="xs" tone="accent">
+                        {formatMarketCap(fund.aumBillions)} AUM
+                      </GlassBadge>
+                    </div>
+                    <div className="mt-1 text-xs font-medium text-secondary">
+                      {fund.manager} · {fund.strategy}
+                    </div>
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-secondary">
+                      {fund.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 font-mono text-[11px] text-secondary">
+                    <span>SEC CIK {fund.cik}</span>
+                    <span className="font-sans font-semibold text-accent">
+                      {fund.latestReportPeriod
+                        ? `Qtr ${fund.latestReportPeriod} →`
+                        : 'Fetch Live 13F →'}
+                    </span>
+                  </div>
+                </div>
+              </GlassVessel>
+            ))}
           </div>
-
-          <CongressTable
-            trades={congress}
-            onSelectTicker={(sym) =>
-              navigate(`/stock/${encodeURIComponent(sym)}`)
-            }
-            onSelectPolitician={(pol) => setPoliticianFilter(pol)}
-            isLoading={isLoading}
-          />
         </div>
-      )}
-
-      {activeTab === 'INVESTOR_NEWS' && (
-        <NewsFeed
-          clusters={investorNews}
-          activeSymbol={symbolFilter.trim() || undefined}
-          onSelectTicker={(sym) =>
-            navigate(`/stock/${encodeURIComponent(sym)}`)
-          }
-          isLoading={isLoading}
-        />
       )}
     </div>
   );

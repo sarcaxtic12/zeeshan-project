@@ -1,27 +1,26 @@
 import {
   getTickerProfile,
-  type CongressTrade,
+  normalizeTickerSymbol,
   type InsiderTrade,
   type InstitutionalHolding,
   type NotableSmartMoneyAlert,
+  type Sec8kFilingEvent,
 } from '@meridian/shared';
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 const LARGE_INSIDER_TRADE_USD = 1_000_000;
-const LARGE_CONGRESS_MIN_USD = 100_000;
-const LARGE_CONGRESS_MAX_USD = 250_000;
+const CSUITE_BUY_THRESHOLD_USD = 250_000;
 
 export interface DetectNotableInput {
   institutional?: readonly (InstitutionalHolding & { ownershipPct?: number })[];
   insiders?: readonly InsiderTrade[];
-  congress?: readonly CongressTrade[];
+  sec8k?: readonly Sec8kFilingEvent[];
   symbol?: string;
 }
 
 export interface NotableAnalysisResult {
   alerts: NotableSmartMoneyAlert[];
   annotatedInsiders: InsiderTrade[];
-  annotatedCongress: CongressTrade[];
 }
 
 function parseUtcDateMs(dateStr: string): number {
@@ -62,18 +61,23 @@ function appendReason(existing: string | undefined, next: string): string {
 export function analyzeSmartMoneyNotable(
   input: DetectNotableInput,
 ): NotableAnalysisResult {
-  const symbolFilter = input.symbol?.trim().toUpperCase();
+  const symbolFilter = input.symbol
+    ? normalizeTickerSymbol(input.symbol)
+    : undefined;
 
   const insiders: InsiderTrade[] = (input.insiders ?? [])
-    .filter((t) => !symbolFilter || t.symbol.toUpperCase() === symbolFilter)
-    .map((t) => ({ ...t }));
-
-  const congress: CongressTrade[] = (input.congress ?? [])
-    .filter((t) => !symbolFilter || t.symbol.toUpperCase() === symbolFilter)
-    .map((t) => ({ ...t }));
+    .filter(
+      (t) =>
+        !symbolFilter || normalizeTickerSymbol(t.symbol) === symbolFilter,
+    )
+    .map((t) => ({ ...t, symbol: normalizeTickerSymbol(t.symbol) }));
 
   const institutional = (input.institutional ?? []).filter(
-    (h) => !symbolFilter || h.symbol.toUpperCase() === symbolFilter,
+    (h) => !symbolFilter || normalizeTickerSymbol(h.symbol) === symbolFilter,
+  );
+
+  const sec8k = (input.sec8k ?? []).filter(
+    (e) => !symbolFilter || normalizeTickerSymbol(e.symbol) === symbolFilter,
   );
 
   const alerts: NotableSmartMoneyAlert[] = [];
@@ -86,13 +90,30 @@ export function analyzeSmartMoneyNotable(
     }
   };
 
-  // 1. Insider cluster buying (>= 2 distinct insiders buying within 14 days)
+  // 1. Material SEC Form 8-K Filings
+  for (const event of sec8k) {
+    if (event.severity === 'CRITICAL' || event.severity === 'HIGH') {
+      pushAlert({
+        id: `alert-8k-${event.id}`,
+        kind: 'sec_8k_material',
+        symbol: normalizeTickerSymbol(event.symbol),
+        title: `${event.symbol} SEC Form 8-K (${event.itemCodes.map((c) => `Item ${c}`).join(', ')})`,
+        description:
+          event.summary ??
+          `${event.companyName} filed Form 8-K: ${event.itemLabels.join('; ')}.`,
+        severity: event.severity === 'CRITICAL' ? 'critical' : 'high',
+        date: event.filingDate,
+      });
+    }
+  }
+
+  // 2. Insider cluster buying (>= 2 distinct insiders buying within 14 days)
   const buysBySymbol = new Map<string, InsiderTrade[]>();
   for (const trade of insiders) {
     if (trade.transactionType !== 'BUY') {
       continue;
     }
-    const sym = trade.symbol.toUpperCase();
+    const sym = normalizeTickerSymbol(trade.symbol);
     const list = buysBySymbol.get(sym);
     if (list) {
       list.push(trade);
@@ -132,13 +153,14 @@ export function analyzeSmartMoneyNotable(
           : -Infinity;
 
         if (prevCluster && firstSliceMs <= lastPrevMs) {
-          // Merge overlapping 14-day cluster window
           for (const entry of slice) {
             if (!prevCluster.members.includes(entry.trade)) {
               prevCluster.members.push(entry.trade);
               prevCluster.totalValue += entry.trade.totalValueUsd;
             }
-            prevCluster.insiders.add(normalizeInsiderKey(entry.trade.insiderName));
+            prevCluster.insiders.add(
+              normalizeInsiderKey(entry.trade.insiderName),
+            );
             if (entry.trade.transactionDate > prevCluster.latestDate) {
               prevCluster.latestDate = entry.trade.transactionDate;
             }
@@ -164,6 +186,7 @@ export function analyzeSmartMoneyNotable(
       const reason = `Cluster buy (${insiderCount} insiders in 14d)`;
       for (const member of cluster.members) {
         member.isNotable = true;
+        member.isClusterBuy = true;
         member.notableReason = appendReason(member.notableReason, reason);
       }
 
@@ -191,13 +214,15 @@ export function analyzeSmartMoneyNotable(
     }
   }
 
-  // 2. Unusually large single Form 4 trades (>= $1M)
+  // 3. Large single Form 4 trades (>= $250K open-market buy or >= $1M trade)
   for (const trade of insiders) {
+    const isBuy = trade.transactionType === 'BUY';
+    const isSell = trade.transactionType === 'SELL';
     if (
-      (trade.transactionType === 'BUY' || trade.transactionType === 'SELL') &&
-      trade.totalValueUsd >= LARGE_INSIDER_TRADE_USD
+      (isBuy && trade.totalValueUsd >= CSUITE_BUY_THRESHOLD_USD) ||
+      (isSell && trade.totalValueUsd >= LARGE_INSIDER_TRADE_USD)
     ) {
-      const verb = trade.transactionType === 'BUY' ? 'Purchase' : 'Sale';
+      const verb = isBuy ? 'Purchase' : 'Sale';
       const label = `Large Form 4 ${verb} (${formatUsdCompact(trade.totalValueUsd)})`;
       trade.isNotable = true;
       trade.notableReason = appendReason(trade.notableReason, label);
@@ -205,50 +230,19 @@ export function analyzeSmartMoneyNotable(
       pushAlert({
         id: `alert-insider-${trade.id}`,
         kind: 'large_insider_trade',
-        symbol: trade.symbol.toUpperCase(),
-        title: `${trade.symbol.toUpperCase()} ${formatUsdCompact(trade.totalValueUsd)} Insider ${verb}`,
+        symbol: normalizeTickerSymbol(trade.symbol),
+        title: `${normalizeTickerSymbol(trade.symbol)} ${formatUsdCompact(trade.totalValueUsd)} Insider ${verb}`,
         description: `${trade.insiderName} (${trade.role}) executed a ${formatUsdCompact(trade.totalValueUsd)} ${trade.transactionType.toLowerCase()} (${trade.shares.toLocaleString('en-US')} shares at $${trade.priceUsd.toFixed(2)}).`,
         severity:
-          trade.transactionType === 'BUY' || trade.totalValueUsd >= 5_000_000
-            ? 'high'
-            : 'medium',
+          isBuy || trade.totalValueUsd >= 5_000_000 ? 'high' : 'medium',
         date: trade.transactionDate,
-      });
-    }
-  }
-
-  // 3. Large congressional STOCK Act trades
-  for (const trade of congress) {
-    if (
-      trade.amountMinUsd >= LARGE_CONGRESS_MIN_USD ||
-      trade.amountMaxUsd >= LARGE_CONGRESS_MAX_USD
-    ) {
-      trade.isNotable = true;
-      const actionLabel =
-        trade.transactionType === 'PURCHASE'
-          ? 'Purchase'
-          : trade.transactionType === 'SALE'
-            ? 'Sale'
-            : 'Exchange';
-
-      pushAlert({
-        id: `alert-congress-${trade.id}`,
-        kind: 'large_congress_trade',
-        symbol: trade.symbol.toUpperCase(),
-        title: `${trade.chamber} ${actionLabel}: ${trade.politician} (${trade.symbol.toUpperCase()})`,
-        description: `${trade.politician} (${trade.party}${trade.state ? `-${trade.state}` : ''}, ${trade.chamber}) disclosed ${trade.amountRange} ${actionLabel.toLowerCase()} in ${trade.symbol.toUpperCase()} (traded ${trade.tradeDate}, disclosed ${trade.disclosureDate}).`,
-        severity:
-          trade.amountMinUsd >= 250_000 || trade.amountMaxUsd >= 500_000
-            ? 'high'
-            : 'medium',
-        date: trade.disclosureDate || trade.tradeDate,
       });
     }
   }
 
   // 4. Activist 13D stakes >= 5% & major new 13F institutional stakes
   for (const holding of institutional) {
-    const symbol = holding.symbol.toUpperCase();
+    const symbol = normalizeTickerSymbol(holding.symbol);
     if (holding.filingType === '13D' && holding.action !== 'EXITED') {
       const explicitPct = holding.ownershipPct;
       if (explicitPct !== undefined && explicitPct < 5) {
@@ -258,7 +252,9 @@ export function analyzeSmartMoneyNotable(
       const impliedCompanyPct =
         explicitPct ??
         (ticker && ticker.marketCapBillions > 0
-          ? Math.round((holding.valueUsd / (ticker.marketCapBillions * 1e9)) * 1000) / 10
+          ? Math.round(
+              (holding.valueUsd / (ticker.marketCapBillions * 1e9)) * 1000,
+            ) / 10
           : undefined);
       const stakeLabel =
         impliedCompanyPct && impliedCompanyPct >= 5
@@ -297,13 +293,20 @@ export function analyzeSmartMoneyNotable(
     }
   }
 
+  const severityWeight: Record<NotableSmartMoneyAlert['severity'], number> = {
+    critical: 3,
+    high: 2,
+    medium: 1,
+  };
+
   alerts.sort((a, b) => {
     const dateCmp = b.date.localeCompare(a.date);
     if (dateCmp !== 0) {
       return dateCmp;
     }
-    if (a.severity !== b.severity) {
-      return a.severity === 'high' ? -1 : 1;
+    const sevDiff = severityWeight[b.severity] - severityWeight[a.severity];
+    if (sevDiff !== 0) {
+      return sevDiff;
     }
     return a.id.localeCompare(b.id);
   });
@@ -311,7 +314,6 @@ export function analyzeSmartMoneyNotable(
   return {
     alerts,
     annotatedInsiders: insiders,
-    annotatedCongress: congress,
   };
 }
 

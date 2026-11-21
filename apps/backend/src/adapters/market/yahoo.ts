@@ -1,5 +1,19 @@
-import type { CompanyProfile, OhlcvBar } from '@meridian/shared';
-import { fetchWithRetry, type FetchLike, type RawQuote } from './types.js';
+import {
+  MACRO_SYMBOLS,
+  getTickerProfile,
+  isTop12Symbol,
+  normalizeTickerSymbol,
+  type CompanyProfile,
+  type MacroQuote,
+  type MacroSymbolDefinition,
+  type OhlcvBar,
+} from '@meridian/shared';
+import {
+  fetchWithRetry,
+  type CustomSymbolOnboardingPayload,
+  type FetchLike,
+  type RawQuote,
+} from './types.js';
 
 const YAHOO_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -8,6 +22,13 @@ interface YahooChartResponse {
   chart?: {
     result?: Array<{
       meta?: {
+        symbol?: string;
+        shortName?: string;
+        longName?: string;
+        currency?: string;
+        exchangeName?: string;
+        FullExchangeName?: string;
+        instrumentType?: string;
         regularMarketPrice?: number;
         chartPreviousClose?: number;
         previousClose?: number;
@@ -15,6 +36,8 @@ interface YahooChartResponse {
         regularMarketDayLow?: number;
         regularMarketVolume?: number;
         regularMarketTime?: number;
+        fiftyTwoWeekHigh?: number;
+        fiftyTwoWeekLow?: number;
       };
       timestamp?: number[];
       indicators?: {
@@ -31,10 +54,21 @@ interface YahooChartResponse {
   };
 }
 
+/**
+ * Convert an internal symbol to Yahoo Finance v8 symbol format.
+ * Preserves `.TO` (TSX), `.V` (TSXV), `.NE` (NEO), `DX-Y.NYB`, `=F`, and `^` indices,
+ * while converting U.S. share-class dot notation (`BRK.B` -> `BRK-B`).
+ */
 export function toYahooSymbol(symbol: string): string {
-  const upper = symbol.trim().toUpperCase();
-  if (upper === '^GSPC') return '^GSPC';
-  return upper.replace(/\./g, '-');
+  const cleaned = symbol.trim().toUpperCase();
+  if (
+    cleaned.startsWith('^') ||
+    cleaned.includes('=') ||
+    cleaned === 'DX-Y.NYB'
+  ) {
+    return cleaned;
+  }
+  return normalizeTickerSymbol(cleaned);
 }
 
 export class YahooMarketAdapter {
@@ -48,7 +82,9 @@ export class YahooMarketAdapter {
   private async queryChart(
     symbol: string,
     params: Record<string, string>,
-  ): Promise<NonNullable<NonNullable<YahooChartResponse['chart']>['result']>[0]> {
+  ): Promise<
+    NonNullable<NonNullable<YahooChartResponse['chart']>['result']>[0]
+  > {
     const yahooSym = toYahooSymbol(symbol);
     const qs = new URLSearchParams(params);
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?${qs.toString()}`;
@@ -60,7 +96,7 @@ export class YahooMarketAdapter {
           Accept: 'application/json',
         },
       },
-      { fetchFn: this.fetchFn, timeoutMs: 3500, retries: 1, backoffMs: 250 },
+      { fetchFn: this.fetchFn, timeoutMs: 4500, retries: 2, backoffMs: 350 },
     );
     const data = (await res.json()) as YahooChartResponse;
     const result = data.chart?.result?.[0];
@@ -72,8 +108,11 @@ export class YahooMarketAdapter {
     return result;
   }
 
-  async fetchQuote(profile: CompanyProfile): Promise<RawQuote> {
-    const result = await this.queryChart(profile.symbol, {
+  async fetchQuote(
+    profileOrSymbol: CompanyProfile | { symbol: string; name?: string },
+  ): Promise<RawQuote> {
+    const symbol = normalizeTickerSymbol(profileOrSymbol.symbol);
+    const result = await this.queryChart(symbol, {
       range: '5d',
       interval: '1d',
       includePrePost: 'false',
@@ -97,17 +136,17 @@ export class YahooMarketAdapter {
       (n): n is number => typeof n === 'number' && Number.isFinite(n),
     );
 
-    const priceUsd =
+    const nativePrice =
       typeof meta.regularMarketPrice === 'number' &&
       Number.isFinite(meta.regularMarketPrice)
         ? meta.regularMarketPrice
         : closes[closes.length - 1];
 
-    if (!Number.isFinite(priceUsd) || priceUsd <= 0) {
-      throw new Error(`Invalid Yahoo price for ${profile.symbol}`);
+    if (!Number.isFinite(nativePrice) || nativePrice <= 0) {
+      throw new Error(`Invalid Yahoo price for ${symbol}`);
     }
 
-    const previousCloseUsd =
+    const previousClose =
       (typeof meta.previousClose === 'number' && meta.previousClose > 0
         ? meta.previousClose
         : undefined) ??
@@ -115,31 +154,54 @@ export class YahooMarketAdapter {
       (typeof meta.chartPreviousClose === 'number' &&
       meta.chartPreviousClose > 0
         ? meta.chartPreviousClose
-        : priceUsd);
+        : nativePrice);
 
-    const changeUsd = Math.round((priceUsd - previousCloseUsd) * 1000) / 1000;
+    const change = Math.round((nativePrice - previousClose) * 1000) / 1000;
     const changePct =
-      previousCloseUsd > 0
-        ? Math.round((changeUsd / previousCloseUsd) * 10_000) / 100
+      previousClose > 0
+        ? Math.round((change / previousClose) * 10_000) / 100
         : 0;
 
-    const openUsd = opens[opens.length - 1] ?? priceUsd;
-    const highUsd =
-      meta.regularMarketDayHigh ?? highs[highs.length - 1] ?? Math.max(openUsd, priceUsd);
-    const lowUsd =
-      meta.regularMarketDayLow ?? lows[lows.length - 1] ?? Math.min(openUsd, priceUsd);
+    const open = opens[opens.length - 1] ?? nativePrice;
+    const high =
+      meta.regularMarketDayHigh ??
+      highs[highs.length - 1] ??
+      Math.max(open, nativePrice);
+    const low =
+      meta.regularMarketDayLow ??
+      lows[lows.length - 1] ??
+      Math.min(open, nativePrice);
     const volume = meta.regularMarketVolume ?? vols[vols.length - 1] ?? 0;
+    const avgVolume =
+      vols.length > 0
+        ? Math.round(vols.reduce((acc, v) => acc + v, 0) / vols.length)
+        : undefined;
+
+    const currency: 'USD' | 'CAD' =
+      (meta.currency ?? '').toUpperCase() === 'CAD' || symbol.endsWith('.TO')
+        ? 'CAD'
+        : 'USD';
 
     return {
-      symbol: profile.symbol,
-      priceUsd,
-      changeUsd,
+      symbol,
+      name:
+        meta.longName ??
+        meta.shortName ??
+        ('name' in profileOrSymbol ? profileOrSymbol.name : undefined),
+      priceUsd: nativePrice,
+      changeUsd: change,
       changePct,
-      previousCloseUsd,
-      openUsd,
-      highUsd,
-      lowUsd,
+      previousCloseUsd: previousClose,
+      openUsd: open,
+      highUsd: high,
+      lowUsd: low,
       volume,
+      avgVolume,
+      currency,
+      nativePrice,
+      fiftyTwoWeekHigh: meta.fiftyTwoWeekHigh,
+      fiftyTwoWeekLow: meta.fiftyTwoWeekLow,
+      exchange: meta.exchangeName,
       updatedAt: meta.regularMarketTime
         ? new Date(meta.regularMarketTime * 1000).toISOString()
         : new Date().toISOString(),
@@ -149,15 +211,82 @@ export class YahooMarketAdapter {
     };
   }
 
+  async fetchMacroQuote(def: MacroSymbolDefinition): Promise<MacroQuote> {
+    const result = await this.queryChart(def.symbol, {
+      range: '5d',
+      interval: '1d',
+      includePrePost: 'false',
+    });
+
+    const meta = result.meta ?? {};
+    const quoteSeries = result.indicators?.quote?.[0];
+    const closes = (quoteSeries?.close ?? []).filter(
+      (n): n is number => typeof n === 'number' && Number.isFinite(n),
+    );
+
+    const price =
+      typeof meta.regularMarketPrice === 'number' &&
+      Number.isFinite(meta.regularMarketPrice)
+        ? meta.regularMarketPrice
+        : closes[closes.length - 1];
+
+    if (!Number.isFinite(price) || price <= 0) {
+      throw new Error(`Invalid Yahoo macro price for ${def.symbol}`);
+    }
+
+    const prevClose =
+      (typeof meta.previousClose === 'number' && meta.previousClose > 0
+        ? meta.previousClose
+        : undefined) ??
+      (closes.length >= 2 ? closes[closes.length - 2] : undefined) ??
+      (typeof meta.chartPreviousClose === 'number' &&
+      meta.chartPreviousClose > 0
+        ? meta.chartPreviousClose
+        : price);
+
+    const change = Math.round((price - prevClose) * 1000) / 1000;
+    const changePct =
+      prevClose > 0 ? Math.round((change / prevClose) * 10_000) / 100 : 0;
+    const updatedAt = meta.regularMarketTime
+      ? new Date(meta.regularMarketTime * 1000).toISOString()
+      : new Date().toISOString();
+
+    return {
+      symbol: def.symbol,
+      label: def.label,
+      shortLabel: def.shortLabel,
+      category: def.category,
+      price: Math.round(price * 100) / 100,
+      change: Math.round(change * 100) / 100,
+      changePct,
+      unit: def.unit,
+      provenance: 'live',
+      asOf: updatedAt,
+      updatedAt,
+    };
+  }
+
+  async fetchMacroQuotes(
+    definitions: readonly MacroSymbolDefinition[] = MACRO_SYMBOLS,
+  ): Promise<MacroQuote[]> {
+    const out: MacroQuote[] = [];
+    for (const def of definitions) {
+      try {
+        const quote = await this.fetchMacroQuote(def);
+        out.push(quote);
+      } catch {
+        // Omit unavailable macro symbol; caller falls back to last cached DB snapshot
+      }
+    }
+    return out;
+  }
+
   async fetchDailyHistory(
-    profile: CompanyProfile,
+    profile: Pick<CompanyProfile, 'symbol'>,
     years = 5,
   ): Promise<OhlcvBar[]> {
     const nowSec = Math.floor(Date.now() / 1000);
-    // Add 90 calendar days buffer so 5Y always yields >= 1300 trading bars
-    const period1 = Math.floor(
-      nowSec - (years * 365.25 + 90) * 86_400,
-    );
+    const period1 = Math.floor(nowSec - (years * 365.25 + 90) * 86_400);
     const result = await this.queryChart(profile.symbol, {
       period1: String(period1),
       period2: String(nowSec),
@@ -199,6 +328,7 @@ export class YahooMarketAdapter {
         low: Math.round(l * 1000) / 1000,
         close: Math.round(c * 1000) / 1000,
         volume: Math.max(0, Math.round(v ?? 0)),
+        dataSource: 'yahoo',
       });
     }
 
@@ -209,7 +339,7 @@ export class YahooMarketAdapter {
   }
 
   async fetchIntradayHistory(
-    profile: CompanyProfile,
+    profile: Pick<CompanyProfile, 'symbol'>,
     range: '1D' | '5D',
   ): Promise<OhlcvBar[]> {
     const result = await this.queryChart(profile.symbol, {
@@ -251,11 +381,71 @@ export class YahooMarketAdapter {
         low: Math.round(l * 1000) / 1000,
         close: Math.round(c * 1000) / 1000,
         volume: Math.max(0, Math.round(v ?? 0)),
+        dataSource: 'yahoo',
       });
     }
     if (bars.length === 0) {
       throw new Error(`Yahoo intraday returned 0 bars for ${profile.symbol}`);
     }
     return bars;
+  }
+
+  async lookupCustomSymbol(
+    rawSymbol: string,
+  ): Promise<CustomSymbolOnboardingPayload> {
+    const symbol = normalizeTickerSymbol(rawSymbol);
+    const staticProfile = getTickerProfile(symbol);
+    const quote = await this.fetchQuote(staticProfile ?? { symbol });
+    const bars = await this.fetchDailyHistory({ symbol }, 5);
+
+    const closes = bars.map((b) => b.close);
+    const last252 = closes.slice(-252);
+    const low52 =
+      quote.fiftyTwoWeekLow ??
+      (last252.length > 0 ? Math.min(...last252) : quote.priceUsd);
+    const high52 =
+      quote.fiftyTwoWeekHigh ??
+      (last252.length > 0 ? Math.max(...last252) : quote.priceUsd);
+
+    const profile: CompanyProfile = staticProfile
+      ? {
+          ...staticProfile,
+          symbol,
+          fiftyTwoWeekLow: low52,
+          fiftyTwoWeekHigh: high52,
+          isTop12: isTop12Symbol(symbol),
+        }
+      : {
+          symbol,
+          name: quote.name ?? symbol,
+          sector: symbol.endsWith('.TO')
+            ? 'Canadian TSX / ETF'
+            : 'Custom Tracked',
+          industry: quote.exchange
+            ? `${quote.exchange} Listed Security`
+            : 'Public Equity / ETF',
+          cik: '',
+          description: `${quote.name ?? symbol} (${symbol}) tracked live via Yahoo Finance.`,
+          aliases: Array.from(
+            new Set([symbol, quote.name ?? symbol].filter(Boolean)),
+          ),
+          baselinePrice: quote.priceUsd,
+          marketCapBillions: quote.marketCapBillions ?? 25,
+          peRatio: null,
+          dividendYield: 0,
+          fiftyTwoWeekLow: low52,
+          fiftyTwoWeekHigh: high52,
+          nextEarningsDate: null,
+          exchange: quote.exchange,
+          currency: quote.currency ?? (symbol.endsWith('.TO') ? 'CAD' : 'USD'),
+          isCustom: !isTop12Symbol(symbol),
+          isTop12: isTop12Symbol(symbol),
+        };
+
+    return {
+      profile,
+      quote,
+      bars,
+    };
   }
 }

@@ -135,9 +135,13 @@ const SYNONYM_MAP = new Map<string, string>([
   ['expands', 'expand'],
   ['expanded', 'expand'],
   ['expanding', 'expand'],
+  ['inquiry', 'probe'],
+  ['investigation', 'probe'],
+  ['investigating', 'probe'],
+  ['review', 'probe'],
 ]);
 
-function lightStem(token: string): string {
+export function lightStem(token: string): string {
   const mapped = SYNONYM_MAP.get(token);
   if (mapped) return mapped;
   if (token.length >= 6 && token.endsWith('ing')) return token.slice(0, -3);
@@ -153,9 +157,12 @@ export function normalizeHeadlineForCluster(title: string): {
   cleanedTitle: string;
   tokens: Set<string>;
 } {
-  // Remove trailing " - Outlet" / " | Outlet" attributions
   const cleanedTitle = title
-    .replace(/\s+[-–—|]\s+(?:CNBC|Reuters|Bloomberg|Yahoo Finance|MarketWatch|WSJ|Financial Times|PR Newswire|GlobeNewswire|Seeking Alpha|Barron's|Investor's Business Daily)\s*$/i, '')
+    .replace(
+      /\s+[-–—|]\s+(?:CNBC|Reuters|Bloomberg|Yahoo Finance|MarketWatch|WSJ|Financial Times|PR Newswire|GlobeNewswire|Seeking Alpha|Barron's|Investor's Business Daily|The Information|TechCrunch|AP|Associated Press|NYT|New York Times)\s*$/i,
+      '',
+    )
+    .replace(/^(?:BREAKING|EXCLUSIVE|REPORT|UPDATE\s*\d*|ALERT)\s*:\s*/i, '')
     .trim();
 
   const rawTokens = cleanedTitle
@@ -176,7 +183,62 @@ export function normalizeHeadlineForCluster(title: string): {
   return { cleanedTitle, tokens };
 }
 
-function areTickersCompatible(a: readonly string[], b: readonly string[]): boolean {
+/**
+ * Compute a 64-bit SimHash hex digest of normalized headline tokens.
+ */
+export function computeHeadlineSimHash(title: string): string {
+  const { tokens } = normalizeHeadlineForCluster(title);
+  if (tokens.size === 0) {
+    return '0000000000000000';
+  }
+  const bitCounts = new Int32Array(64);
+  for (const token of tokens) {
+    const digest = crypto.createHash('md5').update(token).digest();
+    const hi = digest.readUInt32BE(0);
+    const lo = digest.readUInt32BE(4);
+    for (let b = 0; b < 32; b++) {
+      bitCounts[b] += (hi >>> b) & 1 ? 1 : -1;
+      bitCounts[b + 32] += (lo >>> b) & 1 ? 1 : -1;
+    }
+  }
+  let hiOut = 0;
+  let loOut = 0;
+  for (let b = 0; b < 32; b++) {
+    if (bitCounts[b]! > 0) hiOut |= (1 << b) >>> 0;
+    if (bitCounts[b + 32]! > 0) loOut |= (1 << b) >>> 0;
+  }
+  return (
+    (hiOut >>> 0).toString(16).padStart(8, '0') +
+    (loOut >>> 0).toString(16).padStart(8, '0')
+  );
+}
+
+/**
+ * Compute maximum similarity (0..1) between two headlines using token Jaccard and overlap coefficient.
+ */
+export function computeHeadlineSimilarity(
+  titleA: string,
+  titleB: string,
+): number {
+  const { tokens: tokensA } = normalizeHeadlineForCluster(titleA);
+  const { tokens: tokensB } = normalizeHeadlineForCluster(titleB);
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+
+  let shared = 0;
+  for (const tok of tokensA) {
+    if (tokensB.has(tok)) shared += 1;
+  }
+  const union = tokensA.size + tokensB.size - shared;
+  const jaccard = union > 0 ? shared / union : 0;
+  const minSize = Math.min(tokensA.size, tokensB.size);
+  const overlap = minSize > 0 ? shared / minSize : 0;
+  return Math.max(jaccard, overlap * 0.9);
+}
+
+function areTickersCompatible(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
   if (a.length === 0 || b.length === 0) return true;
   const setB = new Set(b);
   return a.some((sym) => setB.has(sym));
@@ -213,7 +275,9 @@ function areHeadlinesSimilar(
 
 const MAX_CLUSTER_WINDOW_MS = 48 * 60 * 60 * 1000;
 
-function pickRepresentativeArticle(articles: readonly NewsArticle[]): NewsArticle {
+function pickRepresentativeArticle(
+  articles: readonly NewsArticle[],
+): NewsArticle {
   return [...articles].sort((a, b) => {
     const aSnippetScore = (a.snippet?.length ?? 0) + (a.imageUrl ? 40 : 0);
     const bSnippetScore = (b.snippet?.length ?? 0) + (b.imageUrl ? 40 : 0);
@@ -249,9 +313,11 @@ function pickClusterImpactTag(articles: readonly NewsArticle[]): ImpactTag {
 
 /**
  * Clusters near-duplicate headlines across outlets into NewsCluster cards
- * supporting "Reported by N sources" (`sourcesCount` & `sources[]`).
+ * supporting "Reported by N sources" (`sourcesCount`, `sources[]`, and `matchedEntities[]`).
  */
-export function clusterArticles(articles: readonly NewsArticle[]): NewsCluster[] {
+export function clusterArticles(
+  articles: readonly NewsArticle[],
+): NewsCluster[] {
   if (articles.length === 0) return [];
 
   const sorted = [...articles].sort((a, b) =>
@@ -328,13 +394,16 @@ export function clusterArticles(articles: readonly NewsArticle[]): NewsCluster[]
       clusteredArticles[0]!;
 
     const uniqueSources: string[] = [representativeArticle.source];
+    const matchedEntitiesSet = new Set<string>();
     for (const a of clusteredArticles) {
       if (!uniqueSources.includes(a.source)) {
         uniqueSources.push(a.source);
       }
+      for (const ent of a.matchedEntities ?? []) {
+        matchedEntitiesSet.add(ent);
+      }
     }
 
-    // Aggregate ticker frequency sorted by occurrence count
     const tickerFreq = new Map<string, number>();
     for (const a of clusteredArticles) {
       for (const sym of a.tickers) {
@@ -345,7 +414,6 @@ export function clusterArticles(articles: readonly NewsArticle[]): NewsCluster[]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([sym]) => sym);
 
-    // Confidence-weighted sentiment across articles in the cluster
     let weightedSentiment = 0;
     let totalWeight = 0;
     let maxConfidence = 0;
@@ -366,6 +434,8 @@ export function clusterArticles(articles: readonly NewsArticle[]): NewsCluster[]
       Math.min(0.98, Math.max(0.38, maxConfidence + multiSourceBoost)),
     );
 
+    const matchedEntities = Array.from(matchedEntitiesSet);
+
     return {
       clusterId,
       representativeArticle,
@@ -373,6 +443,7 @@ export function clusterArticles(articles: readonly NewsArticle[]): NewsCluster[]
       sources: uniqueSources,
       articles: clusteredArticles,
       tickers,
+      matchedEntities: matchedEntities.length > 0 ? matchedEntities : undefined,
       sentiment,
       sentimentScore,
       sentimentConfidence,

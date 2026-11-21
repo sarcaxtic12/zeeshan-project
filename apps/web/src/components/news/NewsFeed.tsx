@@ -6,30 +6,24 @@ import type {
   NewsFeedProps,
   SentimentLabel,
 } from '@meridian/shared';
-import {
-  ArrowUpCircle,
-  ExternalLink,
-  Filter,
-  Newspaper,
-  X,
-} from 'lucide-react';
+import { ArrowUpCircle, ExternalLink, Filter, Newspaper } from 'lucide-react';
+import { GlassBadge, GlassButton, GlassSheet, GlassVessel } from '../glass';
 import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
-import {
-  ELEVATED_CARD_STYLE,
-  SURFACE_CARD_STYLE,
-  TABULAR_STYLE,
-} from '../charts/chartUtils';
+import { TABULAR_STYLE } from '../charts/chartUtils';
 import { NewsCard } from './NewsCard';
 
 const IMPACT_TAGS: readonly ImpactTag[] = [
   'Earnings',
-  'Product',
+  'Executive',
+  'Supply Chain',
+  'Regulatory',
   'Legal',
   'M&A',
   'Macro',
-  'Analyst Rating',
-  'Smart Money',
+  'Product',
   'Guidance',
+  'Smart Money',
+  'Anomaly',
 ];
 
 const TIME_WINDOWS = [
@@ -98,7 +92,6 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
   useEffect(() => setLocalImpactTag(selectedImpactTag), [selectedImpactTag]);
   useEffect(() => setLocalTimeWindow(selectedTimeWindow), [selectedTimeWindow]);
 
-  // Open modal automatically when deep-linked via URL ?article=<id> or prop
   useEffect(() => {
     let targetId = highlightedArticleId;
     if (!targetId && typeof window !== 'undefined') {
@@ -116,18 +109,6 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
       setModalCluster(match);
     }
   }, [highlightedArticleId, clusters]);
-
-  useEffect(() => {
-    if (!modalCluster) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setModalCluster(null);
-        onClearHighlight?.();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalCluster, onClearHighlight]);
 
   const availableSources = useMemo(() => {
     const set = new Set<string>();
@@ -161,7 +142,6 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
     onFilterChange?.(next);
   };
 
-  // Apply local filtering when parent does not manage server filtering or for instant feedback
   const filteredClusters = useMemo(() => {
     const cutoff = windowCutoffMs(localTimeWindow);
     return clusters.filter((c) => {
@@ -202,7 +182,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
   const virtualizer = useVirtualizer({
     count: useVirtual ? filteredClusters.length : 0,
     getScrollElement: () => scrollParentRef.current,
-    estimateSize: () => 176,
+    estimateSize: () => 184,
     overscan: 6,
     initialRect: { width: 760, height: 800 },
   });
@@ -212,151 +192,124 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
   return (
     <section
       className="space-y-3"
-      aria-label={activeSymbol ? `${activeSymbol} news feed` : 'Market news feed'}
+      aria-label={
+        activeSymbol ? `${activeSymbol} news feed` : 'Market news feed'
+      }
     >
-      {/* Filter Toolbar */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded border p-3"
-        style={SURFACE_CARD_STYLE}
-      >
-        <div className="flex items-center gap-1.5 text-xs font-semibold">
-          <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Filters</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Sentiment Pills */}
-          <div
-            className="inline-flex rounded border p-0.5"
-            style={ELEVATED_CARD_STYLE}
-            role="group"
-            aria-label="Filter by sentiment"
-          >
-            {(['all', 'bullish', 'neutral', 'bearish'] as const).map((s) => {
-              const active = localSentiment === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => emitFilters({ sentiment: s })}
-                  aria-pressed={active}
-                  className="min-h-[48px] md:min-h-[30px] rounded-sm px-2.5 py-1 text-xs font-medium capitalize"
-                  style={{
-                    backgroundColor: active ? 'var(--accent)' : 'transparent',
-                    color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                  }}
-                >
-                  {s}
-                </button>
-              );
-            })}
+      {/* Liquid Glass Filter Toolbar */}
+      <GlassVessel padding="sm">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+            <Filter className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+            <span>Filters</span>
           </div>
 
-          {/* Source Select */}
-          <select
-            aria-label="Filter by news source"
-            value={localSource}
-            onChange={(e) => emitFilters({ source: e.target.value })}
-            className="h-12 md:h-9 py-0 leading-normal rounded border px-2.5 text-xs"
-            style={{
-              backgroundColor: 'var(--bg-input)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <option value="all">All Sources</option>
-            {availableSources.map((src) => (
-              <option key={src} value={src}>
-                {src}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div
+              className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5"
+              role="group"
+              aria-label="Filter by sentiment"
+            >
+              {(['all', 'bullish', 'neutral', 'bearish'] as const).map((s) => {
+                const active = localSentiment === s;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => emitFilters({ sentiment: s })}
+                    aria-pressed={active}
+                    className={`min-h-[30px] rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Impact Category Select */}
-          <select
-            aria-label="Filter by impact category"
-            value={localImpactTag}
-            onChange={(e) =>
-              emitFilters({ impactTag: e.target.value as ImpactTag | 'all' })
-            }
-            className="h-12 md:h-9 py-0 leading-normal rounded border px-2.5 text-xs"
-            style={{
-              backgroundColor: 'var(--bg-input)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <option value="all">All Categories</option>
-            {IMPACT_TAGS.map((tag) => (
-              <option key={tag} value={tag}>
-                {tag}
-              </option>
-            ))}
-          </select>
+            <select
+              aria-label="Filter by news source"
+              value={localSource}
+              onChange={(e) => emitFilters({ source: e.target.value })}
+              className="meridian-select text-xs"
+            >
+              <option value="all">All Sources</option>
+              {availableSources.map((src) => (
+                <option key={src} value={src}>
+                  {src}
+                </option>
+              ))}
+            </select>
 
-          {/* Time Window Select */}
-          <select
-            aria-label="Filter by time window"
-            value={localTimeWindow}
-            onChange={(e) => emitFilters({ timeWindow: e.target.value })}
-            className="h-12 md:h-9 py-0 leading-normal rounded border px-2.5 text-xs"
-            style={{
-              backgroundColor: 'var(--bg-input)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            {TIME_WINDOWS.map((tw) => (
-              <option key={tw.value} value={tw.value}>
-                {tw.label}
-              </option>
-            ))}
-          </select>
+            <select
+              aria-label="Filter by impact category"
+              value={localImpactTag}
+              onChange={(e) =>
+                emitFilters({ impactTag: e.target.value as ImpactTag | 'all' })
+              }
+              className="meridian-select text-xs"
+            >
+              <option value="all">All Categories</option>
+              {IMPACT_TAGS.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by time window"
+              value={localTimeWindow}
+              onChange={(e) => emitFilters({ timeWindow: e.target.value })}
+              className="meridian-select text-xs"
+            >
+              {TIME_WINDOWS.map((tw) => (
+                <option key={tw.value} value={tw.value}>
+                  {tw.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
+      </GlassVessel>
 
-      {/* Sticky Non-Jumping "N new stories — Tap to load" Bar */}
+      {/* Sticky Non-Jumping "N new stories — Tap to load" Capsule */}
       {pendingNewCount > 0 && (
-        <div className="sticky top-2 z-20 flex justify-center pointer-events-none">
-          <button
-            type="button"
+        <div className="pointer-events-none sticky top-2 z-20 flex justify-center">
+          <GlassButton
+            variant="primary"
+            size="sm"
             onClick={() => onLoadPendingNew?.()}
-            className="pointer-events-auto inline-flex min-h-[48px] md:min-h-[40px] items-center gap-2 rounded border px-4 py-1.5 text-xs font-semibold transition-transform hover:scale-[1.01]"
-            style={{
-              backgroundColor: 'var(--accent)',
-              borderColor: 'var(--accent)',
-              color: 'var(--accent-fg)',
-              boxShadow: 'var(--shadow-overlay)',
-              ...TABULAR_STYLE,
-            }}
+            className="pointer-events-auto shadow-dock"
+            leftIcon={<ArrowUpCircle className="h-4 w-4" aria-hidden="true" />}
           >
-            <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
-            <span>
-              {pendingNewCount} new {pendingNewCount === 1 ? 'story' : 'stories'} —
-              Tap to load
-            </span>
-          </button>
+            {pendingNewCount} new {pendingNewCount === 1 ? 'story' : 'stories'}{' '}
+            — Tap to load
+          </GlassButton>
         </div>
       )}
 
       {/* Feed Content */}
       {isLoading && clusters.length === 0 ? (
-        <div className="space-y-3" role="status" aria-label="Loading news stories">
+        <div
+          className="space-y-3"
+          role="status"
+          aria-label="Loading news stories"
+        >
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="h-32 skeleton-shimmer rounded border p-4"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              className="skeleton-shimmer h-32 rounded-[28px] p-4"
             />
           ))}
         </div>
       ) : filteredClusters.length === 0 ? (
-        <div
-          className="rounded border p-8 text-center text-xs"
-          style={{ ...SURFACE_CARD_STYLE, color: 'var(--text-secondary)' }}
-        >
-          No news stories match the selected filters.
-        </div>
+        <GlassVessel padding="lg" className="text-center text-xs text-[var(--text-secondary)]">
+          No verified news stories match the selected filters.
+        </GlassVessel>
       ) : useVirtual && virtualItems.length > 0 ? (
         <div
           ref={scrollParentRef}
@@ -385,7 +338,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                     left: 0,
                     width: '100%',
                     transform: `translateY(${vItem.start}px)`,
-                    paddingBottom: '10px',
+                    paddingBottom: '12px',
                   }}
                 >
                   <NewsCard
@@ -393,7 +346,8 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                     onSelectTicker={onSelectTicker}
                     onOpenArticle={setModalCluster}
                     highlighted={
-                      highlightedArticleId === cluster.representativeArticle.id ||
+                      highlightedArticleId ===
+                        cluster.representativeArticle.id ||
                       highlightedArticleId === cluster.clusterId
                     }
                   />
@@ -403,7 +357,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-2.5" role="feed" aria-label="News stories">
+        <div className="space-y-3" role="feed" aria-label="News stories">
           {filteredClusters.map((cluster) => (
             <NewsCard
               key={cluster.clusterId}
@@ -419,71 +373,46 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
         </div>
       )}
 
-      {/* Article Detail Modal / Drawer */}
-      {modalCluster && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="article-modal-title"
-          onClick={() => {
-            setModalCluster(null);
-            onClearHighlight?.();
-          }}
-        >
-          <div
-            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-md border p-5 sm:rounded"
-            style={{ ...SURFACE_CARD_STYLE, boxShadow: 'var(--shadow-overlay)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span
-                  className="rounded-sm border px-2 py-0.5 font-semibold"
-                  style={{ ...ELEVATED_CARD_STYLE, color: 'var(--accent)' }}
-                >
-                  {modalCluster.impactTag}
-                </span>
-                <span
-                  className="text-xs"
-                  style={{ color: 'var(--text-secondary)', ...TABULAR_STYLE }}
-                >
-                  {formatDateShort(modalCluster.latestPublishedAt)} ·{' '}
-                  {formatRelativeSeconds(modalCluster.latestPublishedAt)}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setModalCluster(null);
-                  onClearHighlight?.();
-                }}
-                aria-label="Close article details"
-                className="inline-flex min-h-[48px] min-w-[48px] md:min-h-[40px] md:min-w-[40px] items-center justify-center rounded border"
-                style={ELEVATED_CARD_STYLE}
+      {/* Article Detail Floating GlassSheet */}
+      <GlassSheet
+        isOpen={Boolean(modalCluster)}
+        onClose={() => {
+          setModalCluster(null);
+          onClearHighlight?.();
+        }}
+        size="lg"
+        title={modalCluster?.representativeArticle.title}
+        subtitle={
+          modalCluster
+            ? `${modalCluster.impactTag} · ${formatDateShort(
+                modalCluster.latestPublishedAt,
+              )} (${formatRelativeSeconds(modalCluster.latestPublishedAt)})`
+            : undefined
+        }
+        footer={
+          modalCluster ? (
+            <div className="flex justify-end">
+              <a
+                href={modalCluster.representativeArticle.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
               >
-                <X className="h-4 w-4" />
-              </button>
+                <span>Open at {modalCluster.representativeArticle.source}</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
             </div>
-
-            <h3
-              id="article-modal-title"
-              className="text-base font-bold leading-snug sm:text-lg"
-            >
-              {modalCluster.representativeArticle.title}
-            </h3>
-
-            <p
-              className="mt-3 text-sm leading-relaxed"
-              style={{ color: 'var(--text-secondary)' }}
-            >
+          ) : undefined
+        }
+      >
+        {modalCluster && (
+          <div className="space-y-4">
+            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
               {modalCluster.representativeArticle.snippet}
             </p>
 
-            {/* Tickers */}
             {modalCluster.tickers.length > 0 && (
-              <div className="mt-4 flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {modalCluster.tickers.map((sym) => (
                   <button
                     key={sym}
@@ -492,25 +421,26 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                       setModalCluster(null);
                       onSelectTicker?.(sym);
                     }}
-                    className="rounded border px-2.5 py-1 text-xs font-mono font-semibold"
-                    style={ELEVATED_CARD_STYLE}
+                    className="lg-surface lg-surface-subtle rounded-full px-3 py-1 font-mono text-xs font-semibold"
                   >
                     {sym}
                   </button>
                 ))}
+                {(modalCluster.matchedEntities ?? []).map((ent) => (
+                  <GlassBadge key={ent} variant="entity" value={ent} size="xs" />
+                ))}
               </div>
             )}
 
-            {/* Credited Sources */}
-            <div
-              className="mt-4 rounded border p-3"
-              style={ELEVATED_CARD_STYLE}
-            >
-              <div
-                className="mb-2 text-xs font-semibold uppercase tracking-wide"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Credited Sources ({Math.max(modalCluster.sourcesCount, modalCluster.articles.length, 1)})
+            <div className="lg-reading-well rounded-[18px] p-3.5">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Credited Sources (
+                {Math.max(
+                  modalCluster.sourcesCount,
+                  modalCluster.articles.length,
+                  1,
+                )}
+                )
               </div>
               <ul className="space-y-2 text-xs">
                 {(modalCluster.articles.length > 0
@@ -525,15 +455,15 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                       href={art.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 font-medium hover:underline"
-                      style={{ color: 'var(--accent)' }}
+                      className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] hover:underline"
                     >
                       <Newspaper className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{art.source}</span>
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                     <span
-                      style={{ color: 'var(--text-secondary)', ...TABULAR_STYLE }}
+                      className="text-[var(--text-secondary)]"
+                      style={TABULAR_STYLE}
                     >
                       {formatRelativeSeconds(art.publishedAt)}
                     </span>
@@ -541,22 +471,9 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                 ))}
               </ul>
             </div>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <a
-                href={modalCluster.representativeArticle.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded px-4 py-2 text-xs font-semibold"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-              >
-                <span>Open at {modalCluster.representativeArticle.source}</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </GlassSheet>
     </section>
   );
 };

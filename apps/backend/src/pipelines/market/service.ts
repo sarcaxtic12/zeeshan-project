@@ -1,30 +1,48 @@
 import {
   ALL_SYMBOLS,
   BENCHMARK_TICKER,
+  MACRO_CALENDAR_EVENTS,
+  MACRO_SYMBOLS,
   TICKERS,
+  TOP_12_BELLWETHERS,
   calcCagr,
   calcMaxDrawdown,
   calcSma,
   calcTopDrawdowns,
   calcTotalReturn,
   calcVolatility,
+  computePortfolioPositionMetrics,
+  convertCadToUsd,
   convertUsdToCad,
+  getEntitiesForTicker,
   getMarketStatus,
   getTickerProfile,
+  isTop12Symbol,
   normalizeCompareSeries,
+  normalizeTickerSymbol,
+  type BubbleMarketStock,
+  type CalendarEvent,
+  type CalendarResponse,
+  type ChartCatalystMarker,
   type ChartRange,
   type CompanyProfile,
   type CompareResponse,
   type CurrencyCode,
+  type DataProvenance,
   type EarningsCalendarItem,
   type FxRate,
-  type HeatmapSector,
   type HistoryResponse,
+  type MacroPulseResponse,
+  type MacroQuote,
   type MarketOverview,
+  type MarketSectorAggregate,
   type MarketStatusInfo,
   type OhlcvBar,
+  type PortfolioPositionMetrics,
+  type PriceAnomalyEvent,
   type Quote,
   type SentimentMover,
+  type TickerEntityMatches,
 } from '@meridian/shared';
 import {
   createFxAdapter,
@@ -32,17 +50,19 @@ import {
 } from '../../adapters/fx/index.js';
 import {
   createMarketDataAdapter,
-  generateFallbackQuote,
   type MarketDataAdapter,
   type RawQuote,
 } from '../../adapters/market/index.js';
 import type { AppConfig } from '../../config.js';
 import type {
   CacheAdapter,
+  CalendarService,
   MarketService,
+  OwnerStateService,
   RealtimeHub,
   StorageAdapter,
 } from '../../types/container.js';
+import { AnomalyDetector } from './anomaly.js';
 import { runMarketBackfill } from './backfill.js';
 
 export class HttpError extends Error {
@@ -55,6 +75,7 @@ export class HttpError extends Error {
 
 const FX_CACHE_KEY = 'market:fx:usdcad';
 const QUOTES_CACHE_KEY = 'market:quotes:all';
+const MACRO_CACHE_KEY = 'market:macro:all';
 const SPARKLINES_CACHE_KEY = 'market:sparklines';
 
 function rawToQuote(
@@ -63,23 +84,62 @@ function rawToQuote(
   fxRate: number,
   sparkline?: number[],
 ): Quote {
+  const isCadNative =
+    raw.currency === 'CAD' ||
+    profile.currency === 'CAD' ||
+    profile.symbol.endsWith('.TO');
+
+  const nativePrice = raw.nativePrice ?? raw.priceUsd;
+  const priceUsd = isCadNative
+    ? convertCadToUsd(nativePrice, fxRate)
+    : raw.priceUsd;
+  const priceCad = isCadNative
+    ? nativePrice
+    : convertUsdToCad(raw.priceUsd, fxRate);
+
+  const changeUsd = isCadNative
+    ? convertCadToUsd(raw.changeUsd, fxRate)
+    : raw.changeUsd;
+  const changeCad = isCadNative
+    ? raw.changeUsd
+    : convertUsdToCad(raw.changeUsd, fxRate);
+
+  const previousCloseUsd = isCadNative
+    ? convertCadToUsd(raw.previousCloseUsd, fxRate)
+    : raw.previousCloseUsd;
+  const openUsd = isCadNative
+    ? convertCadToUsd(raw.openUsd, fxRate)
+    : raw.openUsd;
+  const highUsd = isCadNative
+    ? convertCadToUsd(raw.highUsd, fxRate)
+    : raw.highUsd;
+  const lowUsd = isCadNative
+    ? convertCadToUsd(raw.lowUsd, fxRate)
+    : raw.lowUsd;
+
+  const provenance: DataProvenance = raw.isStale ? 'cached' : 'live';
+
   return {
-    symbol: profile.symbol,
-    name: profile.name,
-    priceUsd: raw.priceUsd,
-    priceCad: convertUsdToCad(raw.priceUsd, fxRate),
-    changeUsd: raw.changeUsd,
-    changeCad: convertUsdToCad(raw.changeUsd, fxRate),
+    symbol: normalizeTickerSymbol(profile.symbol),
+    name: raw.name ?? profile.name,
+    priceUsd,
+    priceCad,
+    changeUsd,
+    changeCad,
     changePct: raw.changePct,
-    previousCloseUsd: raw.previousCloseUsd,
-    openUsd: raw.openUsd,
-    highUsd: raw.highUsd,
-    lowUsd: raw.lowUsd,
+    previousCloseUsd,
+    openUsd,
+    highUsd,
+    lowUsd,
     volume: raw.volume,
     avgVolume: raw.avgVolume,
-    marketCapBillions: profile.marketCapBillions,
+    marketCapBillions: raw.marketCapBillions ?? profile.marketCapBillions,
     fxRate,
+    currency: isCadNative ? 'CAD' : 'USD',
+    nativePrice,
     updatedAt: raw.updatedAt,
+    asOf: raw.updatedAt,
+    provenance,
     isStale: raw.isStale,
     source: raw.source,
     ...(sparkline && sparkline.length > 0 ? { sparkline } : {}),
@@ -91,11 +151,24 @@ function syncQuoteFx(
   fxRate: number,
   sparkline?: number[],
 ): Quote {
+  const isCadNative =
+    quote.currency === 'CAD' || quote.symbol.endsWith('.TO');
+  const priceCad =
+    isCadNative && quote.nativePrice
+      ? quote.nativePrice
+      : convertUsdToCad(quote.priceUsd, fxRate);
+  const priceUsd =
+    isCadNative && quote.nativePrice
+      ? convertCadToUsd(quote.nativePrice, fxRate)
+      : quote.priceUsd;
   return {
     ...quote,
     fxRate,
-    priceCad: convertUsdToCad(quote.priceUsd, fxRate),
+    priceUsd,
+    priceCad,
     changeCad: convertUsdToCad(quote.changeUsd, fxRate),
+    asOf: quote.asOf || quote.updatedAt,
+    provenance: quote.provenance ?? (quote.isStale ? 'cached' : 'live'),
     ...(sparkline && sparkline.length > 0 && !quote.sparkline
       ? { sparkline }
       : {}),
@@ -165,8 +238,11 @@ export interface CreateMarketServiceDeps {
   cache: CacheAdapter;
   realtime: RealtimeHub;
   config: AppConfig;
+  ownerState?: OwnerStateService;
   marketAdapter?: MarketDataAdapter;
   fxAdapter?: FxAdapter;
+  anomalyDetector?: AnomalyDetector;
+  onAnomalyDetected?: (anomaly: PriceAnomalyEvent) => Promise<void>;
   onAfterRefresh?: () => Promise<void>;
 }
 
@@ -180,20 +256,99 @@ export function createMarketService(
     createFxAdapter({
       getLastKnown: () => deps.storage.getLatestFxRate(),
     });
+  const anomalyDetector = deps.anomalyDetector ?? new AnomalyDetector();
 
-  let refreshQuotesInFlight: Promise<void> | null = null;
-  let refreshFxInFlight: Promise<void> | null = null;
+  let refreshQuotesInFlight: Promise<Quote[]> | null = null;
+  let refreshFxInFlight: Promise<FxRate> | null = null;
+  let refreshMacroInFlight: Promise<MacroQuote[]> | null = null;
 
-  async function getSparklineMap(): Promise<Record<string, number[]>> {
+  async function resolveProfile(
+    symbol: string,
+  ): Promise<CompanyProfile | null> {
+    const canonical = normalizeTickerSymbol(symbol);
+    return (
+      getTickerProfile(canonical) ?? (await deps.storage.getTicker(canonical))
+    );
+  }
+
+  async function getFocusedProfiles(
+    explicitSymbols?: string[],
+  ): Promise<CompanyProfile[]> {
+    let symbols: string[];
+    if (explicitSymbols && explicitSymbols.length > 0) {
+      symbols = explicitSymbols.map((s) => normalizeTickerSymbol(s));
+    } else if (deps.ownerState) {
+      symbols = await deps.ownerState.getActiveTrackedSymbols();
+    } else {
+      const [watchlist, portfolio] = await Promise.all([
+        deps.storage.getWatchlist(),
+        deps.storage.getPortfolioPositions(),
+      ]);
+      const set = new Set<string>([
+        BENCHMARK_TICKER.symbol,
+        ...TOP_12_BELLWETHERS,
+        ...watchlist.map((w) => normalizeTickerSymbol(w.symbol)),
+        ...portfolio.map((p) => normalizeTickerSymbol(p.symbol)),
+      ]);
+      symbols = Array.from(set);
+    }
+
+    if (!symbols.includes(BENCHMARK_TICKER.symbol)) {
+      symbols.push(BENCHMARK_TICKER.symbol);
+    }
+
+    const profiles: CompanyProfile[] = [];
+    for (const sym of symbols) {
+      const prof = await resolveProfile(sym);
+      if (prof) {
+        profiles.push(prof);
+      } else {
+        profiles.push({
+          symbol: sym,
+          name: sym,
+          sector: sym.endsWith('.TO')
+            ? 'Canadian TSX / ETF'
+            : 'Custom Tracked',
+          industry: 'Public Equity / ETF',
+          cik: '',
+          description: `Tracked security ${sym}`,
+          aliases: [sym],
+          baselinePrice: 0,
+          marketCapBillions: 25,
+          peRatio: null,
+          dividendYield: 0,
+          fiftyTwoWeekLow: 0,
+          fiftyTwoWeekHigh: 0,
+          nextEarningsDate: null,
+          currency: sym.endsWith('.TO') ? 'CAD' : 'USD',
+          isCustom: true,
+        });
+      }
+    }
+    return profiles;
+  }
+
+  async function getSparklineMap(
+    symbols?: readonly string[],
+  ): Promise<Record<string, number[]>> {
     const cached =
       await deps.cache.get<Record<string, number[]>>(SPARKLINES_CACHE_KEY);
-    if (cached) return cached;
+    if (cached && (!symbols || symbols.every((s) => s in cached))) {
+      return cached;
+    }
 
-    const map: Record<string, number[]> = {};
-    for (const profile of ALL_SYMBOLS) {
-      const bars = await deps.storage.getOhlcvBars(profile.symbol);
+    const map: Record<string, number[]> = cached ? { ...cached } : {};
+    const targetSyms =
+      symbols ??
+      [
+        BENCHMARK_TICKER.symbol,
+        ...TOP_12_BELLWETHERS,
+      ];
+    for (const sym of targetSyms) {
+      const canonical = normalizeTickerSymbol(sym);
+      const bars = await deps.storage.getOhlcvBars(canonical);
       if (bars.length > 0) {
-        map[profile.symbol] = bars.slice(-20).map((b) => b.close);
+        map[canonical] = bars.slice(-20).map((b) => b.close);
       }
     }
     await deps.cache.set(SPARKLINES_CACHE_KEY, map, 300);
@@ -212,46 +367,42 @@ export function createMarketService(
       return stored;
     }
 
-    await refreshFxRate();
-    const afterRefresh = await deps.storage.getLatestFxRate();
-    if (afterRefresh) {
-      return afterRefresh;
-    }
-
-    return {
-      pair: 'USD/CAD',
-      base: 'USD',
-      quote: 'CAD',
-      rate: 1.3842,
-      updatedAt: new Date().toISOString(),
-      source: 'fallback (delayed)',
-      isStale: true,
-    };
+    return refreshFxRate();
   }
 
-  async function refreshFxRate(): Promise<void> {
+  async function refreshFxRate(): Promise<FxRate> {
     if (refreshFxInFlight) {
       return refreshFxInFlight;
     }
     refreshFxInFlight = (async () => {
       try {
         const rawFx = await fxAdapter.fetchUsdCad();
+        const provenance: DataProvenance = rawFx.source.includes('fallback')
+          ? 'unavailable'
+          : rawFx.isStale
+            ? 'cached'
+            : 'live';
         const fx: FxRate = {
           pair: rawFx.pair,
           base: rawFx.base,
           quote: rawFx.quote,
           rate: rawFx.rate,
           updatedAt: rawFx.updatedAt,
+          asOf: rawFx.updatedAt,
+          provenance,
           source: rawFx.source,
           isStale: rawFx.isStale,
         };
-        await deps.storage.upsertFxRate(fx);
+        if (provenance !== 'unavailable') {
+          await deps.storage.upsertFxRate(fx);
+        }
         await deps.cache.set(FX_CACHE_KEY, fx, 90);
         deps.realtime.broadcast({
-          type: 'fx_update',
+          type: 'fx',
           timestamp: fx.updatedAt,
-          fx,
+          data: fx,
         });
+        return fx;
       } finally {
         refreshFxInFlight = null;
       }
@@ -259,58 +410,165 @@ export function createMarketService(
     return refreshFxInFlight;
   }
 
-  async function refreshLiveQuotes(): Promise<void> {
-    if (refreshQuotesInFlight) {
+  async function refreshLiveQuotes(
+    explicitSymbols?: string[],
+  ): Promise<Quote[]> {
+    if (refreshQuotesInFlight && !explicitSymbols) {
       return refreshQuotesInFlight;
     }
-    refreshQuotesInFlight = (async () => {
+    const promise = (async () => {
       try {
         await deps.storage.upsertTickers(ALL_SYMBOLS);
-        const fx = await getFxRate();
-        const rawQuotes = await marketAdapter.fetchQuotes(ALL_SYMBOLS);
-        const rawBySymbol = new Map(
-          rawQuotes.map((q) => [q.symbol.toUpperCase(), q]),
+        const [fx, profiles, settings] = await Promise.all([
+          getFxRate(),
+          getFocusedProfiles(explicitSymbols),
+          deps.storage.getAppSettings(),
+        ]);
+
+        const rawQuotes = await marketAdapter.fetchQuotes(profiles);
+        const sparklines = await getSparklineMap(
+          profiles.map((p) => p.symbol),
         );
-        const sparklines = await getSparklineMap();
 
-        const quotes: Quote[] = ALL_SYMBOLS.map((profile) => {
-          const raw =
-            rawBySymbol.get(profile.symbol.toUpperCase()) ??
-            generateFallbackQuote(profile);
-          return rawToQuote(raw, profile, fx.rate, sparklines[profile.symbol]);
-        });
+        const profileMap = new Map<string, CompanyProfile>(
+          profiles.map((p) => [normalizeTickerSymbol(p.symbol), p]),
+        );
 
-        await deps.storage.upsertQuotes(quotes);
-        await deps.cache.set(QUOTES_CACHE_KEY, quotes, 60);
+        const freshQuotes: Quote[] = [];
+        for (const raw of rawQuotes) {
+          const sym = normalizeTickerSymbol(raw.symbol);
+          const profile = profileMap.get(sym) ?? getTickerProfile(sym);
+          if (!profile) continue;
+          freshQuotes.push(
+            rawToQuote(raw, profile, fx.rate, sparklines[sym]),
+          );
+        }
 
-        const nowIso = new Date().toISOString();
-        deps.realtime.broadcast({
-          type: 'quote_update',
-          timestamp: nowIso,
-          quotes,
-        });
-        deps.realtime.broadcast({
-          type: 'market_status',
-          timestamp: nowIso,
-          status: getMarketStatus(),
-        });
+        if (freshQuotes.length > 0) {
+          await deps.storage.upsertQuotes(freshQuotes);
+          await deps.cache.del(QUOTES_CACHE_KEY);
+
+          const nowIso = new Date().toISOString();
+          deps.realtime.broadcast({
+            type: 'quote',
+            timestamp: nowIso,
+            data: freshQuotes,
+          });
+          deps.realtime.broadcast({
+            type: 'market_status',
+            timestamp: nowIso,
+            data: getMarketStatus(),
+          });
+
+          // Evaluate intraday price/volume anomalies
+          const anomalies = anomalyDetector.ingestQuotes(freshQuotes, {
+            pctThreshold: settings.anomalyPctThreshold,
+            relVolThreshold: settings.anomalyRelVolThreshold,
+          });
+          for (const anomaly of anomalies) {
+            deps.realtime.broadcast({
+              type: 'anomaly',
+              timestamp: anomaly.detectedAt,
+              data: anomaly,
+            });
+            if (deps.onAnomalyDetected) {
+              await deps.onAnomalyDetected(anomaly).catch(() => undefined);
+            }
+          }
+        }
 
         if (deps.onAfterRefresh) {
-          await deps.onAfterRefresh().catch((err) => {
-            console.warn('[market] onAfterRefresh error:', err);
-          });
+          await deps.onAfterRefresh().catch(() => undefined);
         }
+
+        return freshQuotes;
       } finally {
-        refreshQuotesInFlight = null;
+        if (!explicitSymbols) {
+          refreshQuotesInFlight = null;
+        }
       }
     })();
-    return refreshQuotesInFlight;
+
+    if (!explicitSymbols) {
+      refreshQuotesInFlight = promise;
+    }
+    return promise;
+  }
+
+  async function refreshMacroQuotes(): Promise<MacroQuote[]> {
+    if (refreshMacroInFlight) {
+      return refreshMacroInFlight;
+    }
+    refreshMacroInFlight = (async () => {
+      try {
+        const live = await marketAdapter.fetchMacroQuotes(MACRO_SYMBOLS);
+        if (live.length > 0) {
+          await deps.storage.upsertMacroQuotes(live);
+          await deps.cache.set(MACRO_CACHE_KEY, live, 60);
+          deps.realtime.broadcast({
+            type: 'macro',
+            timestamp: new Date().toISOString(),
+            data: live,
+          });
+          return live;
+        }
+        const stored = await deps.storage.getMacroQuotes();
+        return stored.map((q) => ({ ...q, provenance: 'cached' }));
+      } finally {
+        refreshMacroInFlight = null;
+      }
+    })();
+    return refreshMacroInFlight;
+  }
+
+  async function getMacroPulse(): Promise<MacroPulseResponse> {
+    const fx = await getFxRate();
+    let quotes = await deps.cache.get<MacroQuote[]>(MACRO_CACHE_KEY);
+    if (!quotes || quotes.length === 0) {
+      quotes = await deps.storage.getMacroQuotes();
+      if (quotes.length === 0) {
+        quotes = await refreshMacroQuotes();
+      } else {
+        quotes = quotes.map((q) => ({ ...q, provenance: 'cached' }));
+      }
+    }
+
+    const bySym = new Map(quotes.map((q) => [q.symbol.toUpperCase(), q]));
+    const ordered: MacroQuote[] = [];
+    for (const def of MACRO_SYMBOLS) {
+      const found = bySym.get(def.symbol.toUpperCase());
+      if (found) {
+        ordered.push({
+          ...found,
+          shortLabel: def.shortLabel,
+        });
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const provenance: DataProvenance =
+      ordered.length === 0
+        ? 'unavailable'
+        : ordered.every((q) => q.provenance === 'live')
+          ? 'live'
+          : 'cached';
+    const asOf = ordered[0]?.asOf ?? fx.asOf ?? nowIso;
+
+    return {
+      quotes: ordered,
+      fx,
+      provenance,
+      asOf,
+      updatedAt: nowIso,
+    };
   }
 
   async function getAllQuotes(_currency?: CurrencyCode): Promise<{
     quotes: Quote[];
     fx: FxRate;
     marketStatus: MarketStatusInfo;
+    provenance: DataProvenance;
+    asOf: string;
   }> {
     const fx = await getFxRate();
     const marketStatus = getMarketStatus();
@@ -318,126 +576,264 @@ export function createMarketService(
     let quotes = await deps.cache.get<Quote[]>(QUOTES_CACHE_KEY);
     if (!quotes || quotes.length === 0) {
       quotes = await deps.storage.getAllQuotes();
+      if (quotes.length === 0) {
+        await refreshLiveQuotes();
+        quotes = await deps.storage.getAllQuotes();
+      }
+      if (quotes.length > 0) {
+        await deps.cache.set(QUOTES_CACHE_KEY, quotes, 30);
+      }
     }
 
-    if (quotes.length < ALL_SYMBOLS.length) {
-      await refreshLiveQuotes();
-      quotes = await deps.storage.getAllQuotes();
-    }
-
-    const sparklines = await getSparklineMap();
+    const sparklines = await getSparklineMap(quotes.map((q) => q.symbol));
     const synced = quotes.map((q) =>
       syncQuoteFx(q, fx.rate, sparklines[q.symbol]),
     );
+    const nowIso = new Date().toISOString();
+    const provenance: DataProvenance =
+      synced.length === 0
+        ? 'unavailable'
+        : synced.every((q) => q.provenance === 'live' && !q.isStale)
+          ? 'live'
+          : 'cached';
+    const asOf = synced[0]?.asOf ?? fx.asOf ?? nowIso;
+
     return {
       quotes: synced,
       fx,
       marketStatus,
+      provenance,
+      asOf,
     };
   }
 
   async function getQuote(symbol: string): Promise<Quote | null> {
-    const profile = getTickerProfile(symbol);
-    if (!profile) return null;
-
+    const canonical = normalizeTickerSymbol(symbol);
     const fx = await getFxRate();
-    let quote = await deps.storage.getQuote(profile.symbol);
+
+    let quote = await deps.storage.getQuote(canonical);
     if (!quote) {
-      await refreshLiveQuotes();
-      quote = await deps.storage.getQuote(profile.symbol);
+      await refreshLiveQuotes([canonical]);
+      quote = await deps.storage.getQuote(canonical);
     }
     if (!quote) {
-      const raw = generateFallbackQuote(profile);
-      quote = rawToQuote(raw, profile, fx.rate);
+      return null;
     }
-    const sparklines = await getSparklineMap();
-    return syncQuoteFx(quote, fx.rate, sparklines[profile.symbol]);
+
+    const sparklines = await getSparklineMap([canonical]);
+    return syncQuoteFx(quote, fx.rate, sparklines[canonical]);
   }
 
   async function getTickerDetail(symbol: string): Promise<{
     profile: CompanyProfile;
-    quote: Quote;
+    quote: Quote | null;
     fx: FxRate;
     marketStatus: MarketStatusInfo;
+    entities: TickerEntityMatches;
+    position: PortfolioPositionMetrics | null;
+    provenance: DataProvenance;
+    asOf: string;
   } | null> {
-    const profile = getTickerProfile(symbol);
-    if (!profile) return null;
+    const canonical = normalizeTickerSymbol(symbol);
+    let profile = await resolveProfile(canonical);
+    if (!profile) {
+      try {
+        const onboarded = await onboardCustomSymbol(canonical);
+        profile = onboarded.profile;
+      } catch {
+        return null;
+      }
+    }
 
-    const fx = await getFxRate();
-    const quote = (await getQuote(profile.symbol))!;
+    const [fx, quote, positions] = await Promise.all([
+      getFxRate(),
+      getQuote(profile.symbol),
+      deps.storage.getPortfolioPositions(),
+    ]);
+
     const marketStatus = getMarketStatus();
+    const entities = getEntitiesForTicker(profile.symbol);
+    const matchedPos = positions.find(
+      (p) => normalizeTickerSymbol(p.symbol) === profile.symbol,
+    );
+    const position = matchedPos
+      ? computePortfolioPositionMetrics(matchedPos, quote, fx.rate)
+      : null;
+
+    const provenance: DataProvenance = quote ? quote.provenance : 'unavailable';
+    const asOf = quote?.asOf ?? fx.asOf ?? new Date().toISOString();
 
     return {
       profile,
       quote,
       fx,
       marketStatus,
+      entities,
+      position,
+      provenance,
+      asOf,
     };
+  }
+
+  async function buildChartCatalysts(
+    symbol: string,
+    fromDateIso?: string,
+  ): Promise<ChartCatalystMarker[]> {
+    const canonical = normalizeTickerSymbol(symbol);
+    const [sec8k, insiders, triage] = await Promise.all([
+      deps.storage.getSec8kEvents({ symbol: canonical, limit: 30 }),
+      deps.storage.getInsiderTrades({ symbol: canonical, limit: 40 }),
+      deps.storage.getTriageFeed({
+        symbol: canonical,
+        severity: ['CRITICAL', 'HIGH'],
+        limit: 40,
+      }),
+    ]);
+
+    const markers: ChartCatalystMarker[] = [];
+
+    for (const ev of sec8k) {
+      const date = ev.filingDate.slice(0, 10);
+      if (fromDateIso && date < fromDateIso) continue;
+      markers.push({
+        id: `cat-8k-${ev.id}`,
+        date,
+        timestamp: Date.parse(`${date}T16:00:00Z`),
+        symbol: canonical,
+        kind: 'sec_8k',
+        severity: ev.severity,
+        title: `SEC 8-K (${ev.itemCodes.map((c) => `Item ${c}`).join(', ')})`,
+        summary: ev.summary,
+        impactDirection: 'uncertain',
+        url: ev.edgarUrl,
+        filingId: ev.id,
+      });
+    }
+
+    for (const trade of insiders) {
+      if (trade.transactionType !== 'BUY') continue;
+      const date = trade.transactionDate.slice(0, 10);
+      if (fromDateIso && date < fromDateIso) continue;
+      markers.push({
+        id: `cat-ins-${trade.id}`,
+        date,
+        timestamp: Date.parse(`${date}T16:00:00Z`),
+        symbol: canonical,
+        kind: 'insider_buy',
+        severity: trade.totalValueUsd >= 1_000_000 ? 'CRITICAL' : 'HIGH',
+        title: `Insider Buy: ${trade.insiderName} ($${Math.round(trade.totalValueUsd).toLocaleString('en-US')})`,
+        summary: `${trade.insiderName} (${trade.role}) purchased ${trade.shares.toLocaleString('en-US')} shares at $${trade.priceUsd.toFixed(2)}.`,
+        impactDirection: 'bullish',
+        url: trade.edgarUrl ?? null,
+        filingId: trade.id,
+      });
+    }
+
+    for (const item of triage) {
+      const date = item.createdAt.slice(0, 10);
+      if (fromDateIso && date < fromDateIso) continue;
+      markers.push({
+        id: `cat-tr-${item.id}`,
+        date,
+        timestamp: Date.parse(item.createdAt),
+        symbol: canonical,
+        kind:
+          item.catalystType === 'price_anomaly'
+            ? 'price_anomaly'
+            : item.severity === 'CRITICAL'
+              ? 'critical_news'
+              : 'high_news',
+        severity: item.severity === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
+        title: item.headline,
+        summary: item.whyItMatters,
+        impactDirection: item.impactDirection,
+        url: item.url,
+        triageId: item.id,
+      });
+    }
+
+    return markers.sort((a, b) => a.date.localeCompare(b.date));
   }
 
   async function getHistory(
     symbol: string,
     range: ChartRange,
   ): Promise<HistoryResponse> {
-    const profile = getTickerProfile(symbol);
+    const canonical = normalizeTickerSymbol(symbol);
+    let profile = await resolveProfile(canonical);
     if (!profile) {
-      throw new HttpError(404, `Unknown ticker symbol: ${symbol}`);
+      try {
+        const onboarded = await onboardCustomSymbol(canonical);
+        profile = onboarded.profile;
+      } catch {
+        throw new HttpError(404, `Unknown ticker symbol: ${symbol}`);
+      }
     }
 
     const fx = await getFxRate();
+    const nowIso = new Date().toISOString();
 
     if (range === '1D' || range === '5D') {
       const cacheKey = `market:history:${profile.symbol}:${range}`;
       const cached = await deps.cache.get<HistoryResponse>(cacheKey);
-      if (cached) {
+      if (cached && cached.bars.length > 0) {
         return { ...cached, fxRate: fx.rate };
       }
 
       const intraday = await marketAdapter.fetchIntradayHistory(profile, range);
-      const closes = intraday.map((b) => b.close);
-      const sma50 = calcSma(closes, 50);
-      const sma200 = calcSma(closes, 200);
-      const bars: OhlcvBar[] = intraday.map((b, idx) => ({
-        ...b,
-        sma50: sma50[idx],
-        sma200: sma200[idx],
-      }));
+      if (intraday.length > 0) {
+        const closes = intraday.map((b) => b.close);
+        const sma50 = calcSma(closes, 50);
+        const sma200 = calcSma(closes, 200);
+        const bars: OhlcvBar[] = intraday.map((b, idx) => ({
+          ...b,
+          sma50: sma50[idx],
+          sma200: sma200[idx],
+        }));
 
-      const startPrice = bars[0]?.close ?? profile.baselinePrice;
-      const endPrice = bars[bars.length - 1]?.close ?? profile.baselinePrice;
-      const periodHigh =
-        bars.length > 0 ? Math.max(...bars.map((b) => b.high)) : endPrice;
-      const periodLow =
-        bars.length > 0 ? Math.min(...bars.map((b) => b.low)) : endPrice;
+        const startPrice = bars[0].close;
+        const endPrice = bars[bars.length - 1].close;
+        const periodHigh = Math.max(...bars.map((b) => b.high));
+        const periodLow = Math.min(...bars.map((b) => b.low));
+        const catalysts = await buildChartCatalysts(
+          profile.symbol,
+          bars[0].date.slice(0, 10),
+        );
 
-      const response: HistoryResponse = {
-        symbol: profile.symbol,
-        range,
-        interval: range === '1D' ? '5m' : '15m',
-        currency: 'USD',
-        fxRate: fx.rate,
-        bars,
-        stats: {
+        const response: HistoryResponse = {
+          symbol: profile.symbol,
           range,
-          totalReturnPct: calcTotalReturn(startPrice, endPrice),
-          cagrPct: null,
-          maxDrawdown: calcMaxDrawdown(bars),
-          volatilityAnnualizedPct: calcVolatility(closes, 252),
-          periodHigh,
-          periodLow,
-          startPrice,
-          endPrice,
-        },
-        drawdowns: calcTopDrawdowns(bars, 3),
-        updatedAt: new Date().toISOString(),
-        isStale: false,
-      };
-      await deps.cache.set(cacheKey, response, 60);
-      return response;
+          interval: range === '1D' ? '5m' : '15m',
+          currency: profile.currency ?? 'USD',
+          fxRate: fx.rate,
+          bars,
+          stats: {
+            range,
+            totalReturnPct: calcTotalReturn(startPrice, endPrice),
+            cagrPct: null,
+            maxDrawdown: calcMaxDrawdown(bars),
+            volatilityAnnualizedPct: calcVolatility(closes, 252),
+            periodHigh,
+            periodLow,
+            startPrice,
+            endPrice,
+          },
+          drawdowns: calcTopDrawdowns(bars, 3),
+          catalysts,
+          provenance: 'live',
+          asOf: bars[bars.length - 1].date,
+          updatedAt: nowIso,
+          isStale: false,
+          dataSource: 'yahoo',
+        };
+        await deps.cache.set(cacheKey, response, 60);
+        return response;
+      }
+      // If intraday endpoint is temporarily unreachable, fall through to latest cached daily bars
     }
 
     let allDaily = await deps.storage.getOhlcvBars(profile.symbol);
-    if (allDaily.length < 1250) {
+    if (allDaily.length === 0) {
       await runMarketBackfill({
         storage: deps.storage,
         marketAdapter,
@@ -445,6 +841,35 @@ export function createMarketService(
         symbols: [profile.symbol],
       });
       allDaily = await deps.storage.getOhlcvBars(profile.symbol);
+    }
+
+    if (allDaily.length === 0) {
+      return {
+        symbol: profile.symbol,
+        range,
+        interval: '1d',
+        currency: profile.currency ?? 'USD',
+        fxRate: fx.rate,
+        bars: [],
+        stats: {
+          range,
+          totalReturnPct: 0,
+          cagrPct: null,
+          maxDrawdown: null,
+          volatilityAnnualizedPct: 0,
+          periodHigh: 0,
+          periodLow: 0,
+          startPrice: 0,
+          endPrice: 0,
+        },
+        drawdowns: [],
+        catalysts: [],
+        provenance: 'unavailable',
+        asOf: nowIso,
+        updatedAt: nowIso,
+        isStale: true,
+        dataSource: 'unavailable',
+      };
     }
 
     const allCloses = allDaily.map((b) => b.close);
@@ -456,10 +881,16 @@ export function createMarketService(
       sma200: sma200[idx],
     }));
 
-    const sliced = sliceBarsForRange(enrichedDaily, range);
+    const sliced =
+      range === '1D'
+        ? enrichedDaily.slice(-2)
+        : range === '5D'
+          ? enrichedDaily.slice(-5)
+          : sliceBarsForRange(enrichedDaily, range);
+
     const slicedCloses = sliced.map((b) => b.close);
-    const startPrice = sliced[0]?.close ?? profile.baselinePrice;
-    const endPrice = sliced[sliced.length - 1]?.close ?? profile.baselinePrice;
+    const startPrice = sliced[0]?.close ?? 0;
+    const endPrice = sliced[sliced.length - 1]?.close ?? 0;
 
     const spanDays =
       sliced.length >= 2
@@ -478,11 +909,17 @@ export function createMarketService(
     const periodLow =
       sliced.length > 0 ? Math.min(...sliced.map((b) => b.low)) : endPrice;
 
+    const catalysts = await buildChartCatalysts(
+      profile.symbol,
+      sliced[0]?.date.slice(0, 10),
+    );
+    const lastBarDate = sliced[sliced.length - 1]?.date ?? nowIso;
+
     return {
       symbol: profile.symbol,
       range,
       interval: '1d',
-      currency: 'USD',
+      currency: profile.currency ?? 'USD',
       fxRate: fx.rate,
       bars: sliced,
       stats: {
@@ -497,8 +934,12 @@ export function createMarketService(
         endPrice,
       },
       drawdowns: calcTopDrawdowns(sliced, 3),
-      updatedAt: new Date().toISOString(),
+      catalysts,
+      provenance: 'live',
+      asOf: lastBarDate,
+      updatedAt: nowIso,
       isStale: false,
+      dataSource: sliced[sliced.length - 1]?.dataSource ?? 'yahoo',
     };
   }
 
@@ -509,9 +950,9 @@ export function createMarketService(
     const cleanSymbols: string[] = [];
     const seen = new Set<string>();
     for (const raw of symbols) {
-      const upper = raw.trim().toUpperCase();
-      if (!upper || seen.has(upper)) continue;
-      const profile = getTickerProfile(upper);
+      const canonical = normalizeTickerSymbol(raw);
+      if (!canonical || seen.has(canonical)) continue;
+      const profile = await resolveProfile(canonical);
       if (profile) {
         seen.add(profile.symbol);
         cleanSymbols.push(profile.symbol);
@@ -525,39 +966,68 @@ export function createMarketService(
 
     const histories = await Promise.all(
       cleanSymbols.map(async (sym) => {
-        const profile = getTickerProfile(sym)!;
+        const profile = (await resolveProfile(sym)) ?? {
+          symbol: sym,
+          name: sym,
+          isBenchmark: sym === BENCHMARK_TICKER.symbol,
+        };
         const history = await getHistory(sym, range);
         return {
           symbol: profile.symbol,
           name: profile.name,
           isBenchmark: Boolean(profile.isBenchmark),
           bars: history.bars,
+          provenance: history.provenance,
         };
       }),
     );
 
     const series = normalizeCompareSeries(histories);
+    const nowIso = new Date().toISOString();
+    const provenance: DataProvenance = histories.every(
+      (h) => h.bars.length === 0,
+    )
+      ? 'unavailable'
+      : histories.every((h) => h.provenance === 'live')
+        ? 'live'
+        : 'cached';
+
     return {
       range,
       symbols: cleanSymbols,
       series,
-      updatedAt: new Date().toISOString(),
+      provenance,
+      asOf: nowIso,
+      updatedAt: nowIso,
     };
   }
 
   async function getMarketOverview(): Promise<MarketOverview> {
-    const { quotes, fx, marketStatus } = await getAllQuotes();
+    const [
+      { quotes, fx, marketStatus, provenance, asOf },
+      macroPulse,
+      watchlist,
+      portfolio,
+      storedProfiles,
+    ] = await Promise.all([
+      getAllQuotes(),
+      getMacroPulse(),
+      deps.storage.getWatchlist(),
+      deps.storage.getPortfolioPositions(),
+      deps.storage.getTickers(),
+    ]);
+
     const quoteBySymbol = new Map(
-      quotes.map((q) => [q.symbol.toUpperCase(), q]),
+      quotes.map((q) => [normalizeTickerSymbol(q.symbol), q]),
+    );
+    const watchlistSet = new Set(
+      watchlist.map((w) => normalizeTickerSymbol(w.symbol)),
+    );
+    const portfolioSet = new Set(
+      portfolio.map((p) => normalizeTickerSymbol(p.symbol)),
     );
 
-    const benchmark =
-      quoteBySymbol.get(BENCHMARK_TICKER.symbol) ??
-      rawToQuote(
-        generateFallbackQuote(BENCHMARK_TICKER),
-        BENCHMARK_TICKER,
-        fx.rate,
-      );
+    const benchmark = quoteBySymbol.get(BENCHMARK_TICKER.symbol) ?? null;
 
     const equityQuotes = quotes.filter(
       (q) => q.symbol !== BENCHMARK_TICKER.symbol,
@@ -568,47 +1038,77 @@ export function createMarketService(
     const gainers = sortedDesc.slice(0, 8);
     const losers = [...sortedDesc].reverse().slice(0, 8);
 
-    // Group equities into sector heatmap
+    const trackedSymbols = new Set<string>([
+      ...TOP_12_BELLWETHERS,
+      ...watchlistSet,
+      ...portfolioSet,
+    ]);
+    const trackedQuotes = equityQuotes.filter((q) =>
+      trackedSymbols.has(normalizeTickerSymbol(q.symbol)),
+    );
+
+    // Build sector aggregates for BubbleMarketMap across all priced stocks
+    const profileBySymbol = new Map<string, CompanyProfile>();
+    for (const p of TICKERS) {
+      profileBySymbol.set(normalizeTickerSymbol(p.symbol), p);
+    }
+    for (const p of storedProfiles) {
+      if (!p.isBenchmark) {
+        profileBySymbol.set(normalizeTickerSymbol(p.symbol), p);
+      }
+    }
+
     const sectorMap = new Map<
       string,
       {
         sector: string;
         totalMarketCapBillions: number;
         weightedPctSum: number;
-        stocks: HeatmapSector['stocks'];
+        stocks: BubbleMarketStock[];
       }
     >();
 
-    for (const profile of TICKERS) {
-      const q = quoteBySymbol.get(profile.symbol);
-      if (!q) continue;
-      let group = sectorMap.get(profile.sector);
+    for (const q of equityQuotes) {
+      const sym = normalizeTickerSymbol(q.symbol);
+      const profile = profileBySymbol.get(sym);
+      const sector = profile?.sector ?? 'Custom Tracked';
+      const marketCap =
+        q.marketCapBillions ?? profile?.marketCapBillions ?? 25;
+
+      let group = sectorMap.get(sector);
       if (!group) {
         group = {
-          sector: profile.sector,
+          sector,
           totalMarketCapBillions: 0,
           weightedPctSum: 0,
           stocks: [],
         };
-        sectorMap.set(profile.sector, group);
+        sectorMap.set(sector, group);
       }
-      group.totalMarketCapBillions += profile.marketCapBillions;
-      group.weightedPctSum += q.changePct * profile.marketCapBillions;
+
+      group.totalMarketCapBillions += marketCap;
+      group.weightedPctSum += q.changePct * marketCap;
       group.stocks.push({
-        symbol: profile.symbol,
-        name: profile.name,
-        sector: profile.sector,
+        symbol: sym,
+        name: q.name ?? profile?.name ?? sym,
+        sector,
         priceUsd: q.priceUsd,
         priceCad: q.priceCad,
         changePct: q.changePct,
-        marketCapBillions: profile.marketCapBillions,
+        marketCapBillions: marketCap,
+        isTop12: isTop12Symbol(sym),
+        isWatchlist: watchlistSet.has(sym),
+        isPortfolio: portfolioSet.has(sym),
+        isCustom: profile?.isCustom ?? !isTop12Symbol(sym),
+        provenance: q.provenance,
       });
     }
 
-    const sectors: HeatmapSector[] = Array.from(sectorMap.values())
+    const sectors: MarketSectorAggregate[] = Array.from(sectorMap.values())
       .map((g) => ({
         sector: g.sector,
-        totalMarketCapBillions: Math.round(g.totalMarketCapBillions * 10) / 10,
+        totalMarketCapBillions:
+          Math.round(g.totalMarketCapBillions * 10) / 10,
         avgChangePct:
           g.totalMarketCapBillions > 0
             ? Math.round((g.weightedPctSum / g.totalMarketCapBillions) * 100) /
@@ -620,7 +1120,7 @@ export function createMarketService(
       }))
       .sort((a, b) => b.totalMarketCapBillions - a.totalMarketCapBillions);
 
-    // Aggregate recent news mentions & sentiment snapshots
+    // Aggregate recent news mentions
     const { articles } = await deps.storage.getNewsArticles({ limit: 250 });
     const mentionAcc = new Map<
       string,
@@ -628,24 +1128,22 @@ export function createMarketService(
     >();
     for (const article of articles) {
       for (const sym of article.tickers) {
-        const upper = sym.toUpperCase();
-        if (!getTickerProfile(upper) || upper === BENCHMARK_TICKER.symbol) {
-          continue;
-        }
-        const entry = mentionAcc.get(upper) ?? { count: 0, scoreSum: 0 };
+        const canonical = normalizeTickerSymbol(sym);
+        if (canonical === BENCHMARK_TICKER.symbol) continue;
+        const entry = mentionAcc.get(canonical) ?? { count: 0, scoreSum: 0 };
         entry.count += 1;
         entry.scoreSum += article.sentimentScore;
-        mentionAcc.set(upper, entry);
+        mentionAcc.set(canonical, entry);
       }
     }
 
-    let mostMentioned = Array.from(mentionAcc.entries())
+    const mostMentioned = Array.from(mentionAcc.entries())
       .map(([symbol, agg]) => {
-        const prof = getTickerProfile(symbol)!;
+        const prof = profileBySymbol.get(symbol);
         const q = quoteBySymbol.get(symbol);
         return {
           symbol,
-          name: prof.name,
+          name: prof?.name ?? q?.name ?? symbol,
           articleCount: agg.count,
           sentimentScore:
             Math.round((agg.scoreSum / Math.max(1, agg.count)) * 100) / 100,
@@ -655,21 +1153,8 @@ export function createMarketService(
       .sort((a, b) => b.articleCount - a.articleCount)
       .slice(0, 8);
 
-    if (mostMentioned.length === 0) {
-      mostMentioned = [...equityQuotes]
-        .sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))
-        .slice(0, 6)
-        .map((q) => ({
-          symbol: q.symbol,
-          name: q.name ?? q.symbol,
-          articleCount: 0,
-          sentimentScore: 0,
-          changePct: q.changePct,
-        }));
-    }
-
     const sentimentMovers: SentimentMover[] = [];
-    for (const candidate of mostMentioned.slice(0, 8)) {
+    for (const candidate of mostMentioned.slice(0, 6)) {
       const snap = await deps.storage.getSentimentSnapshot(candidate.symbol);
       const timeline = snap?.timeline ?? [];
       const latestScore = snap?.overallScore ?? candidate.sentimentScore;
@@ -681,77 +1166,119 @@ export function createMarketService(
         symbol: candidate.symbol,
         name: candidate.name,
         sentimentScore: Math.round(latestScore * 100) / 100,
-        sentimentDelta:
-          Math.round((latestScore - prevScore) * 100) / 100,
+        sentimentDelta: Math.round((latestScore - prevScore) * 100) / 100,
         mentionCount: snap?.mentionCount24h ?? candidate.articleCount,
         priceChangePct: candidate.changePct,
       });
     }
-    sentimentMovers.sort(
-      (a, b) => Math.abs(b.sentimentDelta) - Math.abs(a.sentimentDelta),
-    );
 
+    const nowIso = new Date().toISOString();
     return {
       benchmark,
       marketStatus,
       fx,
+      macro: macroPulse.quotes,
       gainers,
       losers,
+      trackedQuotes,
       mostMentioned,
-      sentimentMovers: sentimentMovers.slice(0, 6),
+      sentimentMovers,
       sectors,
-      updatedAt: new Date().toISOString(),
+      provenance,
+      asOf,
+      updatedAt: nowIso,
     };
   }
 
   async function getEarningsCalendar(): Promise<EarningsCalendarItem[]> {
-    const { quotes } = await getAllQuotes();
+    const [{ quotes }, profiles] = await Promise.all([
+      getAllQuotes(),
+      getFocusedProfiles(),
+    ]);
     const quoteBySymbol = new Map(
-      quotes.map((q) => [q.symbol.toUpperCase(), q]),
+      quotes.map((q) => [normalizeTickerSymbol(q.symbol), q]),
     );
 
-    const items: EarningsCalendarItem[] = TICKERS.filter(
-      (t) => Boolean(t.nextEarningsDate),
-    ).map((profile, idx) => {
-      const q = quoteBySymbol.get(profile.symbol);
-      const price = q?.priceUsd ?? profile.baselinePrice;
-      const quarterlyEps =
-        profile.peRatio && profile.peRatio > 0
-          ? Math.round((price / profile.peRatio / 4) * 100) / 100
-          : null;
-      const revEstB =
-        Math.round((profile.marketCapBillions * 0.045) * 100) / 100;
-
-      return {
-        symbol: profile.symbol,
-        name: profile.name,
-        sector: profile.sector,
-        reportDate: profile.nextEarningsDate!,
-        fiscalQuarter: deriveFiscalQuarter(profile.nextEarningsDate!),
-        timing: idx % 3 === 0 ? 'BMO' : 'AMC',
-        epsEstimate: quarterlyEps,
-        revenueEstimateBillions: revEstB,
-        priceUsd: price,
-        changePct: q?.changePct ?? 0,
-      };
-    });
+    const items: EarningsCalendarItem[] = profiles
+      .filter((t) => !t.isBenchmark && Boolean(t.nextEarningsDate))
+      .map((profile, idx) => {
+        const q = quoteBySymbol.get(profile.symbol);
+        return {
+          symbol: profile.symbol,
+          name: profile.name,
+          sector: profile.sector,
+          reportDate: profile.nextEarningsDate!,
+          fiscalQuarter: deriveFiscalQuarter(profile.nextEarningsDate!),
+          timing: idx % 3 === 0 ? 'BMO' : 'AMC',
+          epsEstimate: null,
+          revenueEstimateBillions: null,
+          priceUsd: q?.priceUsd,
+          changePct: q?.changePct,
+        };
+      });
 
     items.sort((a, b) => a.reportDate.localeCompare(b.reportDate));
     return items;
   }
 
+  async function onboardCustomSymbol(symbol: string): Promise<{
+    profile: CompanyProfile;
+    quote: Quote | null;
+    barsInserted: number;
+  }> {
+    const canonical = normalizeTickerSymbol(symbol);
+    const payload = await marketAdapter.lookupCustomSymbol(canonical);
+    await deps.storage.upsertTickers([payload.profile]);
+    if (payload.bars.length > 0) {
+      await deps.storage.upsertOhlcvBars(
+        payload.profile.symbol,
+        payload.bars,
+        'yahoo',
+      );
+    }
+
+    const fx = await getFxRate();
+    const sparkline = payload.bars.slice(-20).map((b) => b.close);
+    const quote = rawToQuote(
+      payload.quote,
+      payload.profile,
+      fx.rate,
+      sparkline,
+    );
+    await deps.storage.upsertQuotes([quote]);
+    await deps.cache.del(QUOTES_CACHE_KEY);
+    await deps.cache.del(SPARKLINES_CACHE_KEY);
+
+    deps.realtime.broadcast({
+      type: 'quote',
+      timestamp: quote.updatedAt,
+      data: [quote],
+    });
+
+    return {
+      profile: payload.profile,
+      quote,
+      barsInserted: payload.bars.length,
+    };
+  }
+
   async function backfillHistory(options?: {
     years?: number;
     symbols?: string[];
+    force?: boolean;
   }): Promise<{ processed: number; barsInserted: number }> {
     const res = await runMarketBackfill({
       storage: deps.storage,
       marketAdapter,
       years: options?.years ?? 5,
       symbols: options?.symbols,
+      force: options?.force,
     });
     await deps.cache.del(SPARKLINES_CACHE_KEY);
-    return res;
+    return {
+      processed: res.processed,
+      barsInserted: res.barsInserted,
+    };
   }
 
   return {
@@ -761,11 +1288,107 @@ export function createMarketService(
     getHistory,
     compareTickers,
     getFxRate,
+    getMacroPulse,
     getMarketStatus: () => getMarketStatus(),
     getMarketOverview,
     getEarningsCalendar,
+    onboardCustomSymbol,
     refreshLiveQuotes,
+    refreshMacroQuotes,
     refreshFxRate,
     backfillHistory,
+  };
+}
+
+export interface CreateCalendarServiceDeps {
+  storage: StorageAdapter;
+  ownerState?: OwnerStateService;
+}
+
+export function createCalendarService(
+  deps: CreateCalendarServiceDeps,
+): CalendarService {
+  async function syncEarningsCalendar(
+    explicitSymbols?: string[],
+  ): Promise<number> {
+    const trackedSymbols =
+      explicitSymbols ??
+      (deps.ownerState
+        ? await deps.ownerState.getActiveTrackedSymbols()
+        : [...TOP_12_BELLWETHERS]);
+
+    const nowIso = new Date().toISOString();
+    const earningsEvents: CalendarEvent[] = [];
+
+    for (const rawSym of trackedSymbols) {
+      const sym = normalizeTickerSymbol(rawSym);
+      const profile =
+        getTickerProfile(sym) ?? (await deps.storage.getTicker(sym));
+      if (!profile || !profile.nextEarningsDate) continue;
+
+      earningsEvents.push({
+        id: `earn-${sym}-${profile.nextEarningsDate}`,
+        kind: 'earnings',
+        symbol: sym,
+        title: `${profile.symbol} Earnings Release (${deriveFiscalQuarter(profile.nextEarningsDate)})`,
+        eventDate: profile.nextEarningsDate,
+        eventTimeEt: 'AMC',
+        importance: isTop12Symbol(sym) ? 'CRITICAL' : 'HIGH',
+        source: 'yahoo',
+        updatedAt: nowIso,
+      });
+    }
+
+    const allEvents = [...MACRO_CALENDAR_EVENTS, ...earningsEvents];
+    await deps.storage.upsertCalendarEvents(allEvents);
+    return earningsEvents.length;
+  }
+
+  async function getUpcomingCalendar(options?: {
+    daysAhead?: number;
+    symbol?: string;
+    limit?: number;
+  }): Promise<CalendarResponse> {
+    await syncEarningsCalendar();
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const daysAhead = Math.max(1, Math.min(options?.daysAhead ?? 90, 365));
+    const endDateIso = new Date(
+      now.getTime() + daysAhead * 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+
+    const events = await deps.storage.getCalendarEvents({
+      fromDate: todayIso,
+      toDate: endDateIso,
+      symbol: options?.symbol,
+      limit: options?.limit ?? 40,
+    });
+
+    const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+    const enriched: CalendarEvent[] = events.map((ev) => {
+      const evMs = Date.parse(`${ev.eventDate}T00:00:00Z`);
+      const daysUntil = Number.isFinite(evMs)
+        ? Math.max(0, Math.round((evMs - todayMs) / 86_400_000))
+        : 0;
+      return {
+        ...ev,
+        daysUntil,
+      };
+    });
+
+    const nowIso = now.toISOString();
+    return {
+      events: enriched,
+      provenance: 'live',
+      asOf: nowIso,
+      updatedAt: nowIso,
+    };
+  }
+
+  return {
+    getUpcomingCalendar,
+    syncEarningsCalendar,
   };
 }

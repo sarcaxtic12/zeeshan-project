@@ -1,25 +1,47 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  ArrowUpDown,
+  Activity,
+  ArrowUpRight,
+  Briefcase,
   Calendar,
-  Flame,
+  Radar,
+  RefreshCw,
   Search,
+  Sparkles,
   Star,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import {
-  BENCHMARK_TICKER,
+  MACRO_CALENDAR_EVENTS,
+  MACRO_SYMBOLS,
   TICKERS,
+  TOP_12_BELLWETHERS,
+  TOP_12_PROFILES,
   convertUsdToCad,
-  type EarningsCalendarItem,
-  type HeatmapSector,
+  getTickerProfile,
+  type CalendarEvent,
+  type CalendarResponse,
+  type DataProvenance,
+  type MacroPulseResponse,
+  type MacroQuote,
   type MarketOverview,
+  type NewsTriageRecord,
+  type PortfolioSummary,
   type Quote,
+  type TriageFeedResponse,
 } from '@meridian/shared';
-import { SectorHeatmap } from '../components/charts/SectorHeatmap';
+import {
+  BubbleMarketMap,
+  GlassBadge,
+  GlassButton,
+  GlassOrb,
+  GlassSegmentedPill,
+  GlassVessel,
+  type BubbleMarketItem,
+  type BubbleMarketMode,
+} from '../components/glass';
 import { DualPrice } from '../components/common/DualPrice';
 import { Sparkline } from '../components/common/Sparkline';
 import { MarketOverviewSkeleton } from '../components/layout/Skeletons';
@@ -33,12 +55,32 @@ import {
   formatDateShort,
   formatMarketCap,
   formatRelativeSeconds,
+  formatSignedDollar,
   formatSignedPercent,
-  formatVolume,
 } from '../lib/format';
 
-type OverviewTab = 'equities' | 'earnings';
-type SortField = 'marketCap' | 'symbol' | 'price' | 'changePct' | 'volume';
+type UniverseFilter = 'focused' | 'watchlist' | 'all';
+
+function computeDaysUntil(dateStr: string): number {
+  const target = Date.parse(`${dateStr}T13:30:00Z`);
+  if (!Number.isFinite(target)) return 0;
+  const diffDays = Math.ceil((target - Date.now()) / 86_400_000);
+  return Math.max(0, diffDays);
+}
+
+function formatMacroPrice(quote: MacroQuote): string {
+  if (!Number.isFinite(quote.price) || quote.price <= 0) return '—';
+  if (quote.unit === '%') {
+    return `${quote.price.toFixed(2)}%`;
+  }
+  if (quote.category === 'crypto' || quote.price >= 1000) {
+    return quote.price.toLocaleString('en-US', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    });
+  }
+  return quote.price.toFixed(2);
+}
 
 export const MarketOverviewPage: React.FC = () => {
   const navigate = useNavigate();
@@ -49,150 +91,249 @@ export const MarketOverviewPage: React.FC = () => {
     flashBySymbol,
     secondsSinceUpdate,
     isStale,
+    refreshNow,
   } = useLiveQuotes();
-  const { isWatched, toggleWatchlist } = useWatchlist();
+  const { items: watchlistItems, isWatched, toggleWatchlist } = useWatchlist();
   const { setScreenContext } = useScreenContext();
 
   const [overview, setOverview] = useState<MarketOverview | null>(null);
-  const [earnings, setEarnings] = useState<EarningsCalendarItem[]>([]);
-  const [loadingOverview, setLoadingOverview] = useState(true);
-  const [activeTab, setActiveTab] = useState<OverviewTab>('equities');
-  const [tableQuery, setTableQuery] = useState('');
-  const [sectorFilter, setSectorFilter] = useState<string>('ALL');
-  const [sortField, setSortField] = useState<SortField>('marketCap');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [macroPulse, setMacroPulse] = useState<MacroPulseResponse | null>(null);
+  const [triageItems, setTriageItems] = useState<NewsTriageRecord[]>([]);
+  const [triageProvenance, setTriageProvenance] =
+    useState<DataProvenance>('live');
+  const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [bubbleMode, setBubbleMode] = useState<BubbleMarketMode>('all');
+  const [universeFilter, setUniverseFilter] =
+    useState<UniverseFilter>('focused');
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
 
-    async function load() {
-      setLoadingOverview(true);
-      const [overviewRes, earningsRes] = await Promise.allSettled([
-        apiGet<MarketOverview>('/api/market/overview', {
-          signal: controller.signal,
-        }),
-        apiGet<EarningsCalendarItem[] | { items: EarningsCalendarItem[] }>(
-          '/api/market/earnings',
-          { signal: controller.signal },
-        ),
-      ]);
+    async function loadCommandCenter() {
+      setLoading(true);
+      const [overviewRes, macroRes, triageRes, portfolioRes, calendarRes] =
+        await Promise.allSettled([
+          apiGet<MarketOverview>('/api/market/overview', {
+            signal: controller.signal,
+          }),
+          apiGet<MacroPulseResponse>('/api/macro', {
+            signal: controller.signal,
+          }),
+          apiGet<TriageFeedResponse | { items: NewsTriageRecord[] }>(
+            '/api/triage/feed?limit=6',
+            { signal: controller.signal },
+          ),
+          apiGet<PortfolioSummary>('/api/portfolio', {
+            signal: controller.signal,
+          }),
+          apiGet<CalendarResponse | { events: CalendarEvent[] }>(
+            '/api/calendar',
+            { signal: controller.signal },
+          ),
+        ]);
 
       if (!active) return;
 
       if (overviewRes.status === 'fulfilled' && overviewRes.value) {
         setOverview(overviewRes.value);
       }
-      if (earningsRes.status === 'fulfilled' && earningsRes.value) {
-        const list = Array.isArray(earningsRes.value)
-          ? earningsRes.value
-          : earningsRes.value.items ?? [];
-        setEarnings(list);
+      if (macroRes.status === 'fulfilled' && macroRes.value) {
+        setMacroPulse(macroRes.value);
       }
-      setLoadingOverview(false);
+      if (triageRes.status === 'fulfilled' && triageRes.value) {
+        const list = Array.isArray(triageRes.value.items)
+          ? triageRes.value.items
+          : [];
+        setTriageItems(list);
+        if ('provenance' in triageRes.value && triageRes.value.provenance) {
+          setTriageProvenance(triageRes.value.provenance);
+        }
+      }
+      if (portfolioRes.status === 'fulfilled' && portfolioRes.value) {
+        setPortfolio(portfolioRes.value);
+      }
+      if (calendarRes.status === 'fulfilled' && calendarRes.value) {
+        const events = Array.isArray(calendarRes.value.events)
+          ? calendarRes.value.events
+          : [];
+        setCalendarEvents(events);
+      }
+      setLoading(false);
     }
 
-    void load();
+    void loadCommandCenter();
     return () => {
       active = false;
       controller.abort();
     };
   }, []);
 
-  const effectiveFxRate = overview?.fx?.rate ?? fx.rate;
+  const effectiveFxRate =
+    macroPulse?.fx?.rate ?? overview?.fx?.rate ?? fx.rate ?? 1.38;
+  const overviewProvenance: DataProvenance =
+    overview?.provenance ?? (isStale ? 'cached' : 'live');
 
-  // Merge live WS quotes + overview quotes + static Top 100 baseline fallback
-  const mergedRows = useMemo(() => {
-    return TICKERS.map((profile) => {
-      const live = quotesBySymbol[profile.symbol.toUpperCase()];
-      const priceUsd = live?.priceUsd ?? profile.baselinePrice;
-      const priceCad =
-        live?.priceCad ?? convertUsdToCad(priceUsd, effectiveFxRate);
-      const changePct = live?.changePct ?? 0;
-      const changeUsd = live?.changeUsd ?? 0;
-      const volume = live?.volume ?? 0;
+  // Macro Pulse Strip items (combining /api/macro or overview.macro with MACRO_SYMBOLS definitions)
+  const macroStripItems = useMemo<MacroQuote[]>(() => {
+    const liveMacro = macroPulse?.quotes ?? overview?.macro ?? [];
+    const bySymbol = new Map<string, MacroQuote>(
+      liveMacro.map((m) => [m.symbol.toUpperCase(), m]),
+    );
+
+    return MACRO_SYMBOLS.map((def) => {
+      const found = bySymbol.get(def.symbol.toUpperCase());
+      if (found) return found;
+      const wsQuote = quotesBySymbol[def.symbol.toUpperCase()];
+      if (wsQuote && Number.isFinite(wsQuote.priceUsd) && wsQuote.priceUsd > 0) {
+        return {
+          symbol: def.symbol,
+          label: def.label,
+          shortLabel: def.shortLabel,
+          category: def.category,
+          price: wsQuote.priceUsd,
+          change: wsQuote.changeUsd,
+          changePct: wsQuote.changePct,
+          unit: def.unit,
+          provenance: wsQuote.provenance ?? (wsQuote.isStale ? 'cached' : 'live'),
+          asOf: wsQuote.asOf ?? wsQuote.updatedAt,
+          updatedAt: wsQuote.updatedAt,
+        };
+      }
       return {
-        profile,
-        quote: live,
-        symbol: profile.symbol,
-        name: profile.name,
-        sector: profile.sector,
-        priceUsd,
-        priceCad,
-        changePct,
-        changeUsd,
-        volume,
-        marketCapBillions:
-          live?.marketCapBillions ?? profile.marketCapBillions,
-        sparkline: live?.sparkline ?? [],
-        isStale: live?.isStale ?? isStale,
+        symbol: def.symbol,
+        label: def.label,
+        shortLabel: def.shortLabel,
+        category: def.category,
+        price: 0,
+        change: 0,
+        changePct: 0,
+        unit: def.unit,
+        provenance: 'unavailable',
+        asOf: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       };
     });
-  }, [quotesBySymbol, effectiveFxRate, isStale]);
+  }, [macroPulse, overview, quotesBySymbol]);
 
-  const sectorsList = useMemo(() => {
-    return Array.from(new Set(TICKERS.map((t) => t.sector))).sort();
-  }, []);
+  const portfolioSymbolsSet = useMemo(() => {
+    return new Set(
+      (portfolio?.positions ?? []).map((p) =>
+        p.position.symbol.toUpperCase(),
+      ),
+    );
+  }, [portfolio]);
 
-  // Build heatmap sectors from backend overview or fallback cleanly from mergedRows
-  const heatmapSectors = useMemo<HeatmapSector[]>(() => {
-    if (overview?.sectors && overview.sectors.length > 0) {
-      return overview.sectors.map((sec) => ({
-        ...sec,
-        stocks: sec.stocks.map((st) => {
-          const live = quotesBySymbol[st.symbol.toUpperCase()];
-          if (!live) return st;
-          return {
-            ...st,
-            priceUsd: live.priceUsd,
-            priceCad: live.priceCad,
-            changePct: live.changePct,
-          };
-        }),
-      }));
+  const watchlistSymbolsSet = useMemo(() => {
+    return new Set(watchlistItems.map((w) => w.symbol.toUpperCase()));
+  }, [watchlistItems]);
+
+  const top12Set = useMemo(
+    () => new Set<string>(TOP_12_BELLWETHERS),
+    [],
+  );
+
+  // Build Focused Universe + Custom Watchlist/Portfolio rows ( strictly real prices only; 0 when unavailable )
+  const universeRows = useMemo(() => {
+    const symbolOrder = new Set<string>([
+      ...TOP_12_BELLWETHERS,
+      ...watchlistItems.map((w) => w.symbol.toUpperCase()),
+      ...Array.from(portfolioSymbolsSet),
+    ]);
+
+    if (universeFilter === 'all') {
+      for (const t of TICKERS) {
+        symbolOrder.add(t.symbol.toUpperCase());
+      }
     }
 
-    const bySector = new Map<string, typeof mergedRows>();
-    for (const row of mergedRows) {
-      const bucket = bySector.get(row.sector) ?? [];
-      bucket.push(row);
-      bySector.set(row.sector, bucket);
+    const overviewQuoteMap = new Map<string, Quote>();
+    for (const q of overview?.trackedQuotes ?? []) {
+      overviewQuoteMap.set(q.symbol.toUpperCase(), q);
+    }
+    for (const q of overview?.gainers ?? []) {
+      overviewQuoteMap.set(q.symbol.toUpperCase(), q);
+    }
+    for (const q of overview?.losers ?? []) {
+      overviewQuoteMap.set(q.symbol.toUpperCase(), q);
     }
 
-    return Array.from(bySector.entries())
-      .map(([sector, rows]) => {
-        const totalCap = rows.reduce((s, r) => s + r.marketCapBillions, 0);
-        const weightedPct =
-          totalCap > 0
-            ? rows.reduce(
-                (s, r) => s + r.changePct * r.marketCapBillions,
-                0,
-              ) / totalCap
-            : 0;
-        return {
-          sector,
-          totalMarketCapBillions: totalCap,
-          avgChangePct: weightedPct,
-          stocks: rows.map((r) => ({
-            symbol: r.symbol,
-            name: r.name,
-            sector: r.sector,
-            priceUsd: r.priceUsd,
-            priceCad: r.priceCad,
-            changePct: r.changePct,
-            marketCapBillions: r.marketCapBillions,
-          })),
-        };
-      })
-      .sort((a, b) => b.totalMarketCapBillions - a.totalMarketCapBillions);
-  }, [overview, mergedRows, quotesBySymbol]);
+    return Array.from(symbolOrder).map((sym) => {
+      const profile = getTickerProfile(sym);
+      const live = quotesBySymbol[sym] ?? overviewQuoteMap.get(sym);
+      const hasLivePrice =
+        live !== undefined &&
+        Number.isFinite(live.priceUsd) &&
+        live.priceUsd > 0;
+      const priceUsd = hasLivePrice ? live.priceUsd : 0;
+      const priceCad = hasLivePrice
+        ? live.priceCad || convertUsdToCad(priceUsd, effectiveFxRate)
+        : 0;
+      const provenance: DataProvenance = hasLivePrice
+        ? live.provenance ?? (live.isStale ? 'cached' : 'live')
+        : 'unavailable';
 
-  const filteredRows = useMemo(() => {
-    const q = tableQuery.trim().toLowerCase();
-    const filtered = mergedRows.filter((row) => {
-      if (sectorFilter !== 'ALL' && row.sector !== sectorFilter) return false;
+      return {
+        symbol: sym,
+        name: profile?.name ?? live?.name ?? sym,
+        sector: profile?.sector ?? 'Custom / ETF',
+        marketCapBillions:
+          live?.marketCapBillions ?? profile?.marketCapBillions ?? 25,
+        priceUsd,
+        priceCad,
+        changePct: hasLivePrice ? live.changePct : 0,
+        changeUsd: hasLivePrice ? live.changeUsd : 0,
+        volume: hasLivePrice ? live.volume : 0,
+        sparkline: live?.sparkline ?? [],
+        isWatchlist: watchlistSymbolsSet.has(sym),
+        isPortfolio: portfolioSymbolsSet.has(sym),
+        isTop12: top12Set.has(sym),
+        provenance,
+        isStale: Boolean(live?.isStale) || isStale,
+      };
+    });
+  }, [
+    watchlistItems,
+    portfolioSymbolsSet,
+    universeFilter,
+    overview,
+    quotesBySymbol,
+    effectiveFxRate,
+    watchlistSymbolsSet,
+    top12Set,
+    isStale,
+  ]);
+
+  const bubbleMarketItems = useMemo<BubbleMarketItem[]>(() => {
+    return universeRows.map((row) => ({
+      symbol: row.symbol,
+      name: row.name,
+      sector: row.sector,
+      marketCapBillions: row.marketCapBillions,
+      priceUsd: row.priceUsd,
+      priceCad: row.priceCad,
+      changePct: row.changePct,
+      volume: row.volume,
+      isWatchlist: row.isWatchlist,
+      isPortfolio: row.isPortfolio,
+      provenance: row.provenance,
+    }));
+  }, [universeRows]);
+
+  const filteredTableRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return universeRows.filter((row) => {
+      if (
+        universeFilter === 'watchlist' &&
+        !row.isWatchlist &&
+        !row.isPortfolio
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         row.symbol.toLowerCase().includes(q) ||
@@ -200,813 +341,851 @@ export const MarketOverviewPage: React.FC = () => {
         row.sector.toLowerCase().includes(q)
       );
     });
+  }, [universeRows, universeFilter, searchQuery]);
 
-    const mult = sortDir === 'asc' ? 1 : -1;
-    return filtered.sort((a, b) => {
-      switch (sortField) {
-        case 'symbol':
-          return mult * a.symbol.localeCompare(b.symbol);
-        case 'price':
-          return mult * (a.priceUsd - b.priceUsd);
-        case 'changePct':
-          return mult * (a.changePct - b.changePct);
-        case 'volume':
-          return mult * (a.volume - b.volume);
-        case 'marketCap':
-        default:
-          return mult * (a.marketCapBillions - b.marketCapBillions);
-      }
-    });
-  }, [mergedRows, tableQuery, sectorFilter, sortField, sortDir]);
+  // Upcoming Earnings & Macro Countdown Orbs
+  const upcomingCountdowns = useMemo<CalendarEvent[]>(() => {
+    if (calendarEvents.length > 0) {
+      return [...calendarEvents]
+        .map((ev) => ({
+          ...ev,
+          daysUntil: ev.daysUntil ?? computeDaysUntil(ev.eventDate),
+        }))
+        .filter((ev) => (ev.daysUntil ?? 0) >= 0)
+        .sort((a, b) => a.eventDate.localeCompare(b.eventDate))
+        .slice(0, 8);
+    }
 
-  const rowVirtualizer = useVirtualizer({
-    count: filteredRows.length,
-    getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => 56,
-    overscan: 8,
-  });
+    const earningsFromTop12: CalendarEvent[] = TOP_12_PROFILES.filter((p) =>
+      Boolean(p.nextEarningsDate),
+    ).map((p) => ({
+      id: `earn-${p.symbol}`,
+      kind: 'earnings',
+      symbol: p.symbol,
+      title: `${p.symbol} Earnings`,
+      eventDate: p.nextEarningsDate!,
+      eventTimeEt: 'AMC',
+      importance: 'HIGH',
+      source: 'yahoo',
+      daysUntil: computeDaysUntil(p.nextEarningsDate!),
+      updatedAt: new Date().toISOString(),
+    }));
 
-  const gainers = useMemo<Quote[]>(() => {
-    if (overview?.gainers?.length) return overview.gainers.slice(0, 5);
-    return mergedRows
-      .filter((r) => r.quote)
+    const macroEvents = MACRO_CALENDAR_EVENTS.map((ev) => ({
+      ...ev,
+      daysUntil: ev.daysUntil ?? computeDaysUntil(ev.eventDate),
+    }));
+
+    return [...earningsFromTop12, ...macroEvents]
+      .filter((ev) => (ev.daysUntil ?? 0) >= 0)
+      .sort((a, b) => a.eventDate.localeCompare(b.eventDate))
+      .slice(0, 8);
+  }, [calendarEvents]);
+
+  // Top Movers from tracked universe
+  const topGainers = useMemo(() => {
+    if (overview?.gainers?.length) return overview.gainers.slice(0, 4);
+    return [...universeRows]
+      .filter((r) => r.provenance !== 'unavailable')
       .sort((a, b) => b.changePct - a.changePct)
-      .slice(0, 5)
-      .map((r) => r.quote!);
-  }, [overview, mergedRows]);
+      .slice(0, 4);
+  }, [overview, universeRows]);
 
-  const losers = useMemo<Quote[]>(() => {
-    if (overview?.losers?.length) return overview.losers.slice(0, 5);
-    return mergedRows
-      .filter((r) => r.quote)
+  const topLosers = useMemo(() => {
+    if (overview?.losers?.length) return overview.losers.slice(0, 4);
+    return [...universeRows]
+      .filter((r) => r.provenance !== 'unavailable')
       .sort((a, b) => a.changePct - b.changePct)
-      .slice(0, 5)
-      .map((r) => r.quote!);
-  }, [overview, mergedRows]);
+      .slice(0, 4);
+  }, [overview, universeRows]);
 
-  const benchmarkQuote =
-    quotesBySymbol[BENCHMARK_TICKER.symbol] ?? overview?.benchmark;
-
-  const fallbackEarnings = useMemo<EarningsCalendarItem[]>(() => {
-    if (earnings.length > 0) return earnings;
-    return TICKERS.filter((t) => Boolean(t.nextEarningsDate))
-      .map((t) => ({
-        symbol: t.symbol,
-        name: t.name,
-        sector: t.sector,
-        reportDate: t.nextEarningsDate!,
-        timing: 'AMC' as const,
-        priceUsd: quotesBySymbol[t.symbol]?.priceUsd ?? t.baselinePrice,
-        changePct: quotesBySymbol[t.symbol]?.changePct ?? 0,
-      }))
-      .sort((a, b) => a.reportDate.localeCompare(b.reportDate));
-  }, [earnings, quotesBySymbol]);
-
-  const advancersCount = useMemo(
-    () => mergedRows.filter((r) => r.changePct > 0).length,
-    [mergedRows],
-  );
-  const declinersCount = useMemo(
-    () => mergedRows.filter((r) => r.changePct < 0).length,
-    [mergedRows],
-  );
-
-  // Publish live Market Overview snapshot to AI ScreenContext
+  // Sync V2 ScreenContext for Gemini Research Assistant
   useEffect(() => {
     setScreenContext({
       route: '/',
       primaryCurrency,
-      contextChipLabel: `Market Overview · Top 100 Equities`,
+      portfolioSummary: portfolio
+        ? {
+            totalMarketValueUsd: portfolio.totalMarketValueUsd,
+            totalMarketValueCad: portfolio.totalMarketValueCad,
+            totalUnrealizedGainPct: portfolio.totalUnrealizedGainPct,
+            totalDayChangePct: portfolio.totalDayChangePct,
+            positionsCount: portfolio.totalPositionsCount,
+          }
+        : undefined,
+      macroSummary: macroStripItems
+        .filter((m) => m.provenance !== 'unavailable')
+        .slice(0, 6)
+        .map((m) => ({
+          symbol: m.symbol,
+          label: m.shortLabel ?? m.label,
+          price: m.price,
+          changePct: m.changePct,
+        })),
+      criticalAlertsSummary: triageItems.slice(0, 5).map((t) => ({
+        id: t.id,
+        symbol: t.affectedTickers[0],
+        severity: t.severity,
+        headline: t.headline,
+        catalystType: t.catalystType,
+        whyItMatters: t.whyItMatters,
+        createdAt: t.createdAt,
+      })),
+      contextChipLabel: `Command Center · ${universeRows.length} tracked equities`,
     });
-  }, [primaryCurrency, setScreenContext]);
+  }, [
+    primaryCurrency,
+    portfolio,
+    macroStripItems,
+    triageItems,
+    universeRows.length,
+    setScreenContext,
+  ]);
 
-  const toggleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
-      setSortDir(field === 'symbol' ? 'asc' : 'desc');
-    }
-  };
-
-  if (loadingOverview && Object.keys(quotesBySymbol).length === 0) {
+  if (loading && Object.keys(quotesBySymbol).length === 0 && !overview) {
     return <MarketOverviewSkeleton />;
   }
 
-  const benchmarkUsd =
-    benchmarkQuote?.priceUsd ?? BENCHMARK_TICKER.baselinePrice;
-  const benchmarkPct = benchmarkQuote?.changePct ?? 0;
+  const portfolioValuePrimary = portfolio
+    ? primaryCurrency === 'CAD'
+      ? portfolio.totalMarketValueCad
+      : portfolio.totalMarketValueUsd
+    : 0;
+  const portfolioValueSecondary = portfolio
+    ? primaryCurrency === 'CAD'
+      ? portfolio.totalMarketValueUsd
+      : portfolio.totalMarketValueCad
+    : 0;
+  const portfolioDayDeltaPrimary = portfolio
+    ? primaryCurrency === 'CAD'
+      ? portfolio.totalDayChangeCad
+      : portfolio.totalDayChangeUsd
+    : 0;
 
   return (
-    <div className="space-y-5 animate-enter">
-      {/* Page Header & Top Telemetry Cards */}
-      <section aria-label="Market summary">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-primary sm:text-xl">
-              Market Overview
+    <div className="space-y-6 animate-enter">
+      {/* Command Center Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
+              Personal Market Command Center
             </h1>
-            <p className="text-xs text-secondary">
-              Top 100 U.S. equities with live dual USD/CAD valuation, sector
-              breadth, and news sentiment movers
-            </p>
+            <GlassBadge variant="provenance" value={overviewProvenance} />
           </div>
-          <div className="font-mono text-xs tabular-nums text-muted">
-            {secondsSinceUpdate !== null
-              ? `Last updated ${secondsSinceUpdate}s ago`
-              : overview?.updatedAt
-                ? `Updated ${formatRelativeSeconds(overview.updatedAt)}`
-                : 'Live 60s refresh'}
-          </div>
+          <p className="mt-0.5 text-xs text-secondary">
+            Focused Top 12 Bellwethers &amp; Custom US/TSX Universe • Real-Time
+            Gemini Critical Sentinel • Dual USD/CAD Valuation
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {/* S&P 500 Benchmark */}
-          <button
-            type="button"
-            onClick={() =>
-              navigate(`/stock/${encodeURIComponent(BENCHMARK_TICKER.symbol)}`)
-            }
-            className="theme-surface p-4 text-left transition-colors hover:border-strong"
+        <div className="flex items-center gap-2.5">
+          <span className="tabular-nums font-mono text-xs text-muted">
+            {secondsSinceUpdate !== null
+              ? `Synced ${secondsSinceUpdate}s ago`
+              : overview?.asOf
+                ? `As of ${formatRelativeSeconds(overview.asOf)}`
+                : 'Live adaptive feed'}
+          </span>
+          <GlassButton
+            size="sm"
+            variant="subtle"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void refreshNow()}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                S&amp;P 500 Index ({BENCHMARK_TICKER.symbol})
-              </span>
-              {benchmarkQuote?.sparkline && (
-                <Sparkline
-                  data={benchmarkQuote.sparkline}
-                  width={68}
-                  height={22}
-                  positive={benchmarkPct >= 0}
+            Sync
+          </GlassButton>
+        </div>
+      </div>
+
+      {/* 1. Free Investing.com-Grade Macro Pulse Capsule Strip */}
+      <section aria-label="Global Macro Pulse Strip">
+        <GlassVessel
+          padding="sm"
+          header={
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-accent" aria-hidden="true" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                  Global Macro &amp; Cross-Asset Pulse
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums font-mono text-xs font-medium text-secondary">
+                  USD/CAD{' '}
+                  <strong className="text-primary">
+                    {effectiveFxRate.toFixed(4)}
+                  </strong>{' '}
+                  ({fx.source || 'BoC'})
+                </span>
+                <GlassBadge
+                  size="xs"
+                  variant="provenance"
+                  value={macroPulse?.provenance ?? overviewProvenance}
                 />
-              )}
+              </div>
             </div>
-            <div className="mt-2">
-              <DualPrice
-                priceUsd={benchmarkUsd}
-                fxRate={effectiveFxRate}
-                primaryCurrency={primaryCurrency}
-                changePct={benchmarkPct}
-                changeUsd={benchmarkQuote?.changeUsd}
-                size="md"
-                isStale={benchmarkQuote?.isStale}
-              />
-            </div>
-          </button>
+          }
+        >
+          <div
+            data-testid="macro-pulse-strip"
+            className="flex gap-2.5 overflow-x-auto pb-1 pt-0.5"
+          >
+            {macroStripItems.map((item) => {
+              const isGain = item.changePct > 0.05;
+              const isLoss = item.changePct < -0.05;
+              return (
+                <div
+                  key={item.symbol}
+                  data-testid={`macro-pill-${item.symbol}`}
+                  className="lg-surface lg-surface-subtle flex min-w-[146px] shrink-0 flex-col justify-between rounded-[20px] px-3.5 py-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-primary">
+                      {item.shortLabel ?? item.label}
+                    </span>
+                    <span className="font-mono text-[10px] text-muted">
+                      {item.symbol}
+                    </span>
+                  </div>
 
-          {/* Market Breadth */}
-          <div className="theme-surface p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Top 100 Breadth
-            </div>
-            <div className="mt-2 flex items-baseline gap-3 font-mono tabular-nums">
-              <span className="text-lg font-semibold text-gain-text">
-                ▲ {advancersCount}
-              </span>
-              <span className="text-xs text-muted">Advancing</span>
-              <span className="text-lg font-semibold text-loss-text">
-                ▼ {declinersCount}
-              </span>
-              <span className="text-xs text-muted">Declining</span>
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-sm bg-elevated">
-              <div
-                className="h-full bg-gain transition-all"
-                style={{
-                  width: `${
-                    advancersCount + declinersCount > 0
-                      ? (advancersCount / (advancersCount + declinersCount)) *
-                        100
-                      : 50
-                  }%`,
-                }}
-              />
-            </div>
+                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                    <span className="tabular-nums font-mono text-sm font-bold text-primary">
+                      {item.provenance === 'unavailable'
+                        ? 'Unavailable'
+                        : formatMacroPrice(item)}
+                    </span>
+                    {item.provenance !== 'unavailable' && (
+                      <span
+                        className={`tabular-nums font-mono text-xs font-semibold ${
+                          isGain
+                            ? 'text-gain-text'
+                            : isLoss
+                              ? 'text-loss-text'
+                              : 'text-secondary'
+                        }`}
+                      >
+                        {formatSignedPercent(item.changePct)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
+        </GlassVessel>
+      </section>
 
-          {/* Live USD/CAD FX Card */}
-          <div className="theme-surface p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Spot USD / CAD FX
-            </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="font-mono text-xl font-semibold tabular-nums text-primary">
-                {effectiveFxRate.toFixed(4)}
-              </span>
-              <span className="rounded border border-subtle bg-elevated px-2 py-0.5 font-mono text-[10px] text-secondary">
-                {fx.source}
-              </span>
-            </div>
-            <div className="mt-1 text-xs text-muted">
-              1 CAD = {(1 / effectiveFxRate).toFixed(4)} USD
-            </div>
-          </div>
-
-          {/* Most Active Sentiment / Buzz */}
-          <div className="theme-surface p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Top Buzz Ticker
-              </span>
-              <Flame className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-            </div>
-            {overview?.mostMentioned?.[0] ? (
-              <button
-                type="button"
-                onClick={() =>
-                  navigate(
-                    `/stock/${encodeURIComponent(overview.mostMentioned[0].symbol)}`,
-                  )
-                }
-                className="mt-2 block w-full text-left"
+      {/* 2. Top Grid: Live Critical Triage Radar + Personal Portfolio Health Orb */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        {/* Critical Triage Radar Strip (7 cols) */}
+        <GlassVessel
+          className="xl:col-span-7"
+          readingWell
+          header={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Radar className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-primary">
+                  Live AI Critical Triage Radar
+                </h2>
+                <GlassBadge
+                  size="xs"
+                  variant="provenance"
+                  value={triageProvenance}
+                />
+              </div>
+              <GlassButton
+                size="xs"
+                variant="subtle"
+                rightIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
+                onClick={() => navigate('/news')}
               >
-                <div className="flex items-baseline justify-between">
-                  <span className="font-mono text-lg font-semibold text-primary">
-                    {overview.mostMentioned[0].symbol}
+                Open Full Radar
+              </GlassButton>
+            </div>
+          }
+        >
+          {triageItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <GlassOrb
+                size="md"
+                tone="accent"
+                pulseBead="gain"
+                label="24/7"
+                sublabel="Sentinel"
+              />
+              <p className="mt-3 text-xs font-medium text-primary">
+                Critical News Sentinel is actively monitoring SEC 8-K, Executive
+                Graph &amp; RSS feeds.
+              </p>
+              <p className="mt-1 text-[11px] text-secondary">
+                High-signal events scoring &ge;40 enter Stage-2 Gemini triage
+                and alert Discord automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {triageItems.slice(0, 4).map((item) => {
+                const isPending = item.analysisStatus === 'pending';
+                return (
+                  <div
+                    key={item.id}
+                    data-testid={`overview-triage-card-${item.id}`}
+                    className="lg-surface lg-surface-subtle rounded-[20px] p-3.5 transition-all"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isPending ? (
+                            <div className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-medium text-accent">
+                              <GlassOrb
+                                size="xs"
+                                sizePx={22}
+                                loading
+                                loadingLabel="Analyzing with Gemini..."
+                              />
+                              <span>Analyzing with Gemini...</span>
+                            </div>
+                          ) : (
+                            <>
+                              <GlassBadge
+                                size="xs"
+                                variant="severity"
+                                value={item.severity}
+                              />
+                              <GlassBadge
+                                size="xs"
+                                variant="impact"
+                                value={item.impactDirection}
+                              />
+                              <GlassBadge
+                                size="xs"
+                                variant="relevancy"
+                                value={item.relevancyScore}
+                              />
+                              {item.surpriseFactor &&
+                                item.surpriseFactor !== 'unknown' && (
+                                  <GlassBadge
+                                    size="xs"
+                                    variant="surprise"
+                                    value={item.surpriseFactor}
+                                  />
+                                )}
+                            </>
+                          )}
+
+                          {item.affectedTickers.map((sym) => (
+                            <button
+                              key={sym}
+                              type="button"
+                              onClick={() =>
+                                navigate(`/stock/${encodeURIComponent(sym)}`)
+                              }
+                              className="rounded-full bg-[var(--glass-fill-elevated)] px-2 py-0.5 font-mono text-[11px] font-bold text-accent hover:underline"
+                            >
+                              {sym}
+                            </button>
+                          ))}
+
+                          {item.matchedEntities.slice(0, 2).map((entity) => (
+                            <GlassBadge
+                              key={entity}
+                              size="xs"
+                              variant="entity"
+                              value={entity}
+                            />
+                          ))}
+                        </div>
+
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1.5 block text-sm font-semibold text-primary hover:text-accent"
+                        >
+                          {item.headline}
+                        </a>
+
+                        {item.whyItMatters && (
+                          <p className="mt-1 text-xs leading-relaxed text-secondary">
+                            {item.whyItMatters}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 text-right font-mono text-[11px] text-muted">
+                        <div>{item.source}</div>
+                        <div className="mt-0.5">
+                          {formatRelativeSeconds(item.createdAt)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </GlassVessel>
+
+        {/* Personal Portfolio Health Orb & Summary Vessel (5 cols) */}
+        <GlassVessel
+          className="xl:col-span-5"
+          readingWell
+          header={
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Briefcase
+                  className="h-4 w-4 text-accent"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-semibold text-primary">
+                  Personal Portfolio &amp; Exposure
+                </h2>
+              </div>
+              <GlassButton
+                size="xs"
+                variant="subtle"
+                rightIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
+                onClick={() => navigate('/portfolio')}
+              >
+                Manage Holdings
+              </GlassButton>
+            </div>
+          }
+        >
+          <div className="flex flex-col items-center gap-4 sm:flex-row">
+            <GlassOrb
+              size="xl"
+              tone={
+                (portfolio?.totalDayChangePct ?? 0) >= 0 ? 'gain' : 'loss'
+              }
+              progress={
+                portfolio && portfolio.totalPositionsCount > 0 ? 100 : 18
+              }
+              pulseBead={
+                (portfolio?.totalDayChangePct ?? 0) >= 0 ? 'gain' : 'loss'
+              }
+              onClick={() => navigate('/portfolio')}
+              ariaLabel="Open Portfolio Tracker"
+              label={
+                portfolio && portfolio.totalPositionsCount > 0
+                  ? formatCurrency(portfolioValuePrimary, primaryCurrency, {
+                      compact: true,
+                    })
+                  : '$0.00'
+              }
+              sublabel={
+                portfolio && portfolio.totalPositionsCount > 0
+                  ? formatSignedPercent(portfolio.totalDayChangePct)
+                  : '0 Positions'
+              }
+            />
+
+            <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
+              <div>
+                <div className="text-[11px] font-medium uppercase tracking-wider text-muted">
+                  Total Portfolio Value ({primaryCurrency} /{' '}
+                  {primaryCurrency === 'CAD' ? 'USD' : 'CAD'})
+                </div>
+                <div className="tabular-nums mt-0.5 font-mono text-lg font-bold text-primary">
+                  {formatCurrency(portfolioValuePrimary, primaryCurrency)}
+                  <span className="ml-2 text-xs font-normal text-secondary">
+                    (
+                    {formatCurrency(
+                      portfolioValueSecondary,
+                      primaryCurrency === 'CAD' ? 'USD' : 'CAD',
+                    )}
+                    )
                   </span>
-                  <span
-                    className={`font-mono text-xs font-medium tabular-nums ${
-                      overview.mostMentioned[0].changePct >= 0
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="lg-surface lg-surface-subtle rounded-[16px] px-3 py-2">
+                  <div className="text-[10px] text-muted">Today&apos;s P&amp;L</div>
+                  <div
+                    className={`tabular-nums font-mono text-xs font-semibold ${
+                      portfolioDayDeltaPrimary >= 0
                         ? 'text-gain-text'
                         : 'text-loss-text'
                     }`}
                   >
-                    {formatSignedPercent(overview.mostMentioned[0].changePct, {
-                      withArrow: true,
-                    })}
-                  </span>
-                </div>
-                <div className="mt-1 text-xs text-secondary">
-                  {overview.mostMentioned[0].articleCount} news stories · Score{' '}
-                  <span className="font-mono">
-                    {overview.mostMentioned[0].sentimentScore.toFixed(2)}
-                  </span>
-                </div>
-              </button>
-            ) : (
-              <div className="mt-2 text-xs text-secondary">
-                Monitoring 100 equities across SEC, RSS &amp; social feeds
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Sector Heatmap */}
-      <section aria-label="Market capitalization sector heatmap">
-        <SectorHeatmap
-          sectors={heatmapSectors}
-          primaryCurrency={primaryCurrency}
-          onSelectTicker={(sym) =>
-            navigate(`/stock/${encodeURIComponent(sym)}`)
-          }
-          isLoading={loadingOverview && heatmapSectors.length === 0}
-        />
-      </section>
-
-      {/* Movers & Sentiment Grid */}
-      <section
-        aria-label="Market movers and sentiment leaders"
-        className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-4"
-      >
-        {/* Top Gainers */}
-        <div className="theme-surface p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Top Gainers
-            </h2>
-            <TrendingUp
-              className="h-4 w-4 text-gain-text"
-              aria-hidden="true"
-            />
-          </div>
-          <div className="space-y-2">
-            {gainers.map((q) => (
-              <button
-                key={q.symbol}
-                type="button"
-                onClick={() =>
-                  navigate(`/stock/${encodeURIComponent(q.symbol)}`)
-                }
-                className="flex min-h-[44px] w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-sm font-semibold text-primary">
-                    {q.symbol}
-                  </div>
-                  <div className="truncate text-[11px] text-muted">
-                    {formatCurrency(
-                      primaryCurrency === 'CAD' ? q.priceCad : q.priceUsd,
+                    {formatSignedDollar(
+                      portfolioDayDeltaPrimary,
                       primaryCurrency,
-                    )}
+                    )}{' '}
+                    ({formatSignedPercent(portfolio?.totalDayChangePct ?? 0)})
                   </div>
                 </div>
-                <span className="font-mono text-xs font-semibold tabular-nums text-gain-text">
-                  {formatSignedPercent(q.changePct, { withArrow: true })}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
 
-        {/* Top Losers */}
-        <div className="theme-surface p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Top Losers
-            </h2>
-            <TrendingDown
-              className="h-4 w-4 text-loss-text"
-              aria-hidden="true"
-            />
-          </div>
-          <div className="space-y-2">
-            {losers.map((q) => (
-              <button
-                key={q.symbol}
-                type="button"
-                onClick={() =>
-                  navigate(`/stock/${encodeURIComponent(q.symbol)}`)
-                }
-                className="flex min-h-[44px] w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-sm font-semibold text-primary">
-                    {q.symbol}
-                  </div>
-                  <div className="truncate text-[11px] text-muted">
-                    {formatCurrency(
-                      primaryCurrency === 'CAD' ? q.priceCad : q.priceUsd,
-                      primaryCurrency,
-                    )}
-                  </div>
-                </div>
-                <span className="font-mono text-xs font-semibold tabular-nums text-loss-text">
-                  {formatSignedPercent(q.changePct, { withArrow: true })}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Most Mentioned in News */}
-        <div className="theme-surface p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Most Mentioned in News
-            </h2>
-            <span className="text-[11px] font-mono text-muted">24H</span>
-          </div>
-          <div className="space-y-2">
-            {(overview?.mostMentioned ?? []).slice(0, 5).map((item) => (
-              <button
-                key={item.symbol}
-                type="button"
-                onClick={() =>
-                  navigate(`/stock/${encodeURIComponent(item.symbol)}`)
-                }
-                className="flex min-h-[44px] w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-sm font-semibold text-primary">
-                    {item.symbol}
-                  </div>
-                  <div className="truncate text-[11px] text-muted">
-                    {item.articleCount} articles
-                  </div>
-                </div>
-                <div className="text-right font-mono text-xs tabular-nums">
+                <div className="lg-surface lg-surface-subtle rounded-[16px] px-3 py-2">
+                  <div className="text-[10px] text-muted">Unrealized Return</div>
                   <div
-                    className={
-                      item.sentimentScore >= 0.15
-                        ? 'text-gain-text'
-                        : item.sentimentScore <= -0.15
-                          ? 'text-loss-text'
-                          : 'text-warn-text'
-                    }
-                  >
-                    Sent {item.sentimentScore >= 0 ? '+' : ''}
-                    {item.sentimentScore.toFixed(2)}
-                  </div>
-                  <div className="text-[11px] text-secondary">
-                    {formatSignedPercent(item.changePct, { withArrow: true })}
-                  </div>
-                </div>
-              </button>
-            ))}
-            {(!overview?.mostMentioned ||
-              overview.mostMentioned.length === 0) && (
-              <p className="py-4 text-xs text-muted">
-                Aggregating breaking stories across tracked equities.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Biggest Sentiment Movers */}
-        <div className="theme-surface p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Sentiment Movers
-            </h2>
-            <span className="text-[11px] font-mono text-muted">DELTA</span>
-          </div>
-          <div className="space-y-2">
-            {(overview?.sentimentMovers ?? []).slice(0, 5).map((item) => (
-              <button
-                key={item.symbol}
-                type="button"
-                onClick={() =>
-                  navigate(`/stock/${encodeURIComponent(item.symbol)}`)
-                }
-                className="flex min-h-[44px] w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-sm font-semibold text-primary">
-                    {item.symbol}
-                  </div>
-                  <div className="truncate text-[11px] text-muted">
-                    {item.mentionCount} mentions
-                  </div>
-                </div>
-                <div className="text-right font-mono text-xs tabular-nums">
-                  <div
-                    className={
-                      item.sentimentDelta >= 0
+                    className={`tabular-nums font-mono text-xs font-semibold ${
+                      (portfolio?.totalUnrealizedGainPct ?? 0) >= 0
                         ? 'text-gain-text'
                         : 'text-loss-text'
-                    }
+                    }`}
                   >
-                    {item.sentimentDelta >= 0 ? '▲ +' : '▼ '}
-                    {item.sentimentDelta.toFixed(2)}
-                  </div>
-                  <div className="text-[11px] text-secondary">
-                    {formatSignedPercent(item.priceChangePct)}
+                    {formatSignedPercent(
+                      portfolio?.totalUnrealizedGainPct ?? 0,
+                    )}
                   </div>
                 </div>
-              </button>
-            ))}
-            {(!overview?.sentimentMovers ||
-              overview.sentimentMovers.length === 0) && (
-              <p className="py-4 text-xs text-muted">
-                Computing social &amp; news sentiment velocity.
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Main Workspace Tabs: Top 100 Equities vs Earnings Calendar */}
-      <section className="theme-surface overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-4 py-3">
-          <div
-            className="inline-flex rounded-md border border-subtle bg-elevated p-0.5"
-            role="tablist"
-            aria-label="Overview table view"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'equities'}
-              onClick={() => setActiveTab('equities')}
-              className={`min-h-[38px] rounded-sm px-3 text-xs font-semibold transition-colors ${
-                activeTab === 'equities'
-                  ? 'bg-accent text-accent-fg'
-                  : 'text-secondary hover:text-primary'
-              }`}
-            >
-              Top 100 Equities ({filteredRows.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'earnings'}
-              onClick={() => setActiveTab('earnings')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-sm px-3 text-xs font-semibold transition-colors ${
-                activeTab === 'earnings'
-                  ? 'bg-accent text-accent-fg'
-                  : 'text-secondary hover:text-primary'
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-              Earnings Calendar ({fallbackEarnings.length})
-            </button>
-          </div>
-
-          {activeTab === 'equities' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={tableQuery}
-                  onChange={(e) => setTableQuery(e.target.value)}
-                  placeholder="Filter symbol or name…"
-                  aria-label="Filter Top 100 equities"
-                  className="h-10 w-48 rounded border border-strong bg-input pl-8 pr-3 text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-56 md:h-9"
-                />
               </div>
 
-              <select
-                value={sectorFilter}
-                onChange={(e) => setSectorFilter(e.target.value)}
-                aria-label="Filter by sector"
-                className="meridian-select h-10 self-center rounded border border-strong bg-input px-2.5 py-0 text-xs leading-[38px] text-primary focus:border-accent focus:outline-none md:h-9 md:leading-[34px]"
-              >
-                <option value="ALL">All Sectors</option>
-                {sectorsList.map((sec) => (
-                  <option key={sec} value={sec}>
-                    {sec}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {activeTab === 'equities' ? (
-          <div>
-            {/* Table Header */}
-            <div className="grid grid-cols-12 items-center border-b border-subtle bg-elevated px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted sm:px-4">
-              <div className="col-span-6 sm:col-span-4 lg:col-span-3">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('symbol')}
-                  className="inline-flex items-center gap-1 hover:text-primary"
-                >
-                  Symbol / Company
-                  <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="col-span-3 text-right sm:col-span-3">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('price')}
-                  className="inline-flex items-center gap-1 hover:text-primary"
-                >
-                  Price (USD / CAD)
-                  <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="col-span-3 text-right sm:col-span-2">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('changePct')}
-                  className="inline-flex items-center gap-1 hover:text-primary"
-                >
-                  Day %
-                  <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="hidden text-right sm:col-span-2 sm:block">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('marketCap')}
-                  className="inline-flex items-center gap-1 hover:text-primary"
-                >
-                  Mkt Cap
-                  <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="hidden text-right lg:col-span-1 lg:block">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('volume')}
-                  className="inline-flex items-center gap-1 hover:text-primary"
-                >
-                  Vol
-                </button>
-              </div>
-              <div className="hidden text-right sm:col-span-1 sm:block">
-                Trend
-              </div>
-            </div>
-
-            {/* Virtualized 100-Row List */}
-            <div
-              ref={scrollContainerRef}
-              className="h-[540px] overflow-y-auto"
-              role="region"
-              aria-label="Virtualized Top 100 equities list"
-            >
-              {filteredRows.length === 0 ? (
-                <div className="py-12 text-center text-sm text-muted">
-                  No equities match your current filter.
+              {portfolio && portfolio.positions.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {portfolio.positions.slice(0, 5).map((pos) => (
+                    <button
+                      key={pos.position.symbol}
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          `/stock/${encodeURIComponent(pos.position.symbol)}`,
+                        )
+                      }
+                      className="rounded-full border border-[var(--glass-border-outer)] bg-[var(--glass-fill-elevated)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-primary hover:border-accent"
+                    >
+                      {pos.position.symbol} • {pos.weightPct.toFixed(0)}%
+                    </button>
+                  ))}
                 </div>
               ) : (
-                <div
-                  style={{
-                    height: `${rowVirtualizer.getTotalSize()}px`,
-                    width: '100%',
-                    position: 'relative',
-                  }}
-                >
-                  {rowVirtualizer.getVirtualItems().map((vRow) => {
-                    const row = filteredRows[vRow.index];
-                    const watched = isWatched(row.symbol);
-                    const flash = flashBySymbol[row.symbol.toUpperCase()];
-                    const isUp = row.changePct > 0.0001;
-                    const isDown = row.changePct < -0.0001;
-                    const deltaClass = isUp
-                      ? 'text-gain-text'
-                      : isDown
-                        ? 'text-loss-text'
-                        : 'text-secondary';
-
-                    return (
-                      <div
-                        key={row.symbol}
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          width: '100%',
-                          height: `${vRow.size}px`,
-                          transform: `translateY(${vRow.start}px)`,
-                        }}
-                        className={`grid grid-cols-12 items-center border-b border-subtle px-3 transition-colors hover:bg-hover sm:px-4 ${
-                          flash === 'up'
-                            ? 'tick-up'
-                            : flash === 'down'
-                              ? 'tick-down'
-                              : ''
-                        }`}
-                      >
-                        {/* Symbol + Watch Star */}
-                        <div className="col-span-6 flex min-w-0 items-center gap-1 sm:col-span-4 sm:gap-2 lg:col-span-3">
-                          <button
-                            type="button"
-                            onClick={() => toggleWatchlist(row.symbol)}
-                            aria-label={
-                              watched
-                                ? `Remove ${row.symbol} from watchlist`
-                                : `Add ${row.symbol} to watchlist`
-                            }
-                            className="-ml-1 inline-flex h-11 w-9 shrink-0 items-center justify-center rounded text-muted hover:bg-elevated hover:text-warn sm:ml-0 sm:h-9 sm:w-9"
-                          >
-                            <Star
-                              className={`h-4 w-4 ${
-                                watched ? 'fill-warn text-warn' : ''
-                              }`}
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              navigate(
-                                `/stock/${encodeURIComponent(row.symbol)}`,
-                              )
-                            }
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-sm font-semibold text-primary">
-                                {row.symbol}
-                              </span>
-                              <span className="hidden rounded-sm bg-elevated px-1.5 py-0.5 text-[10px] text-muted xl:inline">
-                                {row.sector}
-                              </span>
-                            </div>
-                            <div className="truncate text-xs text-secondary">
-                              {row.name}
-                            </div>
-                          </button>
-                        </div>
-
-                        {/* Dual Currency USD + CAD */}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate(`/stock/${encodeURIComponent(row.symbol)}`)
-                          }
-                          className="col-span-3 text-right font-mono tabular-nums sm:col-span-3"
-                        >
-                          <div className="text-xs font-semibold text-primary sm:text-sm">
-                            {primaryCurrency === 'CAD'
-                              ? formatCurrency(row.priceCad, 'CAD')
-                              : formatCurrency(row.priceUsd, 'USD')}
-                          </div>
-                          <div className="text-[11px] text-secondary">
-                            {primaryCurrency === 'CAD'
-                              ? formatCurrency(row.priceUsd, 'USD')
-                              : formatCurrency(row.priceCad, 'CAD')}
-                          </div>
-                        </button>
-
-                        {/* Day Change */}
-                        <div
-                          className={`col-span-3 text-right font-mono text-xs font-semibold tabular-nums sm:col-span-2 ${deltaClass}`}
-                        >
-                          {formatSignedPercent(row.changePct, {
-                            withArrow: true,
-                          })}
-                        </div>
-
-                        {/* Market Cap */}
-                        <div className="hidden text-right font-mono text-xs tabular-nums text-secondary sm:col-span-2 sm:block">
-                          {formatMarketCap(row.marketCapBillions)}
-                        </div>
-
-                        {/* Volume */}
-                        <div className="hidden text-right font-mono text-xs tabular-nums text-muted lg:col-span-1 lg:block">
-                          {row.volume > 0 ? formatVolume(row.volume) : '—'}
-                        </div>
-
-                        {/* Sparkline */}
-                        <div className="hidden justify-end sm:col-span-1 sm:flex">
-                          <Sparkline
-                            data={row.sparkline}
-                            width={62}
-                            height={24}
-                            positive={row.changePct >= 0}
-                            label={`${row.symbol} trend`}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <p className="text-xs text-secondary">
+                  Add your holdings in USD or CAD to prioritize news triage
+                  (+35 pts) and see exact dollar exposure inside Discord alerts.
+                </p>
               )}
             </div>
           </div>
-        ) : (
-          /* Earnings Calendar Tab */
-          <div className="max-h-[540px] overflow-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 border-b border-subtle bg-elevated text-[11px] uppercase tracking-wider text-muted">
-                <tr>
-                  <th className="px-4 py-2.5">Report Date</th>
-                  <th className="px-4 py-2.5">Symbol</th>
-                  <th className="hidden px-4 py-2.5 sm:table-cell">Sector</th>
-                  <th className="px-4 py-2.5">Session</th>
-                  <th className="px-4 py-2.5 text-right">EPS Est.</th>
-                  <th className="hidden px-4 py-2.5 text-right md:table-cell">
-                    Rev Est.
-                  </th>
-                  <th className="px-4 py-2.5 text-right">Price</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-subtle">
-                {fallbackEarnings.map((item) => (
-                  <tr
-                    key={`${item.symbol}-${item.reportDate}`}
-                    onClick={() =>
-                      navigate(`/stock/${encodeURIComponent(item.symbol)}`)
-                    }
-                    className="cursor-pointer transition-colors hover:bg-hover"
-                  >
-                    <td className="px-4 py-3 font-mono text-primary">
-                      {formatDateShort(item.reportDate)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-mono font-semibold text-primary">
-                        {item.symbol}
-                      </div>
-                      <div className="max-w-[180px] truncate text-[11px] text-secondary">
-                        {item.name}
-                      </div>
-                    </td>
-                    <td className="hidden px-4 py-3 text-secondary sm:table-cell">
-                      {item.sector}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="rounded border border-subtle bg-elevated px-2 py-0.5 font-mono text-[10px] font-medium text-secondary">
-                        {item.timing ?? 'TBA'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-primary">
-                      {item.epsEstimate !== undefined &&
-                      item.epsEstimate !== null
-                        ? `$${item.epsEstimate.toFixed(2)}`
-                        : '—'}
-                    </td>
-                    <td className="hidden px-4 py-3 text-right font-mono tabular-nums text-secondary md:table-cell">
-                      {item.revenueEstimateBillions !== undefined &&
-                      item.revenueEstimateBillions !== null
-                        ? `$${item.revenueEstimateBillions.toFixed(1)}B`
-                        : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-primary">
-                      {item.priceUsd
-                        ? formatCurrency(
-                            primaryCurrency === 'CAD'
-                              ? convertUsdToCad(item.priceUsd, effectiveFxRate)
-                              : item.priceUsd,
-                            primaryCurrency,
-                          )
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        </GlassVessel>
+      </div>
+
+      {/* 3. Interactive Liquid Glass BubbleMarketMap */}
+      <section aria-label="Interactive Liquid Glass Bubble Market Map">
+        <BubbleMarketMap
+          items={bubbleMarketItems}
+          mode={bubbleMode}
+          onModeChange={setBubbleMode}
+          primaryCurrency={primaryCurrency}
+          fxRate={effectiveFxRate}
+          watchlistSymbols={Array.from(watchlistSymbolsSet)}
+          onSelect={(item) =>
+            navigate(`/stock/${encodeURIComponent(item.symbol)}`)
+          }
+          title="Liquid Glass Bubble Market Field"
+          subtitle="Focused Top 12 Bellwethers + Custom Watchlist & Portfolio • Hover to expand & inspect dual USD/CAD pricing"
+        />
       </section>
+
+      {/* 4. Upcoming Earnings & Macro Event Countdown Orbs */}
+      <section aria-label="Earnings and Macro Event Countdown Calendar">
+        <GlassVessel
+          padding="md"
+          header={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Calendar
+                  className="h-4 w-4 text-accent"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-semibold text-primary">
+                  Upcoming Earnings &amp; Macro Countdown Orbs
+                </h2>
+              </div>
+              <span className="text-xs text-secondary">
+                FOMC • US CPI • Non-Farm Payrolls • Bank of Canada • Tracked
+                Earnings
+              </span>
+            </div>
+          }
+        >
+          <div
+            data-testid="calendar-countdown-orbs"
+            className="flex items-center gap-4 overflow-x-auto pb-2 pt-1"
+          >
+            {upcomingCountdowns.map((ev) => {
+              const days = ev.daysUntil ?? computeDaysUntil(ev.eventDate);
+              const progressPct = Math.max(8, Math.min(100, 100 - days * 3));
+              const tone =
+                ev.importance === 'CRITICAL'
+                  ? 'warn'
+                  : ev.kind === 'earnings'
+                    ? 'accent'
+                    : 'neutral';
+              return (
+                <div
+                  key={ev.id}
+                  className="flex min-w-[116px] shrink-0 flex-col items-center text-center"
+                >
+                  <GlassOrb
+                    size="lg"
+                    tone={tone}
+                    progress={progressPct}
+                    pulseBead={days <= 2 ? 'warn' : undefined}
+                    onClick={
+                      ev.symbol
+                        ? () =>
+                            navigate(`/stock/${encodeURIComponent(ev.symbol!)}`)
+                        : undefined
+                    }
+                    label={days === 0 ? 'TODAY' : `${days}d`}
+                    sublabel={ev.symbol ?? ev.kind.toUpperCase()}
+                  />
+                  <div className="mt-2 max-w-[124px] truncate text-xs font-semibold text-primary">
+                    {ev.title}
+                  </div>
+                  <div className="font-mono text-[10px] text-secondary">
+                    {formatDateShort(ev.eventDate)}
+                    {ev.eventTimeEt ? ` · ${ev.eventTimeEt}` : ''}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </GlassVessel>
+      </section>
+
+      {/* 5. Session Movers & Focused Universe Reading Well Table */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Top Gainers & Losers Capsules (4 cols) */}
+        <div className="space-y-4 lg:col-span-4">
+          <GlassVessel
+            padding="sm"
+            header={
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                  Session Leaders
+                </span>
+                <TrendingUp className="h-4 w-4 text-gain-text" />
+              </div>
+            }
+          >
+            <div className="space-y-2">
+              {topGainers.map((g) => (
+                <button
+                  key={g.symbol}
+                  type="button"
+                  onClick={() =>
+                    navigate(`/stock/${encodeURIComponent(g.symbol)}`)
+                  }
+                  className="lg-surface lg-surface-subtle flex w-full items-center justify-between rounded-full px-3.5 py-2 text-left transition-colors hover:border-strong"
+                >
+                  <div>
+                    <span className="font-mono text-sm font-bold text-primary">
+                      {g.symbol}
+                    </span>
+                    <span className="ml-2 font-mono text-xs text-secondary">
+                      {formatCurrency(
+                        primaryCurrency === 'CAD' ? g.priceCad : g.priceUsd,
+                        primaryCurrency,
+                      )}
+                    </span>
+                  </div>
+                  <GlassBadge size="xs" tone="gain">
+                    {formatSignedPercent(g.changePct, { withArrow: true })}
+                  </GlassBadge>
+                </button>
+              ))}
+            </div>
+          </GlassVessel>
+
+          <GlassVessel
+            padding="sm"
+            header={
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                  Session Laggards
+                </span>
+                <TrendingDown className="h-4 w-4 text-loss-text" />
+              </div>
+            }
+          >
+            <div className="space-y-2">
+              {topLosers.map((l) => (
+                <button
+                  key={l.symbol}
+                  type="button"
+                  onClick={() =>
+                    navigate(`/stock/${encodeURIComponent(l.symbol)}`)
+                  }
+                  className="lg-surface lg-surface-subtle flex w-full items-center justify-between rounded-full px-3.5 py-2 text-left transition-colors hover:border-strong"
+                >
+                  <div>
+                    <span className="font-mono text-sm font-bold text-primary">
+                      {l.symbol}
+                    </span>
+                    <span className="ml-2 font-mono text-xs text-secondary">
+                      {formatCurrency(
+                        primaryCurrency === 'CAD' ? l.priceCad : l.priceUsd,
+                        primaryCurrency,
+                      )}
+                    </span>
+                  </div>
+                  <GlassBadge size="xs" tone="loss">
+                    {formatSignedPercent(l.changePct, { withArrow: true })}
+                  </GlassBadge>
+                </button>
+              ))}
+            </div>
+          </GlassVessel>
+        </div>
+
+        {/* Tracked Equities Calm Reading Well Table (8 cols) */}
+        <GlassVessel
+          className="lg:col-span-8"
+          readingWell
+          header={
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-primary">
+                  Tracked Equities ({filteredTableRows.length})
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <GlassSegmentedPill
+                  size="sm"
+                  ariaLabel="Universe scope"
+                  options={[
+                    { value: 'focused', label: 'Top 12 + Tracked' },
+                    { value: 'watchlist', label: 'Watchlist' },
+                    { value: 'all', label: 'S&P 100 Catalog' },
+                  ]}
+                  value={universeFilter}
+                  onChange={setUniverseFilter}
+                />
+
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter symbol or sector…"
+                    aria-label="Filter tracked equities"
+                    className="h-8 w-44 rounded-full border border-strong bg-input pl-8 pr-3 text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          }
+        >
+          <div className="max-h-[420px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
+            {filteredTableRows.map((row) => {
+              const watched = isWatched(row.symbol);
+              const flash = flashBySymbol[row.symbol.toUpperCase()] ?? null;
+              return (
+                <div
+                  key={row.symbol}
+                  className={`flex flex-wrap items-center justify-between gap-3 px-2.5 py-2.5 transition-colors hover:bg-[var(--glass-fill-subtle)] ${
+                    flash === 'up'
+                      ? 'tick-up'
+                      : flash === 'down'
+                        ? 'tick-down'
+                        : ''
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleWatchlist(row.symbol)}
+                      aria-label={
+                        watched
+                          ? `Remove ${row.symbol} from watchlist`
+                          : `Add ${row.symbol} to watchlist`
+                      }
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:text-warn"
+                    >
+                      <Star
+                        className={`h-4 w-4 ${
+                          watched ? 'fill-warn text-warn' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/stock/${encodeURIComponent(row.symbol)}`)
+                      }
+                      className="min-w-0 text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-sm font-bold text-primary">
+                          {row.symbol}
+                        </span>
+                        <span className="rounded-full bg-[var(--glass-fill)] px-2 py-0.5 text-[10px] text-secondary">
+                          {row.sector}
+                        </span>
+                        {row.isPortfolio && (
+                          <GlassBadge size="xs" tone="accent">
+                            Owned
+                          </GlassBadge>
+                        )}
+                      </div>
+                      <div className="max-w-[220px] truncate text-xs text-secondary">
+                        {row.name}
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-4">
+                    {row.sparkline.length > 1 && (
+                      <div className="hidden sm:block">
+                        <Sparkline
+                          data={row.sparkline}
+                          width={64}
+                          height={22}
+                          positive={row.changePct >= 0}
+                        />
+                      </div>
+                    )}
+
+                    <div className="hidden text-right font-mono text-xs text-secondary md:block">
+                      {formatMarketCap(row.marketCapBillions)}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/stock/${encodeURIComponent(row.symbol)}`)
+                      }
+                      className="text-right"
+                    >
+                      {row.provenance === 'unavailable' ? (
+                        <GlassBadge
+                          size="xs"
+                          variant="provenance"
+                          value="unavailable"
+                        />
+                      ) : (
+                        <DualPrice
+                          priceUsd={row.priceUsd}
+                          fxRate={effectiveFxRate}
+                          primaryCurrency={primaryCurrency}
+                          changePct={row.changePct}
+                          changeUsd={row.changeUsd}
+                          size="sm"
+                          layout="stacked"
+                          flashDirection={flash}
+                          isStale={row.isStale}
+                        />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </GlassVessel>
+      </div>
     </div>
   );
 };

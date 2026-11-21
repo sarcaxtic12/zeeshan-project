@@ -10,7 +10,6 @@ const REALTIME_PUBSUB_CHANNEL = 'meridian:realtime';
 
 interface WsClientMeta {
   ws: WebSocket;
-  userId?: string;
   subscriptions: Set<string>;
   isAlive: boolean;
 }
@@ -18,16 +17,12 @@ interface WsClientMeta {
 interface SseClientMeta {
   id: string;
   res: Response;
-  userId?: string;
   subscriptions: Set<string>;
 }
 
 interface PubSubEnvelope {
   originId: string;
-  target:
-    | { kind: 'all' }
-    | { kind: 'symbol'; symbol: string }
-    | { kind: 'user'; userId: string };
+  target: { kind: 'all' } | { kind: 'symbol'; symbol: string };
   message: WsServerMessage;
 }
 
@@ -55,8 +50,8 @@ function filterMessageForSubscriptions(
   if (subscriptions.size === 0) {
     return message;
   }
-  if (message.type === 'quote_update') {
-    const filteredQuotes = message.quotes.filter((q) =>
+  if (message.type === 'quote') {
+    const filteredQuotes = message.data.filter((q) =>
       subscriptions.has(q.symbol.toUpperCase()),
     );
     if (filteredQuotes.length === 0) {
@@ -64,10 +59,10 @@ function filterMessageForSubscriptions(
     }
     return {
       ...message,
-      quotes: filteredQuotes,
+      data: filteredQuotes,
     };
   }
-  if (message.type === 'news_available') {
+  if (message.type === 'news') {
     const matchingTickers = message.tickers.filter((t) =>
       subscriptions.has(t.toUpperCase()),
     );
@@ -90,7 +85,10 @@ export function createRealtimeHub(
   const dispatchLocalAll = (message: WsServerMessage): void => {
     for (const meta of wsClients.values()) {
       if (meta.ws.readyState !== WebSocket.OPEN) continue;
-      const payload = filterMessageForSubscriptions(message, meta.subscriptions);
+      const payload = filterMessageForSubscriptions(
+        message,
+        meta.subscriptions,
+      );
       if (!payload) continue;
       try {
         meta.ws.send(JSON.stringify(payload));
@@ -141,35 +139,6 @@ export function createRealtimeHub(
     }
   };
 
-  const dispatchLocalUser = (
-    userId: string,
-    message: WsServerMessage,
-  ): void => {
-    const serialized = JSON.stringify(message);
-
-    for (const meta of wsClients.values()) {
-      if (meta.ws.readyState !== WebSocket.OPEN) continue;
-      if (meta.userId === userId) {
-        try {
-          meta.ws.send(serialized);
-        } catch {
-          // Ignore send errors
-        }
-      }
-    }
-
-    for (const sse of sseClients.values()) {
-      if (sse.res.writableEnded) continue;
-      if (sse.userId === userId) {
-        try {
-          sse.res.write(`data: ${serialized}\n\n`);
-        } catch {
-          sseClients.delete(sse.id);
-        }
-      }
-    }
-  };
-
   if (cache) {
     void cache
       .subscribe(REALTIME_PUBSUB_CHANNEL, (raw) => {
@@ -181,8 +150,6 @@ export function createRealtimeHub(
           dispatchLocalAll(envelope.message);
         } else if (envelope.target.kind === 'symbol') {
           dispatchLocalSymbol(envelope.target.symbol, envelope.message);
-        } else if (envelope.target.kind === 'user') {
-          dispatchLocalUser(envelope.target.userId, envelope.message);
         }
       })
       .then((unsub) => {
@@ -194,18 +161,11 @@ export function createRealtimeHub(
   }
 
   wss.on('connection', (ws: WebSocket, req?: IncomingMessage) => {
-    let userId: string | undefined;
     let initialSymbols = new Set<string>();
 
     if (req?.url) {
       try {
         const parsed = new URL(req.url, 'http://localhost');
-        const qUserId =
-          parsed.searchParams.get('userId') ??
-          parsed.searchParams.get('clientId');
-        if (qUserId && qUserId.trim().length > 0) {
-          userId = qUserId.trim();
-        }
         initialSymbols = parseSymbolsList(parsed.searchParams.get('symbols'));
       } catch {
         // Ignore malformed URL query
@@ -214,13 +174,11 @@ export function createRealtimeHub(
 
     const meta: WsClientMeta = {
       ws,
-      userId,
       subscriptions: initialSymbols,
       isAlive: true,
     };
     wsClients.set(ws, meta);
 
-    // Send immediate welcome heartbeat so client knows connection is live
     try {
       const hello: WsServerMessage = {
         type: 'heartbeat',
@@ -347,15 +305,6 @@ export function createRealtimeHub(
       });
     },
 
-    sendToUser(userId: string, message: WsServerMessage): void {
-      dispatchLocalUser(userId, message);
-      publishRemote({
-        originId: instanceId,
-        target: { kind: 'user', userId },
-        message,
-      });
-    },
-
     getClientCount(): number {
       return wsClients.size + sseClients.size;
     },
@@ -368,20 +317,12 @@ export function createRealtimeHub(
       res.flushHeaders?.();
 
       const id = crypto.randomUUID();
-      const rawUserId =
-        (typeof req.query.userId === 'string' && req.query.userId.trim()) ||
-        (typeof req.query.clientId === 'string' &&
-          req.query.clientId.trim()) ||
-        (typeof req.headers['x-client-id'] === 'string' &&
-          req.headers['x-client-id'].trim()) ||
-        undefined;
       const rawSymbols =
         typeof req.query.symbols === 'string' ? req.query.symbols : undefined;
 
       const meta: SseClientMeta = {
         id,
         res,
-        userId: rawUserId,
         subscriptions: parseSymbolsList(rawSymbols),
       };
       sseClients.set(id, meta);

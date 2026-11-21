@@ -33,8 +33,14 @@ export class FinnhubMarketAdapter {
   }
 
   async fetchQuote(profile: CompanyProfile): Promise<RawQuote> {
-    if (profile.isBenchmark || profile.symbol.startsWith('^')) {
-      throw new Error(`Finnhub stock quote skipped for index ${profile.symbol}`);
+    if (
+      profile.isBenchmark ||
+      profile.symbol.startsWith('^') ||
+      profile.symbol.endsWith('.TO')
+    ) {
+      throw new Error(
+        `Finnhub free US stock quote skipped for ${profile.symbol}`,
+      );
     }
 
     const url = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(profile.symbol)}&token=${encodeURIComponent(this.apiKey)}`;
@@ -64,6 +70,7 @@ export class FinnhubMarketAdapter {
 
     return {
       symbol: profile.symbol,
+      name: profile.name,
       priceUsd: data.c,
       changeUsd,
       changePct,
@@ -72,6 +79,8 @@ export class FinnhubMarketAdapter {
       highUsd: typeof data.h === 'number' && data.h > 0 ? data.h : data.c,
       lowUsd: typeof data.l === 'number' && data.l > 0 ? data.l : data.c,
       volume: 0,
+      currency: 'USD',
+      nativePrice: data.c,
       updatedAt:
         typeof data.t === 'number' && data.t > 0
           ? new Date(data.t * 1000).toISOString()
@@ -86,10 +95,12 @@ export class FinnhubMarketAdapter {
     profile: CompanyProfile,
     years = 5,
   ): Promise<OhlcvBar[]> {
-    if (profile.isBenchmark || profile.symbol.startsWith('^')) {
-      throw new Error(
-        `Finnhub candle skipped for index ${profile.symbol}`,
-      );
+    if (
+      profile.isBenchmark ||
+      profile.symbol.startsWith('^') ||
+      profile.symbol.endsWith('.TO')
+    ) {
+      throw new Error(`Finnhub candle skipped for ${profile.symbol}`);
     }
 
     const toSec = Math.floor(Date.now() / 1000);
@@ -118,6 +129,7 @@ export class FinnhubMarketAdapter {
         low: data.l?.[i] ?? close,
         close,
         volume: Math.max(0, Math.round(data.v?.[i] ?? 0)),
+        dataSource: 'finnhub',
       });
     }
     return bars;

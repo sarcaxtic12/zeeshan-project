@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
+import { GlassButton } from '../glass';
 import {
   getApiStatusSnapshot,
   subscribeApiStatus,
@@ -41,34 +42,34 @@ export const OfflineBanner: React.FC<OfflineBannerProps> = ({
   }
 
   const label = !isOnline
-    ? 'Offline mode — showing cached market data.'
+    ? 'Offline mode — showing last real cached SQLite snapshot.'
     : apiStatus.isDegraded
-      ? `Live feed unreachable — showing cached snapshot${
+      ? `Live feed unreachable — showing real cached snapshot${
           apiStatus.lastFallbackAt
             ? ` (${formatRelativeSeconds(apiStatus.lastFallbackAt)})`
             : ''
         }.`
-      : 'Market quotes are delayed / using fallback feed.';
+      : 'Market quotes are cached from last active session.';
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-xs text-warn-text"
+      className="lg-surface my-2 flex flex-wrap items-center justify-between gap-2 rounded-full border-[var(--warn-border)] bg-[var(--warn-glass)] px-4 py-2 text-xs text-[var(--warn-text)]"
     >
       <div className="flex items-center gap-2">
         <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="font-medium">{label}</span>
       </div>
       {onRetry && (
-        <button
-          type="button"
+        <GlassButton
+          size="xs"
+          variant="warn"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded border border-warn/40 bg-surface px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-hover"
+          leftIcon={<RefreshCw className="h-3 w-3" aria-hidden="true" />}
         >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
           Retry
-        </button>
+        </GlassButton>
       )}
     </div>
   );

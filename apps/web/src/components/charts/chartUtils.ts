@@ -115,7 +115,11 @@ export function scaleLinear(
 /**
  * Compute evenly spaced, human-readable axis ticks for [min, max].
  */
-export function computeNiceTicks(min: number, max: number, targetCount = 5): number[] {
+export function computeNiceTicks(
+  min: number,
+  max: number,
+  targetCount = 5,
+): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return [0];
   let lo = Math.min(min, max);
   let hi = Math.max(min, max);
@@ -173,7 +177,9 @@ export function buildAreaPath(
   points: ReadonlyArray<Point2D>,
   baselineY: number,
 ): string {
-  const valid = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  const valid = points.filter(
+    (p) => Number.isFinite(p.x) && Number.isFinite(p.y),
+  );
   if (valid.length < 2) return '';
   const line = buildPolylinePath(valid);
   const last = valid[valid.length - 1];
@@ -182,14 +188,18 @@ export function buildAreaPath(
 }
 
 /**
- * Build a closed confidence/percentile cone path between upper and lower edges.
+ * Build a closed band path between upper and lower edges.
  */
 export function buildBandPath(
   upper: ReadonlyArray<Point2D>,
   lower: ReadonlyArray<Point2D>,
 ): string {
-  const validUpper = upper.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-  const validLower = lower.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  const validUpper = upper.filter(
+    (p) => Number.isFinite(p.x) && Number.isFinite(p.y),
+  );
+  const validLower = lower.filter(
+    (p) => Number.isFinite(p.x) && Number.isFinite(p.y),
+  );
   if (validUpper.length < 2 || validLower.length < 2) return '';
 
   const top = buildPolylinePath(validUpper);
@@ -202,7 +212,7 @@ export function buildBandPath(
 }
 
 /**
- * Squarified treemap layout (Bruls, Huizing, van Wijk) returning exact pixel bounds.
+ * Squarified treemap layout helper for institutional fund concentration views.
  */
 export function squarifyTreemap<T>(
   items: ReadonlyArray<TreemapItem<T>>,
@@ -253,7 +263,7 @@ export function squarifyTreemap<T>(
   let ry = y;
   let rw = width;
   let rh = height;
-  let remaining = [...scaled];
+  const remaining = [...scaled];
 
   while (remaining.length > 0) {
     const horizontalCut = rw >= rh;
@@ -279,7 +289,8 @@ export function squarifyTreemap<T>(
       const stripWidth = rh > 0 ? rowArea / rh : rw;
       let cy = ry;
       for (const item of row) {
-        const rectHeight = stripWidth > 0 ? item.area / stripWidth : rh / row.length;
+        const rectHeight =
+          stripWidth > 0 ? item.area / stripWidth : rh / row.length;
         results.push({
           id: item.id,
           value: item.value,
@@ -297,7 +308,8 @@ export function squarifyTreemap<T>(
       const stripHeight = rw > 0 ? rowArea / rw : rh;
       let cx = rx;
       for (const item of row) {
-        const rectWidth = stripHeight > 0 ? item.area / stripHeight : rw / row.length;
+        const rectWidth =
+          stripHeight > 0 ? item.area / stripHeight : rw / row.length;
         results.push({
           id: item.id,
           value: item.value,
@@ -317,9 +329,6 @@ export function squarifyTreemap<T>(
   return results;
 }
 
-/**
- * Format an axis tick price in USD or CAD compactly with tabular accuracy.
- */
 export function formatAxisMoney(
   amountUsd: number,
   currency: CurrencyCode,
@@ -336,9 +345,6 @@ export function formatAxisMoney(
   });
 }
 
-/**
- * Format short calendar date label for chart X-axis.
- */
 export function formatAxisDate(dateStr: string, includeTime = false): string {
   const parsed = Date.parse(dateStr);
   if (!Number.isFinite(parsed)) return dateStr;
@@ -361,20 +367,22 @@ export function formatLongDate(dateStr: string): string {
 }
 
 export const TABULAR_STYLE: React.CSSProperties = {
-  fontVariantNumeric: 'tabular-nums',
-  fontFeatureSettings: "'tnum' 1",
+  fontVariantNumeric: 'tabular-nums lining-nums',
+  fontFeatureSettings: "'tnum' 1, 'lnum' 1",
 };
 
 export const SURFACE_CARD_STYLE: React.CSSProperties = {
-  backgroundColor: 'var(--bg-surface)',
-  borderColor: 'var(--border-subtle)',
+  backgroundColor: 'var(--glass-fill)',
+  borderColor: 'var(--glass-border-outer)',
   color: 'var(--text-primary)',
+  borderRadius: 'var(--radius-vessel)',
 };
 
 export const ELEVATED_CARD_STYLE: React.CSSProperties = {
-  backgroundColor: 'var(--bg-elevated)',
-  borderColor: 'var(--border-subtle)',
+  backgroundColor: 'var(--glass-fill-elevated)',
+  borderColor: 'var(--glass-border-outer)',
   color: 'var(--text-primary)',
+  borderRadius: 'var(--radius-well)',
 };
 
 export function ChartSkeleton({
@@ -387,8 +395,7 @@ export function ChartSkeleton({
   return React.createElement(
     'div',
     {
-      className: 'rounded border p-4',
-      style: SURFACE_CARD_STYLE,
+      className: 'lg-surface rounded-[28px] p-5',
       role: 'status',
       'aria-label': label,
     },
@@ -396,17 +403,16 @@ export function ChartSkeleton({
       'div',
       { className: 'mb-4 flex items-center justify-between gap-3' },
       React.createElement('div', {
-        className: 'h-5 w-48 skeleton-shimmer rounded-sm',
+        className: 'h-5 w-48 skeleton-shimmer rounded-full',
       }),
       React.createElement('div', {
-        className: 'h-7 w-64 skeleton-shimmer rounded-sm',
+        className: 'h-7 w-64 skeleton-shimmer rounded-full',
       }),
     ),
     React.createElement('div', {
-      className: 'w-full skeleton-shimmer rounded border',
+      className: 'w-full skeleton-shimmer rounded-[18px]',
       style: {
         height,
-        borderColor: 'var(--border-subtle)',
       },
     }),
   );

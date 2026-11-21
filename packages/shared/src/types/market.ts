@@ -1,6 +1,18 @@
+export type DataProvenance = 'live' | 'cached' | 'unavailable';
+
 export type ChartRange = '1D' | '5D' | '1M' | '6M' | 'YTD' | '1Y' | '5Y' | 'MAX';
 
 export type MarketSession = 'pre' | 'open' | 'after' | 'closed';
+
+export type MacroCategory =
+  | 'index'
+  | 'yield'
+  | 'volatility'
+  | 'commodity'
+  | 'fx'
+  | 'crypto';
+
+export type MacroUnit = 'pts' | '%' | 'USD';
 
 export interface CompanyProfile {
   symbol: string;
@@ -10,13 +22,20 @@ export interface CompanyProfile {
   cik: string;
   description: string;
   aliases: string[];
-  baselinePrice: number;
+  /**
+   * Static reference metadata only; NEVER used to fabricate quotes or chart bars.
+   */
+  baselinePrice?: number;
   marketCapBillions: number;
   peRatio: number | null;
   dividendYield: number;
   fiftyTwoWeekLow: number;
   fiftyTwoWeekHigh: number;
   nextEarningsDate: string | null;
+  exchange?: string;
+  currency?: 'USD' | 'CAD';
+  isCustom?: boolean;
+  isTop12?: boolean;
   logoUrl?: string;
   isBenchmark?: boolean;
 }
@@ -37,7 +56,11 @@ export interface Quote {
   avgVolume?: number;
   marketCapBillions?: number;
   fxRate: number;
+  currency?: 'USD' | 'CAD';
+  nativePrice?: number;
   updatedAt: string;
+  asOf: string;
+  provenance: DataProvenance;
   isStale: boolean;
   source: string;
   sparkline?: number[];
@@ -49,8 +72,41 @@ export interface FxRate {
   quote: 'CAD';
   rate: number;
   updatedAt: string;
+  asOf: string;
+  provenance: DataProvenance;
   source: string;
   isStale: boolean;
+}
+
+export interface MacroSymbolDefinition {
+  symbol: string;
+  label: string;
+  shortLabel: string;
+  category: MacroCategory;
+  unit: MacroUnit;
+  description: string;
+}
+
+export interface MacroQuote {
+  symbol: string;
+  label: string;
+  shortLabel?: string;
+  category: MacroCategory;
+  price: number;
+  change: number;
+  changePct: number;
+  unit: MacroUnit;
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
+}
+
+export interface MacroPulseResponse {
+  quotes: MacroQuote[];
+  fx: FxRate;
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
 }
 
 export interface OhlcvBar {
@@ -63,6 +119,7 @@ export interface OhlcvBar {
   volume: number;
   sma50?: number | null;
   sma200?: number | null;
+  dataSource?: string;
 }
 
 export interface DrawdownSegment {
@@ -87,17 +144,48 @@ export interface ChartStats {
   endPrice: number;
 }
 
+export type ChartCatalystKind =
+  | 'sec_8k'
+  | 'insider_buy'
+  | 'critical_news'
+  | 'high_news'
+  | 'price_anomaly';
+
+export interface ChartCatalystMarker {
+  id: string;
+  date: string;
+  timestamp?: number;
+  symbol: string;
+  kind: ChartCatalystKind;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+  title: string;
+  summary?: string | null;
+  impactDirection?: 'bullish' | 'bearish' | 'mixed' | 'uncertain';
+  url?: string | null;
+  triageId?: string | null;
+  filingId?: string | null;
+}
+
+/**
+ * Alias for compatibility with components referencing CatalystMarker.
+ */
+export type CatalystMarker = ChartCatalystMarker;
+
 export interface HistoryResponse {
   symbol: string;
   range: ChartRange;
   interval: '5m' | '15m' | '1h' | '1d';
-  currency: 'USD';
+  currency: 'USD' | 'CAD';
   fxRate: number;
   bars: OhlcvBar[];
   stats: ChartStats;
   drawdowns: DrawdownSegment[];
+  catalysts?: ChartCatalystMarker[];
+  provenance: DataProvenance;
+  asOf: string;
   updatedAt: string;
   isStale?: boolean;
+  dataSource?: string;
 }
 
 export interface CompareSeriesPoint {
@@ -119,6 +207,8 @@ export interface CompareResponse {
   range: ChartRange;
   symbols: string[];
   series: CompareSeries[];
+  provenance: DataProvenance;
+  asOf: string;
   updatedAt: string;
 }
 
@@ -134,7 +224,7 @@ export interface MarketStatusInfo {
   holidayName?: string | null;
 }
 
-export interface HeatmapStock {
+export interface BubbleMarketStock {
   symbol: string;
   name: string;
   sector: string;
@@ -142,13 +232,38 @@ export interface HeatmapStock {
   priceCad: number;
   changePct: number;
   marketCapBillions: number;
+  isTop12?: boolean;
+  isWatchlist?: boolean;
+  isPortfolio?: boolean;
+  isCustom?: boolean;
+  provenance: DataProvenance;
 }
 
-export interface HeatmapSector {
+export interface MarketSectorAggregate {
   sector: string;
   totalMarketCapBillions: number;
   avgChangePct: number;
-  stocks: HeatmapStock[];
+  stocks: BubbleMarketStock[];
+}
+
+export type AnomalyTriggerReason = 'pct_move' | 'relative_volume' | 'both';
+
+export interface PriceAnomalyEvent {
+  id: string;
+  symbol: string;
+  windowMinutes: number;
+  priceStartUsd: number;
+  priceCurrentUsd: number;
+  pctMove: number;
+  relativeVolume: number;
+  zScore: number | null;
+  direction: 'up' | 'down';
+  triggeredBy: AnomalyTriggerReason;
+  detectedAt: string;
+  asOf: string;
+  provenance: DataProvenance;
+  triageId?: string | null;
+  explanation?: string | null;
 }
 
 export interface SentimentMover {
@@ -161,11 +276,13 @@ export interface SentimentMover {
 }
 
 export interface MarketOverview {
-  benchmark: Quote;
+  benchmark: Quote | null;
   marketStatus: MarketStatusInfo;
   fx: FxRate;
+  macro?: MacroQuote[];
   gainers: Quote[];
   losers: Quote[];
+  trackedQuotes?: Quote[];
   mostMentioned: Array<{
     symbol: string;
     name: string;
@@ -173,20 +290,61 @@ export interface MarketOverview {
     sentimentScore: number;
     changePct: number;
   }>;
-  sentimentMovers: SentimentMover[];
-  sectors: HeatmapSector[];
+  sentimentMovers?: SentimentMover[];
+  sectors: MarketSectorAggregate[];
+  provenance: DataProvenance;
+  asOf: string;
   updatedAt: string;
 }
 
-export interface EarningsCalendarItem {
-  symbol: string;
+export interface ExecutiveEntity {
   name: string;
-  sector: string;
-  reportDate: string;
-  fiscalQuarter?: string;
-  timing?: 'BMO' | 'AMC' | 'TBA';
-  epsEstimate?: number | null;
-  revenueEstimateBillions?: number | null;
-  priceUsd?: number;
-  changePct?: number;
+  aliases: string[];
+  role: string;
+  tickers: string[];
+  sensitivity: number;
+}
+
+export interface SupplyChainEntity {
+  entity: string;
+  aliases: string[];
+  category: string;
+  tickers: string[];
+  sensitivity: number;
+}
+
+export interface ProductEntity {
+  name: string;
+  aliases: string[];
+  tickers: string[];
+  sensitivity: number;
+}
+
+export type RegulatoryMacroCategory =
+  | 'regulatory'
+  | 'legal'
+  | 'macro'
+  | 'geopolitical'
+  | 'trade';
+
+export interface RegulatoryMacroEntity {
+  phrase: string;
+  aliases: string[];
+  category: RegulatoryMacroCategory;
+  tickers: string[];
+  sensitivity: number;
+}
+
+export interface EntityGraphData {
+  executives: ExecutiveEntity[];
+  supplyChain: SupplyChainEntity[];
+  products: ProductEntity[];
+  regulatoryMacro: RegulatoryMacroEntity[];
+}
+
+export interface TickerEntityMatches {
+  executives: ExecutiveEntity[];
+  supplyChain: SupplyChainEntity[];
+  products: ProductEntity[];
+  regulatoryMacro: RegulatoryMacroEntity[];
 }

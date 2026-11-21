@@ -1,66 +1,220 @@
-import type { ChartRange } from './market.js';
+import type { ChartRange, DataProvenance } from './market.js';
 
-export type ThemeMode = 'system' | 'dark' | 'light';
+export type ThemeMode = 'daylight' | 'twilight' | 'system';
+
+export type GlassQualityTier = 'auto' | 'ultra' | 'balanced' | 'reduced';
 
 export type CurrencyCode = 'USD' | 'CAD';
+
+export type DiscordAlertProfile =
+  | 'critical_only'
+  | 'high_signal'
+  | 'broad_pulse'
+  | 'custom';
+
+export interface DiscordCategoryToggles {
+  executive: boolean;
+  sec_8k: boolean;
+  anomaly: boolean;
+  supply_chain: boolean;
+  macro: boolean;
+  insiders: boolean;
+  earnings: boolean;
+}
+
+export interface AppSettings {
+  theme: ThemeMode;
+  glassQuality: GlassQualityTier;
+  primaryCurrency: CurrencyCode;
+  defaultChartRange: ChartRange;
+  showMovingAverages: boolean;
+  showDrawdowns: boolean;
+  showCatalystMarkers: boolean;
+  discordAlertProfile: DiscordAlertProfile;
+  discordCategories: DiscordCategoryToggles;
+  quietHoursEnabled: boolean;
+  quietHoursStartEt: string; // 'HH:MM', e.g., '23:00'
+  quietHoursEndEt: string; // 'HH:MM', e.g., '07:00'
+  quietHoursAllowCritical: boolean;
+  anomalyPctThreshold: number; // default 2.5
+  anomalyRelVolThreshold: number; // default 3.0
+  updatedAt: string;
+}
+
+export type WatchlistAlertSensitivity = 'siren' | 'normal' | 'silent';
 
 export interface WatchlistItem {
   symbol: string;
   sortOrder: number;
+  notes?: string | null;
+  isCustom: boolean;
+  alertSensitivity: WatchlistAlertSensitivity;
   addedAt: string;
-  notes?: string;
+}
+
+export interface PortfolioPosition {
+  id: string;
+  symbol: string;
+  shares: number;
+  avgCost: number;
+  costCurrency: CurrencyCode;
+  notes?: string | null;
+  updatedAt: string;
+}
+
+export interface PortfolioPositionMetrics {
+  position: PortfolioPosition;
+  currentPriceUsd: number | null;
+  currentPriceCad: number | null;
+  costBasisUsd: number;
+  costBasisCad: number;
+  marketValueUsd: number | null;
+  marketValueCad: number | null;
+  unrealizedGainUsd: number | null;
+  unrealizedGainCad: number | null;
+  unrealizedGainPct: number | null;
+  dayChangeUsd: number | null;
+  dayChangeCad: number | null;
+  dayChangePct: number | null;
+  weightPct: number;
+  provenance: DataProvenance;
+}
+
+export interface PortfolioSummary {
+  positions: PortfolioPositionMetrics[];
+  totalCostBasisUsd: number;
+  totalCostBasisCad: number;
+  totalMarketValueUsd: number;
+  totalMarketValueCad: number;
+  totalUnrealizedGainUsd: number;
+  totalUnrealizedGainCad: number;
+  totalUnrealizedGainPct: number;
+  totalDayChangeUsd: number;
+  totalDayChangeCad: number;
+  totalDayChangePct: number;
+  fxRate: number;
+  pricedPositionsCount: number;
+  totalPositionsCount: number;
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
+}
+
+export interface CustomWatchTopic {
+  id: string;
+  query: string;
+  linkedTickers: string[];
+  severityBoost: number;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export type NoiseBlocklistKind = 'domain' | 'title_regex' | 'source';
+
+export interface NoiseBlocklistEntry {
+  id: string;
+  kind: NoiseBlocklistKind;
+  pattern: string;
+  reason?: string | null;
+  hitCount: number;
+  createdAt: string;
 }
 
 export type AlertRuleType =
   | 'price_above'
   | 'price_below'
   | 'pct_move'
-  | 'breaking_news'
-  | 'insider_trade'
-  | 'congress_trade'
-  | 'sentiment_flip';
-
-export type AlertChannel = 'in_app' | 'web_push';
+  | 'critical_news'
+  | 'sec_8k'
+  | 'insider_cluster'
+  | 'price_anomaly';
 
 export interface AlertRule {
   id: string;
-  userId: string;
   symbol: string;
   type: AlertRuleType;
   threshold?: number | null;
   enabled: boolean;
-  channels: AlertChannel[];
+  notifyDiscord: boolean;
   createdAt: string;
   lastTriggeredAt?: string | null;
 }
 
+export type AlertEventSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
+
 export interface AlertEvent {
   id: string;
-  ruleId: string;
-  userId: string;
+  ruleId?: string | null;
+  triageId?: string | null;
   symbol: string;
-  type: AlertRuleType;
+  severity: AlertEventSeverity;
   title: string;
-  message: string;
+  body: string;
+  discordMessageId?: string | null;
+  discordChannelId?: string | null;
+  isRead: boolean;
   triggeredAt: string;
-  read: boolean;
-  metadata?: Record<string, unknown>;
 }
 
-export interface UserSettings {
-  theme: ThemeMode;
-  primaryCurrency: CurrencyCode;
-  defaultChartRange: ChartRange;
-  showMovingAverages: boolean;
-  showDrawdowns: boolean;
-  pushNotificationsEnabled: boolean;
-  reducedMotionOverride?: boolean;
+export interface UnlockStatus {
+  gateEnabled: boolean;
+  unlocked: boolean;
 }
 
-export interface AuthUser {
-  id: string;
-  email?: string | null;
-  displayName: string;
-  isGuest: boolean;
-  createdAt: string;
+export type GeminiQuotaBucket =
+  | 'triage'
+  | 'chat'
+  | 'discord_cmd'
+  | 'anomaly_search';
+
+export interface GeminiQuotaStatus {
+  datePt: string;
+  resetsAtIso: string;
+  resetCountdownSec: number;
+  triageModel: string;
+  chatModel: string;
+  triageUsedToday: number;
+  triageCapDaily: number;
+  chatUsedToday: number;
+  chatCapDaily: number;
+  totalUsedToday: number;
+  totalCapDaily: number;
+  rpmUsedLastMinute: number;
+  maxRpm: number;
+  triageRemainingPct: number;
+  chatRemainingPct: number;
+  chatPausedForTriageProtection: boolean;
+  rateLimitErrorsToday: number;
+  updatedAt: string;
+}
+
+export interface FeedFreshnessEntry {
+  name: string;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastErrorMessage?: string | null;
+  consecutiveErrors: number;
+  status: 'healthy' | 'degraded' | 'unavailable';
+}
+
+export interface ServerHealthMetrics {
+  ok: boolean;
+  uptimeSec: number;
+  nodeVersion: string;
+  memoryRssBytes: number;
+  memoryHeapUsedBytes: number;
+  memoryHeapTotalBytes: number;
+  cpuLoadAvg1m: number;
+  eventLoopLagMs: number;
+  dbOk: boolean;
+  dbSizeBytes: number;
+  lastBackupAt: string | null;
+  lastBackupFile: string | null;
+  discordEnabled: boolean;
+  discordConnected: boolean;
+  discordLatencyMs: number | null;
+  trackedTickersCount: number;
+  feeds: FeedFreshnessEntry[];
+  quota: GeminiQuotaStatus;
+  checkedAt: string;
 }

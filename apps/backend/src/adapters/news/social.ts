@@ -1,13 +1,11 @@
-import { getTickerProfile, type NewsArticle } from '@meridian/shared';
-import type { AppConfig } from '../../config.js';
 import {
   clampScore,
-  normalizeBreakdownPcts,
   round4,
   scoreFinancialSentiment,
   scoreToLabel,
 } from '../../pipelines/news/sentiment.js';
 import type {
+  NewsAdapterConfigLike,
   SocialSentimentAdapter,
   SocialSentimentSourceData,
 } from './types.js';
@@ -91,7 +89,6 @@ export function parseStockTwitsPayload(
     bearishPct,
     mentionCount: total,
     updatedAt: now.toISOString(),
-    isFallback: false,
   };
 }
 
@@ -116,7 +113,8 @@ export function parseRedditSearchPayload(
     if (!text) continue;
 
     const scored = scoreFinancialSentiment(text);
-    const engagementWeight = 1 + Math.log1p(Math.max(0, post.score ?? 1)) * 0.25;
+    const engagementWeight =
+      1 + Math.log1p(Math.max(0, post.score ?? 1)) * 0.25;
     weightedSum += scored.sentimentScore * engagementWeight;
     totalWeight += engagementWeight;
 
@@ -128,7 +126,9 @@ export function parseRedditSearchPayload(
   const total = bullish + bearish + neutral;
   if (total === 0) return null;
 
-  const avgScore = round4(clampScore(totalWeight > 0 ? weightedSum / totalWeight : 0));
+  const avgScore = round4(
+    clampScore(totalWeight > 0 ? weightedSum / totalWeight : 0),
+  );
   const bullishPct = Math.round((bullish / total) * 100);
   const bearishPct = Math.round((bearish / total) * 100);
   const neutralPct = Math.max(0, 100 - bullishPct - bearishPct);
@@ -142,67 +142,7 @@ export function parseRedditSearchPayload(
     bearishPct,
     mentionCount: total,
     updatedAt: now.toISOString(),
-    isFallback: false,
   };
-}
-
-function deterministicHash(input: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return Math.abs(h);
-}
-
-export function buildFallbackSocialBreakdowns(
-  symbol: string,
-  newsArticles: readonly NewsArticle[] = [],
-  now: Date = new Date(),
-): SocialSentimentSourceData[] {
-  const upper = symbol.toUpperCase();
-  const profile = getTickerProfile(upper);
-  const seed = deterministicHash(upper);
-
-  const avgNewsScore =
-    newsArticles.length > 0
-      ? newsArticles.reduce((acc, a) => acc + a.sentimentScore, 0) /
-        newsArticles.length
-      : (((seed % 100) - 42) / 120);
-
-  const redditJitter = ((seed % 21) - 10) / 100;
-  const stJitter = (((seed >> 4) % 21) - 10) / 100;
-
-  const redditScore = round4(clampScore(avgNewsScore * 0.8 + redditJitter));
-  const stocktwitsScore = round4(clampScore(avgNewsScore * 0.85 + stJitter));
-
-  const capScale = Math.min(
-    450,
-    Math.max(18, Math.round((profile?.marketCapBillions ?? 100) * 0.22)),
-  );
-  const redditMentions = capScale + (seed % 45);
-  const stMentions = Math.round(capScale * 1.4) + ((seed >> 3) % 60);
-
-  return [
-    {
-      source: 'Reddit',
-      score: redditScore,
-      label: scoreToLabel(redditScore),
-      ...normalizeBreakdownPcts(redditScore),
-      mentionCount: redditMentions,
-      updatedAt: now.toISOString(),
-      isFallback: true,
-    },
-    {
-      source: 'StockTwits',
-      score: stocktwitsScore,
-      label: scoreToLabel(stocktwitsScore),
-      ...normalizeBreakdownPcts(stocktwitsScore),
-      mentionCount: stMentions,
-      updatedAt: now.toISOString(),
-      isFallback: true,
-    },
-  ];
 }
 
 export interface LiveSocialAdapterOptions {
@@ -211,18 +151,28 @@ export interface LiveSocialAdapterOptions {
   userAgent?: string;
 }
 
+/**
+ * Live-only social sentiment adapter.
+ * Strictly obeys the V2 Zero-Fake-Data Policy: returns ONLY genuine live mentions
+ * when upstream endpoints respond, and returns `[]` if unreachable/rate-limited.
+ */
 export class LiveSocialSentimentAdapter implements SocialSentimentAdapter {
   readonly name = 'social';
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
 
-  constructor(config: AppConfig, options: LiveSocialAdapterOptions = {}) {
+  constructor(
+    config: NewsAdapterConfigLike = {},
+    options: LiveSocialAdapterOptions = {},
+  ) {
     this.timeoutMs = options.timeoutMs ?? 5000;
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.userAgent =
-      options.userAgent ??
-      `${config.providers.secEdgarUserAgent} (MeridianSocialSentiment/1.0)`;
+    const baseUa =
+      config.secUserAgent ??
+      config.providers?.secEdgarUserAgent ??
+      'MeridianPersonalServer/2.0';
+    this.userAgent = options.userAgent ?? `${baseUa} (MeridianSocial/2.0)`;
   }
 
   async fetchSocialSentiment(

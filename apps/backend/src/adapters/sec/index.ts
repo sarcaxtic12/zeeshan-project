@@ -1,131 +1,44 @@
 import {
   FUNDS,
+  TOP_12_BELLWETHERS,
+  getFundProfileById,
   getTickerProfile,
-  type CongressTrade,
   type FundProfile,
   type InsiderTrade,
   type InstitutionalHolding,
-  type NewsArticle,
+  type Sec8kFilingEvent,
 } from '@meridian/shared';
 import type { AppConfig } from '../../config.js';
 import { analyzeSmartMoneyNotable } from '../../pipelines/smart-money/notable.js';
-import { CongressAdapter, createCongressAdapter } from './congress.js';
 import {
   EdgarAdapter,
   SEC_13F_LAG_NOTICE,
   createEdgarAdapter,
 } from './edgar.js';
 import {
-  generateFallbackInvestorNews,
-  generateFallbackSmartMoneyData,
-} from './fallback.js';
-import {
   SEC_MAX_REQUESTS_PER_SECOND,
   TokenBucketRateLimiter,
 } from './rateLimiter.js';
+import type { SmartMoneyOrchestrator, SmartMoneySnapshot } from './types.js';
 
 export * from './rateLimiter.js';
 export * from './edgar.js';
-export * from './congress.js';
-export * from './fallback.js';
-
-export interface SmartMoneySnapshot {
-  funds: FundProfile[];
-  institutional: InstitutionalHolding[];
-  insiders: InsiderTrade[];
-  congress: CongressTrade[];
-  investorNews: NewsArticle[];
-  lagNotice: string;
-  sources: {
-    edgarLiveCount: number;
-    congressLiveCount: number;
-    usedFallback: boolean;
-  };
-}
+export * from './types.js';
 
 export interface SmartMoneyOrchestratorOptions {
   config: AppConfig;
   edgarAdapter?: EdgarAdapter;
-  congressAdapter?: CongressAdapter;
   enableLiveFetch?: boolean;
   fetchImpl?: typeof fetch;
-  priorityEdgarSymbols?: string[];
-  priorityEdgarFundIds?: string[];
+  trackedSymbols?: string[];
   liveBudgetMs?: number;
 }
 
-const DEFAULT_PRIORITY_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'AMZN', 'META'];
-const DEFAULT_PRIORITY_FUND_IDS = ['berkshire-hathaway', 'pershing-square', 'coatue'];
-
-function mergeInstitutionalHoldings(
-  live: InstitutionalHolding[],
-  fallback: InstitutionalHolding[],
-): InstitutionalHolding[] {
-  if (live.length === 0) {
-    return fallback;
-  }
-  const map = new Map<string, InstitutionalHolding>();
-  for (const item of fallback) {
-    map.set(`${item.fundId}:${item.symbol}:${item.filingType}`, item);
-  }
-  for (const item of live) {
-    map.set(`${item.fundId}:${item.symbol}:${item.filingType}`, item);
-  }
-  return Array.from(map.values()).sort((a, b) => b.valueUsd - a.valueUsd);
-}
-
-function mergeInsiderTrades(
-  live: InsiderTrade[],
-  fallback: InsiderTrade[],
-): InsiderTrade[] {
-  if (live.length === 0) {
-    return fallback;
-  }
-  const map = new Map<string, InsiderTrade>();
-  for (const item of fallback) {
-    const key = `${item.symbol}:${item.insiderName.toLowerCase()}:${item.transactionDate}:${item.transactionType}`;
-    map.set(key, item);
-  }
-  for (const item of live) {
-    const key = `${item.symbol}:${item.insiderName.toLowerCase()}:${item.transactionDate}:${item.transactionType}`;
-    map.set(key, item);
-  }
-  return Array.from(map.values()).sort((a, b) =>
-    b.transactionDate.localeCompare(a.transactionDate),
-  );
-}
-
-function mergeCongressTrades(
-  live: CongressTrade[],
-  fallback: CongressTrade[],
-): CongressTrade[] {
-  if (live.length === 0) {
-    return fallback;
-  }
-  const map = new Map<string, CongressTrade>();
-  for (const item of fallback) {
-    const key = `${item.chamber}:${item.politician.toLowerCase()}:${item.symbol}:${item.tradeDate}:${item.transactionType}`;
-    map.set(key, item);
-  }
-  for (const item of live) {
-    const key = `${item.chamber}:${item.politician.toLowerCase()}:${item.symbol}:${item.tradeDate}:${item.transactionType}`;
-    map.set(key, item);
-  }
-  return Array.from(map.values()).sort((a, b) =>
-    b.disclosureDate.localeCompare(a.disclosureDate),
-  );
-}
-
-export interface SmartMoneyOrchestrator {
-  loadSnapshot(): Promise<SmartMoneySnapshot>;
-  fetchTickerLive(symbol: string): Promise<{
-    institutional: InstitutionalHolding[];
-    insiders: InsiderTrade[];
-    congress: CongressTrade[];
-  }>;
-  getInvestorNewsFallback(symbol?: string): NewsArticle[];
-}
-
+/**
+ * Create a strict Zero-Fake-Data SEC EDGAR orchestrator.
+ * - Fetches real SEC Form 4 and decoded Form 8-K events for the tracked universe.
+ * - Fetches real 13F institutional holdings lazily on-demand (zero fake holdings, zero Congress trades!).
+ */
 export function createSecSmartMoneyOrchestrator(
   options: SmartMoneyOrchestratorOptions,
 ): SmartMoneyOrchestrator {
@@ -133,134 +46,98 @@ export function createSecSmartMoneyOrchestrator(
     maxRequestsPerSecond: SEC_MAX_REQUESTS_PER_SECOND,
   });
 
+  const userAgent =
+    options.config.secUserAgent ??
+    options.config.providers?.secEdgarUserAgent;
+
   const edgar =
     options.edgarAdapter ??
     createEdgarAdapter({
-      userAgent: options.config.providers.secEdgarUserAgent,
+      userAgent,
       rateLimiter,
       fetchImpl: options.fetchImpl,
       timeoutMs: 8000,
     });
 
-  const congress =
-    options.congressAdapter ??
-    createCongressAdapter({
-      quiverApiKey: options.config.providers.quiverApiKey,
-      fmpApiKey: options.config.providers.fmpApiKey,
-      fetchImpl: options.fetchImpl,
-      timeoutMs: 6000,
-    });
-
   const liveEnabled =
     options.enableLiveFetch ?? options.config.nodeEnv !== 'test';
-  const liveBudgetMs = options.liveBudgetMs ?? 12_000;
-  const prioritySymbols =
-    options.priorityEdgarSymbols ?? DEFAULT_PRIORITY_SYMBOLS;
-  const priorityFundIds =
-    options.priorityEdgarFundIds ?? DEFAULT_PRIORITY_FUND_IDS;
+  const liveBudgetMs = options.liveBudgetMs ?? 15_000;
 
-  async function loadSnapshot(): Promise<SmartMoneySnapshot> {
-    const fallbackBundle = generateFallbackSmartMoneyData();
-
+  async function loadSnapshot(
+    trackedSymbols?: readonly string[],
+  ): Promise<SmartMoneySnapshot> {
     if (!liveEnabled) {
       return {
-        ...fallbackBundle,
+        funds: [...FUNDS],
+        institutional: [],
+        insiders: [],
+        sec8k: [],
+        lagNotice: SEC_13F_LAG_NOTICE,
         sources: {
           edgarLiveCount: 0,
-          congressLiveCount: 0,
-          usedFallback: true,
+          sec8kLiveCount: 0,
+          usedFallback: false,
         },
       };
     }
 
+    const symbols =
+      trackedSymbols && trackedSymbols.length > 0
+        ? trackedSymbols
+        : (options.trackedSymbols ?? [...TOP_12_BELLWETHERS]);
+
     const deadline = Date.now() + liveBudgetMs;
-    const liveInstitutional: InstitutionalHolding[] = [];
     const liveInsiders: InsiderTrade[] = [];
-    let liveCongress: CongressTrade[] = [];
+    const liveSec8k: Sec8kFilingEvent[] = [];
 
-    // Fetch Congressional STOCK Act trades in parallel with EDGAR
-    const congressPromise = congress
-      .fetchTrades({ limit: 150 })
-      .then((res) => res.trades)
-      .catch(() => [] as CongressTrade[]);
+    // 1. Check live SEC 8-K Atom feed first
+    try {
+      const atomEvents = await edgar.fetchRecent8kAtomEvents();
+      liveSec8k.push(...atomEvents);
+    } catch {
+      // Ignore Atom feed error; per-ticker submissions will still run below
+    }
 
-    // Fetch priority Form 4 & 13D/13G + marquee 13F filings sequentially through rate limiter
-    const edgarPromise = (async () => {
-      for (const fundId of priorityFundIds) {
-        if (Date.now() >= deadline) {
-          break;
-        }
-        const fund = FUNDS.find((f) => f.id === fundId);
-        if (!fund) {
-          continue;
-        }
-        try {
-          const holdings = await edgar.fetchFund13FHoldings(fund);
-          liveInstitutional.push(...holdings);
-        } catch {
-          // Graceful fallback per fund
-        }
+    // 2. Poll tracked symbols for Form 4 and Form 8-K
+    for (const symbol of symbols) {
+      if (Date.now() >= deadline) {
+        break;
       }
-
-      for (const symbol of prioritySymbols) {
-        if (Date.now() >= deadline) {
-          break;
-        }
-        const profile = getTickerProfile(symbol);
-        if (!profile) {
-          continue;
-        }
-        try {
-          const form4s = await edgar.fetchForm4TradesForTicker(profile, 3);
-          liveInsiders.push(...form4s);
-        } catch {
-          // Graceful fallback per ticker
-        }
-        if (Date.now() >= deadline) {
-          break;
-        }
-        try {
-          const sc13dg = await edgar.fetch13DGFilingsForTicker(profile, 2);
-          liveInstitutional.push(...sc13dg);
-        } catch {
-          // Graceful fallback per ticker
-        }
+      const profile = getTickerProfile(symbol);
+      if (!profile || !profile.cik) {
+        continue;
       }
-    })();
+      try {
+        const [form4s, eightKs] = await Promise.all([
+          edgar.fetchForm4TradesForTicker(profile, 4),
+          edgar.fetch8kEventsForTicker(profile, 3),
+        ]);
+        liveInsiders.push(...form4s);
+        liveSec8k.push(...eightKs);
+      } catch {
+        // Continue remaining tracked tickers
+      }
+    }
 
-    const [fetchedCongress] = await Promise.all([congressPromise, edgarPromise]);
-    liveCongress = fetchedCongress;
-
-    const mergedInstitutional = mergeInstitutionalHoldings(
-      liveInstitutional,
-      fallbackBundle.institutional,
-    );
-    const mergedInsiders = mergeInsiderTrades(
-      liveInsiders,
-      fallbackBundle.insiders,
-    );
-    const mergedCongress = mergeCongressTrades(
-      liveCongress,
-      fallbackBundle.congress,
-    );
+    const deduped8k = Array.from(
+      new Map(liveSec8k.map((e) => [e.id, e])).values(),
+    ).sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt));
 
     const analyzed = analyzeSmartMoneyNotable({
-      institutional: mergedInstitutional,
-      insiders: mergedInsiders,
-      congress: mergedCongress,
+      insiders: liveInsiders,
+      sec8k: deduped8k,
     });
 
     return {
-      funds: fallbackBundle.funds,
-      institutional: mergedInstitutional,
+      funds: [...FUNDS],
+      institutional: [],
       insiders: analyzed.annotatedInsiders,
-      congress: analyzed.annotatedCongress,
-      investorNews: fallbackBundle.investorNews,
+      sec8k: deduped8k,
       lagNotice: SEC_13F_LAG_NOTICE,
       sources: {
-        edgarLiveCount: liveInstitutional.length + liveInsiders.length,
-        congressLiveCount: liveCongress.length,
-        usedFallback: true,
+        edgarLiveCount: liveInsiders.length,
+        sec8kLiveCount: deduped8k.length,
+        usedFallback: false,
       },
     };
   }
@@ -268,34 +145,83 @@ export function createSecSmartMoneyOrchestrator(
   async function fetchTickerLive(symbol: string): Promise<{
     institutional: InstitutionalHolding[];
     insiders: InsiderTrade[];
-    congress: CongressTrade[];
+    sec8k: Sec8kFilingEvent[];
   }> {
     if (!liveEnabled) {
-      return { institutional: [], insiders: [], congress: [] };
+      return { institutional: [], insiders: [], sec8k: [] };
     }
     const profile = getTickerProfile(symbol);
-    if (!profile) {
-      return { institutional: [], insiders: [], congress: [] };
+    if (!profile || !profile.cik) {
+      return { institutional: [], insiders: [], sec8k: [] };
     }
 
-    const [insidersRes, sc13Res, congressRes] = await Promise.allSettled([
-      edgar.fetchForm4TradesForTicker(profile, 5),
+    const [insidersRes, sc13Res, sec8kRes] = await Promise.allSettled([
+      edgar.fetchForm4TradesForTicker(profile, 6),
       edgar.fetch13DGFilingsForTicker(profile, 3),
-      congress.fetchTrades({ symbol: profile.symbol, limit: 30 }),
+      edgar.fetch8kEventsForTicker(profile, 5),
     ]);
 
     return {
       institutional: sc13Res.status === 'fulfilled' ? sc13Res.value : [],
       insiders: insidersRes.status === 'fulfilled' ? insidersRes.value : [],
-      congress: congressRes.status === 'fulfilled' ? congressRes.value.trades : [],
+      sec8k: sec8kRes.status === 'fulfilled' ? sec8kRes.value : [],
     };
+  }
+
+  async function fetchFund13FLive(
+    fundIdOrProfile: string | FundProfile,
+  ): Promise<InstitutionalHolding[]> {
+    if (!liveEnabled) {
+      return [];
+    }
+    const fund =
+      typeof fundIdOrProfile === 'string'
+        ? getFundProfileById(fundIdOrProfile)
+        : fundIdOrProfile;
+    if (!fund) {
+      return [];
+    }
+    try {
+      return await edgar.fetchFund13FHoldings(fund);
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchRecent8kLive(
+    trackedSymbols?: readonly string[],
+  ): Promise<Sec8kFilingEvent[]> {
+    if (!liveEnabled) {
+      return [];
+    }
+    const events: Sec8kFilingEvent[] = [];
+    try {
+      const atom = await edgar.fetchRecent8kAtomEvents();
+      events.push(...atom);
+    } catch {
+      // Fallback to submissions check
+    }
+    if (trackedSymbols && trackedSymbols.length > 0) {
+      for (const sym of trackedSymbols.slice(0, 12)) {
+        const profile = getTickerProfile(sym);
+        if (!profile || !profile.cik) continue;
+        try {
+          const ticker8k = await edgar.fetch8kEventsForTicker(profile, 2);
+          events.push(...ticker8k);
+        } catch {
+          // Ignore individual ticker error
+        }
+      }
+    }
+    return Array.from(new Map(events.map((e) => [e.id, e])).values()).sort(
+      (a, b) => b.acceptedAt.localeCompare(a.acceptedAt),
+    );
   }
 
   return {
     loadSnapshot,
     fetchTickerLive,
-    getInvestorNewsFallback(symbol?: string) {
-      return generateFallbackInvestorNews(symbol);
-    },
+    fetchFund13FLive,
+    fetchRecent8kLive,
   };
 }

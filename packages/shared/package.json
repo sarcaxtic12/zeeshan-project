@@ -1,6 +1,6 @@
 {
   "name": "@meridian/shared",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "./dist/src/index.js",
@@ -12,7 +12,10 @@
       "default": "./dist/src/index.js"
     },
     "./data/tickers.json": "./data/tickers.json",
-    "./data/funds.json": "./data/funds.json"
+    "./data/funds.json": "./data/funds.json",
+    "./data/entity-graph.json": "./data/entity-graph.json",
+    "./data/macro-symbols.json": "./data/macro-symbols.json",
+    "./data/macro-calendar.json": "./data/macro-calendar.json"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -1,9 +1,17 @@
 import { GoogleGenAI } from '@google/genai';
-import { ALL_SYMBOLS, FUNDS, type CompanyProfile } from '@meridian/shared';
-import type { AppConfig } from '../../config.js';
+import {
+  ALL_SYMBOLS,
+  ENTITY_GRAPH,
+  FUNDS,
+  normalizeTickerSymbol,
+  type CompanyProfile,
+  type CustomWatchTopic,
+} from '@meridian/shared';
 import type { RawNewsItem } from '../../adapters/news/types.js';
 
-const KNOWN_SYMBOLS = new Set(ALL_SYMBOLS.map((item) => item.symbol.toUpperCase()));
+const KNOWN_SYMBOLS = new Set(
+  ALL_SYMBOLS.map((item) => normalizeTickerSymbol(item.symbol)),
+);
 
 /**
  * Short or common-English-word ticker symbols that must NEVER be tagged from
@@ -53,25 +61,62 @@ export const AMBIGUOUS_SHORT_SYMBOLS = new Set<string>([
  * by company/sector context.
  */
 const CONTEXT_SENSITIVE_ALIASES = new Map<string, RegExp>([
-  ['VISA', /\b(?:payment|payments|card|cards|credit|debit|merchant|network|fintech|mastercard|cross-border|earnings|shares|stock|inc\.?)\b/i],
-  ['APPLE', /\b(?:iphone|ipad|mac|macbook|ios|wwdc|tim cook|app store|silicon|airpods|cupertino|services|ai|intelligence|stock|shares|earnings|revenue|tech|inc\.?)\b/i],
-  ['AMAZON', /\b(?:aws|prime|e-commerce|ecommerce|retail|cloud|andy jassy|jeff bezos|delivery|marketplace|logistics|stock|shares|earnings|revenue|tech)\b/i],
-  ['META', /\b(?:platforms|facebook|instagram|whatsapp|threads|zuckerberg|llama|reality labs|ad|ads|advertising|ai|stock|shares|earnings|revenue)\b/i],
-  ['ORACLE', /\b(?:corp|corporation|cloud|oci|database|ellison|cerner|erp|software|ai|gpu|stock|shares|earnings|revenue)\b/i],
-  ['BOOKING', /\b(?:holdings|booking\.com|priceline|kayak|travel|hotel|nights|stock|shares|earnings|revenue)\b/i],
-  ['MARSH', /\b(?:mclennan|marsh & mclennan|insurance|brokerage|reinsurance|guy carpenter|mercer|stock|shares|earnings)\b/i],
-  ['CLOVER', /\b(?:fiserv|pos|point-of-sale|merchant|payments|fintech|acquiring)\b/i],
+  [
+    'VISA',
+    /\b(?:payment|payments|card|cards|credit|debit|merchant|network|fintech|mastercard|cross-border|earnings|shares|stock|inc\.?)\b/i,
+  ],
+  [
+    'APPLE',
+    /\b(?:iphone|ipad|mac|macbook|ios|wwdc|tim cook|app store|silicon|airpods|cupertino|services|ai|intelligence|stock|shares|earnings|revenue|tech|inc\.?)\b/i,
+  ],
+  [
+    'AMAZON',
+    /\b(?:aws|prime|e-commerce|ecommerce|retail|cloud|andy jassy|jeff bezos|delivery|marketplace|logistics|stock|shares|earnings|revenue|tech)\b/i,
+  ],
+  [
+    'META',
+    /\b(?:platforms|facebook|instagram|whatsapp|threads|zuckerberg|llama|reality labs|ad|ads|advertising|ai|stock|shares|earnings|revenue)\b/i,
+  ],
+  [
+    'ORACLE',
+    /\b(?:corp|corporation|cloud|oci|database|ellison|cerner|erp|software|ai|gpu|stock|shares|earnings|revenue)\b/i,
+  ],
+  [
+    'BOOKING',
+    /\b(?:holdings|booking\.com|priceline|kayak|travel|hotel|nights|stock|shares|earnings|revenue)\b/i,
+  ],
+  [
+    'MARSH',
+    /\b(?:mclennan|marsh & mclennan|insurance|brokerage|reinsurance|guy carpenter|mercer|stock|shares|earnings)\b/i,
+  ],
+  [
+    'CLOVER',
+    /\b(?:fiserv|pos|point-of-sale|merchant|payments|fintech|acquiring)\b/i,
+  ],
   ['AXON', /\b(?:applovin|ad|ads|advertising|adtech|engine|mobile)\b/i],
-  ['TI', /\b(?:texas instruments|analog|chip|chips|semiconductor|semiconductors|embedded|wafer|fab)\b/i],
-  ['CATERPILLAR', /\b(?:inc|machinery|construction|mining|equipment|dealer|turbines|generators|backlog|earnings|stock|shares)\b/i],
+  [
+    'TI',
+    /\b(?:texas instruments|analog|chip|chips|semiconductor|semiconductors|embedded|wafer|fab)\b/i,
+  ],
+  [
+    'CATERPILLAR',
+    /\b(?:inc|machinery|construction|mining|equipment|dealer|turbines|generators|backlog|earnings|stock|shares)\b/i,
+  ],
   ['FALCON', /\b(?:crowdstrike|cybersecurity|endpoint|security|platform|crwd)\b/i],
-  ['NIKE', /\b(?:footwear|sneakers|apparel|jordan|athletic|retail|dtC|earnings|stock|shares)\b/i],
+  [
+    'NIKE',
+    /\b(?:footwear|sneakers|apparel|jordan|athletic|retail|dtc|earnings|stock|shares)\b/i,
+  ],
 ]);
 
 const NEGATIVE_PHRASE_EXCLUSIONS: Array<{ symbol: string; pattern: RegExp }> = [
   { symbol: 'T', pattern: /\bt-mobile\b|\bt-cell\b|\bvitamin\s+t\b/i },
   { symbol: 'C', pattern: /\bvitamin\s+c\b|\b501\s*\(\s*c\s*\)/i },
-  { symbol: 'V', pattern: /\b(?:h-?1b|tourist|student|work|immigrant|travel)\s+visa\b|\bvisa\s+(?:application|applications|requirements|interview|waiver|ban)\b/i },
+  {
+    symbol: 'V',
+    pattern:
+      /\b(?:h-?1b|tourist|student|work|immigrant|travel)\s+visa\b|\bvisa\s+(?:application|applications|requirements|interview|waiver|ban)\b/i,
+  },
   { symbol: 'FI', pattern: /\bsci-fi\b|\bwi-fi\b|\bhi-fi\b/i },
   { symbol: 'MA', pattern: /\bm&a\b/i },
   { symbol: 'ORCL', pattern: /\boracle\s+of\s+omaha\b/i },
@@ -97,10 +142,10 @@ function escapeRegex(value: string): string {
 }
 
 function normalizeSymbol(symbol: string): string {
-  const upper = symbol.trim().toUpperCase();
-  if (upper === 'BRK-B' || upper === 'BRK') return 'BRK.B';
+  const upper = normalizeTickerSymbol(symbol);
+  if (upper === 'BRK') return 'BRK-B';
   if (upper === 'GOOG') return 'GOOGL';
-  if (upper === 'SPX' || upper === 'SP500' || upper === 'SPY') return '^GSPC';
+  if (upper === 'SPX' || upper === 'SP500') return '^GSPC';
   return upper;
 }
 
@@ -118,13 +163,25 @@ interface AliasRule {
   requiresContext: boolean;
 }
 
+function buildBoundaryRegex(term: string, caseSensitive = false): RegExp {
+  const escaped = escapeRegex(term.trim());
+  const flags = caseSensitive ? 'g' : 'gi';
+  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, flags);
+}
+
 function buildAliasRules(profiles: readonly CompanyProfile[]): AliasRule[] {
   const rules: AliasRule[] = [];
 
   for (const profile of profiles) {
+    const canonicalSym = normalizeSymbol(profile.symbol);
     const candidates = new Set<string>([
       profile.name,
-      profile.name.replace(/,?\s+(?:Inc\.?|Corporation|Corp\.?|Company|Co\.?|plc|Limited|Group|Incorporated)\s*$/i, '').trim(),
+      profile.name
+        .replace(
+          /,?\s+(?:Inc\.?|Corporation|Corp\.?|Company|Co\.?|plc|Limited|Group|Incorporated)\s*$/i,
+          '',
+        )
+        .trim(),
       ...profile.aliases,
     ]);
 
@@ -133,12 +190,13 @@ function buildAliasRules(profiles: readonly CompanyProfile[]): AliasRule[] {
       if (!alias || alias.length < 2) continue;
       const upperAlias = alias.toUpperCase();
 
-      // Bare symbol aliases are handled separately via disambiguation rules.
-      if (upperAlias === profile.symbol.toUpperCase()) continue;
+      if (upperAlias === canonicalSym || upperAlias === profile.symbol.toUpperCase()) {
+        continue;
+      }
       if (AMBIGUOUS_SHORT_SYMBOLS.has(upperAlias)) continue;
-
-      // Skip overly short generic corporate fragments.
-      if (alias.length <= 2 && !['TI', 'J&J', 'P&G'].includes(upperAlias)) continue;
+      if (alias.length <= 2 && !['TI', 'J&J', 'P&G'].includes(upperAlias)) {
+        continue;
+      }
 
       const caseSensitive =
         alias.length <= 3 ||
@@ -147,13 +205,11 @@ function buildAliasRules(profiles: readonly CompanyProfile[]): AliasRule[] {
         upperAlias === 'ORACLE' ||
         upperAlias === 'BOOKING';
 
-      const escaped = escapeRegex(alias);
-      const flags = caseSensitive ? 'g' : 'gi';
-      const regex = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, flags);
+      const regex = buildBoundaryRegex(alias, caseSensitive);
       const requiresContext = CONTEXT_SENSITIVE_ALIASES.has(upperAlias);
 
       rules.push({
-        symbol: profile.symbol,
+        symbol: canonicalSym,
         alias,
         upperAlias,
         regex,
@@ -168,6 +224,92 @@ function buildAliasRules(profiles: readonly CompanyProfile[]): AliasRule[] {
 
 const ALIAS_RULES = buildAliasRules(ALL_SYMBOLS);
 
+interface CompiledExecutiveRule {
+  name: string;
+  role: string;
+  tickers: string[];
+  sensitivity: number;
+  patterns: RegExp[];
+}
+
+interface CompiledSupplyChainRule {
+  entity: string;
+  category: string;
+  tickers: string[];
+  sensitivity: number;
+  patterns: RegExp[];
+}
+
+interface CompiledProductRule {
+  name: string;
+  tickers: string[];
+  sensitivity: number;
+  patterns: RegExp[];
+}
+
+interface CompiledRegulatoryRule {
+  phrase: string;
+  category: string;
+  tickers: string[];
+  sensitivity: number;
+  patterns: RegExp[];
+}
+
+const EXECUTIVE_RULES: CompiledExecutiveRule[] = ENTITY_GRAPH.executives.map(
+  (exec) => ({
+    name: exec.name,
+    role: exec.role,
+    tickers: exec.tickers.map((t) => normalizeSymbol(t)),
+    sensitivity: exec.sensitivity,
+    patterns: [exec.name, ...(exec.aliases ?? [])]
+      .filter((term) => term && term.trim().length >= 3)
+      .map((term) => buildBoundaryRegex(term, false)),
+  }),
+);
+
+const SUPPLY_CHAIN_RULES: CompiledSupplyChainRule[] =
+  ENTITY_GRAPH.supplyChain.map((sc) => ({
+    entity: sc.entity,
+    category: sc.category,
+    tickers: sc.tickers.map((t) => normalizeSymbol(t)),
+    sensitivity: sc.sensitivity,
+    patterns: [sc.entity, ...(sc.aliases ?? [])]
+      .filter((term) => term && term.trim().length >= 3)
+      .map((term) => buildBoundaryRegex(term, term.length <= 3)),
+  }));
+
+const PRODUCT_RULES: CompiledProductRule[] = ENTITY_GRAPH.products.map(
+  (prod) => ({
+    name: prod.name,
+    tickers: prod.tickers.map((t) => normalizeSymbol(t)),
+    sensitivity: prod.sensitivity,
+    patterns: [prod.name, ...(prod.aliases ?? [])]
+      .filter((term) => term && term.trim().length >= 3)
+      .map((term) =>
+        buildBoundaryRegex(
+          term,
+          term.length <= 3 && term === term.toUpperCase(),
+        ),
+      ),
+  }),
+);
+
+const REGULATORY_RULES: CompiledRegulatoryRule[] =
+  ENTITY_GRAPH.regulatoryMacro.map((reg) => ({
+    phrase: reg.phrase,
+    category: reg.category,
+    tickers: reg.tickers.map((t) => normalizeSymbol(t)),
+    sensitivity: reg.sensitivity,
+    patterns: [reg.phrase, ...(reg.aliases ?? [])]
+      .filter((term) => term && term.trim().length >= 3)
+      .map((term) =>
+        buildBoundaryRegex(
+          term,
+          term.length <= 3 && term === term.toUpperCase(),
+        ),
+      ),
+  }));
+
 function hasNegativeExclusion(symbol: string, text: string): boolean {
   for (const rule of NEGATIVE_PHRASE_EXCLUSIONS) {
     if (rule.symbol === symbol && rule.pattern.test(text)) {
@@ -177,18 +319,26 @@ function hasNegativeExclusion(symbol: string, text: string): boolean {
   return false;
 }
 
-function extractExplicitMarketSymbols(text: string): {
+function extractExplicitMarketSymbols(
+  text: string,
+  extraKnownSymbols?: ReadonlySet<string>,
+): {
   matched: Set<string>;
   ambiguousCandidates: Set<string>;
 } {
   const matched = new Set<string>();
   const ambiguousCandidates = new Set<string>();
+  const isKnown = (sym: string): boolean =>
+    KNOWN_SYMBOLS.has(sym) || Boolean(extraKnownSymbols?.has(sym));
 
-  // 1. Cashtags: $NVDA, $T, $C, $V, $BRK.B, $BRK-B
-  const cashtagRe = /(?:^|[\s([{"'])\$([A-Z]{1,5}(?:[.\-][A-Z])?)(?![A-Za-z0-9])/g;
+  // 1. Cashtags: $NVDA, $T, $C, $V, $BRK.B, $BRK-B, $XEQT.TO
+  const cashtagRe =
+    /(?:^|[\s([{"'])\$([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)(?![A-Za-z0-9])/g;
   for (const m of text.matchAll(cashtagRe)) {
     const sym = normalizeSymbol(m[1] ?? '');
-    if (KNOWN_SYMBOLS.has(sym)) matched.add(sym);
+    if (isKnown(sym) || /^[A-Z]{1,5}\.TO$/.test(sym)) {
+      matched.add(sym);
+    }
   }
 
   // 2. Benchmark ^GSPC or S&P 500
@@ -196,44 +346,79 @@ function extractExplicitMarketSymbols(text: string): {
     matched.add('^GSPC');
   }
 
-  // 3. Exchange prefixes: NYSE: T, NASDAQ: APP, Nasdaq: NVDA
-  const exchangeRe = /\b(?:NYSE|NASDAQ|Nasdaq|AMEX|BATS|OTC)\s*:\s*([A-Z]{1,5}(?:[.\-][A-Z])?)\b/g;
+  // 3. Exchange prefixes: NYSE: T, NASDAQ: APP, TSX: SHOP, TSX: XEQT
+  const exchangeRe =
+    /\b(?:NYSE|NASDAQ|Nasdaq|AMEX|BATS|OTC|TSX)\s*:\s*([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\b/g;
   for (const m of text.matchAll(exchangeRe)) {
-    const sym = normalizeSymbol(m[1] ?? '');
-    if (KNOWN_SYMBOLS.has(sym)) matched.add(sym);
+    const rawSym = m[1] ?? '';
+    const fullMatch = m[0] ?? '';
+    const sym =
+      /^TSX\s*:/i.test(fullMatch) && !rawSym.includes('.')
+        ? `${rawSym.toUpperCase()}.TO`
+        : normalizeSymbol(rawSym);
+    if (isKnown(sym) || sym.endsWith('.TO')) matched.add(sym);
   }
 
-  // 4. Parenthesized tickers: "AT&T (T)", "Visa (V)", "ServiceNow (NOW)"
-  // Exclude legal enumerations like "501(C)" or copyright "(C)"
-  const parenRe = /(?<!©)\(\s*([A-Z]{1,5}(?:[.\-][A-Z])?)\s*\)/g;
+  // 4. Explicit Canadian TSX `.TO` symbols in text (e.g., XEQT.TO, VFV.TO, SHOP.TO)
+  const tsxRe = /\b([A-Z]{2,5}\.TO)\b/g;
+  for (const m of text.matchAll(tsxRe)) {
+    if (m[1]) matched.add(m[1].toUpperCase());
+  }
+
+  // 5. Parenthesized tickers: "AT&T (T)", "Visa (V)", "ServiceNow (NOW)"
+  const parenRe = /(?<!©)\(\s*([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\s*\)/g;
   for (const m of text.matchAll(parenRe)) {
     const raw = m[1] ?? '';
     const idx = m.index ?? 0;
     const prefix = text.slice(Math.max(0, idx - 6), idx);
     if (/\d+$/.test(prefix)) continue; // e.g. 501(C)
     const sym = normalizeSymbol(raw);
-    if (KNOWN_SYMBOLS.has(sym)) matched.add(sym);
+    if (isKnown(sym)) matched.add(sym);
   }
 
-  // 5. Bare symbol matching
+  // 6. Bare symbol matching
   const allCaps = isAllUppercaseText(text);
-  const bareRe = /\b([A-Z]{1,5}(?:[.\-][A-Z])?)\b/g;
+  const bareRe = /\b([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\b/g;
   for (const m of text.matchAll(bareRe)) {
     const rawToken = m[1] ?? '';
     const sym = normalizeSymbol(rawToken);
-    if (!KNOWN_SYMBOLS.has(sym)) continue;
+    if (!isKnown(sym)) continue;
 
     if (AMBIGUOUS_SHORT_SYMBOLS.has(sym)) {
-      // Only allow bare ambiguous symbols when paired with unambiguous equity-specific
-      // context AND text is mixed-case AND symbol isn't an everyday English word
-      // like T, C, V, SO, NOW, APP, FI, LOW, COST, ICE, PM, MO, DE, MA, CI, CB.
       const ultraAmbiguous = new Set([
-        'T', 'C', 'V', 'SO', 'NOW', 'APP', 'FI', 'LOW', 'COST', 'ICE',
-        'PM', 'MO', 'DE', 'MA', 'CI', 'CB', 'CAT', 'HD', 'PG', 'KO', 'MU', 'HON',
+        'T',
+        'C',
+        'V',
+        'SO',
+        'NOW',
+        'APP',
+        'FI',
+        'LOW',
+        'COST',
+        'ICE',
+        'PM',
+        'MO',
+        'DE',
+        'MA',
+        'CI',
+        'CB',
+        'CAT',
+        'HD',
+        'PG',
+        'KO',
+        'MU',
+        'HON',
       ]);
       if (!allCaps && !ultraAmbiguous.has(sym)) {
-        const after = text.slice((m.index ?? 0) + rawToken.length, (m.index ?? 0) + rawToken.length + 28);
-        if (/^\s+(?:stock|shares|earnings|guidance|dividend|upgrades?|downgrades?|rallies|slumps|beats|misses|CEO|CFO)\b/i.test(after)) {
+        const after = text.slice(
+          (m.index ?? 0) + rawToken.length,
+          (m.index ?? 0) + rawToken.length + 28,
+        );
+        if (
+          /^\s+(?:stock|shares|earnings|guidance|dividend|upgrades?|downgrades?|rallies|slumps|beats|misses|CEO|CFO)\b/i.test(
+            after,
+          )
+        ) {
           matched.add(sym);
           continue;
         }
@@ -249,8 +434,20 @@ function extractExplicitMarketSymbols(text: string): {
   return { matched, ambiguousCandidates };
 }
 
+export interface TaggingOptions {
+  customTopics?: readonly CustomWatchTopic[];
+  customSymbols?: readonly string[];
+}
+
 export interface TaggingResult {
   tickers: string[];
+  matchedEntities: string[];
+  matchedExecutives: string[];
+  matchedSupplyChain: string[];
+  matchedProducts: string[];
+  matchedRegulatoryMacro: string[];
+  matchedCustomTopics: string[];
+  maxEntitySensitivity: number;
   isInvestorNews: boolean;
   ambiguousCandidates: string[];
   usedGemini: boolean;
@@ -268,14 +465,22 @@ export function detectInvestorNews(text: string): boolean {
 
 export function tagArticleDeterministic(
   item: Pick<RawNewsItem, 'title' | 'snippet' | 'hintedTickers' | 'isFiling'>,
+  options: TaggingOptions = {},
 ): TaggingResult {
-  const combinedText = `${item.title} ${item.snippet}`.trim();
-  const { matched, ambiguousCandidates } = extractExplicitMarketSymbols(combinedText);
+  const combinedText = `${item.title} ${item.snippet ?? ''}`.trim();
+  const extraKnownSymbols = options.customSymbols
+    ? new Set(options.customSymbols.map((s) => normalizeSymbol(s)))
+    : undefined;
 
-  // Include explicit hints from structured providers (Finnhub, Marketaux, SEC CIK)
+  const { matched, ambiguousCandidates } = extractExplicitMarketSymbols(
+    combinedText,
+    extraKnownSymbols,
+  );
+
+  // Include explicit hints from structured providers (Yahoo per-ticker, SEC CIK, etc.)
   for (const hinted of item.hintedTickers ?? []) {
     const sym = normalizeSymbol(hinted);
-    if (KNOWN_SYMBOLS.has(sym)) {
+    if (KNOWN_SYMBOLS.has(sym) || extraKnownSymbols?.has(sym) || sym.endsWith('.TO')) {
       matched.add(sym);
     }
   }
@@ -294,23 +499,167 @@ export function tagArticleDeterministic(
     matched.add(rule.symbol);
   }
 
-  // Apply negative phrase exclusions (unless explicitly cashtagged like $T or $V)
+  const matchedEntities: string[] = [];
+  const matchedExecutives: string[] = [];
+  const matchedSupplyChain: string[] = [];
+  const matchedProducts: string[] = [];
+  const matchedRegulatoryMacro: string[] = [];
+  const matchedCustomTopics: string[] = [];
+  let maxEntitySensitivity = 0;
+
+  const addEntityLabel = (label: string): void => {
+    if (!matchedEntities.includes(label)) {
+      matchedEntities.push(label);
+    }
+  };
+
+  // 1. Match C-Suite Executives from ENTITY_GRAPH (e.g., "Jensen Huang" -> NVDA)
+  for (const exec of EXECUTIVE_RULES) {
+    const hit = exec.patterns.some((re) => {
+      re.lastIndex = 0;
+      return re.test(combinedText);
+    });
+    if (hit) {
+      matchedExecutives.push(exec.name);
+      maxEntitySensitivity = Math.max(maxEntitySensitivity, exec.sensitivity);
+      for (const sym of exec.tickers) {
+        matched.add(sym);
+      }
+      const tickerBadge =
+        exec.tickers.length > 0 ? ` → ${exec.tickers.join(', ')}` : '';
+      addEntityLabel(`${exec.name} (${exec.role}${tickerBadge})`);
+    }
+  }
+
+  // 2. Match Supply-Chain Nodes from ENTITY_GRAPH (e.g., "TSMC", "CoWoS", "ASML", "SK Hynix")
+  for (const sc of SUPPLY_CHAIN_RULES) {
+    const hit = sc.patterns.some((re) => {
+      re.lastIndex = 0;
+      return re.test(combinedText);
+    });
+    if (hit) {
+      matchedSupplyChain.push(sc.entity);
+      maxEntitySensitivity = Math.max(maxEntitySensitivity, sc.sensitivity);
+      for (const sym of sc.tickers) {
+        matched.add(sym);
+      }
+      const tickerBadge =
+        sc.tickers.length > 0 ? ` → ${sc.tickers.slice(0, 4).join(', ')}` : '';
+      addEntityLabel(`${sc.entity} (${sc.category}${tickerBadge})`);
+    }
+  }
+
+  // 3. Match Flagship Products from ENTITY_GRAPH (e.g., "Blackwell", "Ozempic", "Full Self-Driving")
+  for (const prod of PRODUCT_RULES) {
+    const hit = prod.patterns.some((re) => {
+      re.lastIndex = 0;
+      return re.test(combinedText);
+    });
+    if (hit) {
+      matchedProducts.push(prod.name);
+      maxEntitySensitivity = Math.max(maxEntitySensitivity, prod.sensitivity);
+      for (const sym of prod.tickers) {
+        matched.add(sym);
+      }
+      const tickerBadge =
+        prod.tickers.length > 0 ? ` → ${prod.tickers.join(', ')}` : '';
+      addEntityLabel(`${prod.name} (Product${tickerBadge})`);
+    }
+  }
+
+  // 4. Match Regulatory & Macro Entities from ENTITY_GRAPH
+  for (const reg of REGULATORY_RULES) {
+    const hit = reg.patterns.some((re) => {
+      re.lastIndex = 0;
+      return re.test(combinedText);
+    });
+    if (hit) {
+      matchedRegulatoryMacro.push(reg.phrase);
+      maxEntitySensitivity = Math.max(maxEntitySensitivity, reg.sensitivity);
+      // Only auto-attach regulatory tickers if headline doesn't already specify a specific company
+      // or if the regulatory node is narrowly targeted (<= 3 tickers, like NHTSA -> TSLA)
+      if (reg.tickers.length > 0 && (matched.size === 0 || reg.tickers.length <= 3)) {
+        for (const sym of reg.tickers) {
+          matched.add(sym);
+        }
+      }
+      const tickerBadge =
+        reg.tickers.length > 0
+          ? ` → ${reg.tickers.slice(0, 4).join(', ')}`
+          : '';
+      addEntityLabel(`${reg.phrase} (${reg.category}${tickerBadge})`);
+    }
+  }
+
+  // 5. Match Owner's Custom Watch Topics
+  if (options.customTopics) {
+    for (const topic of options.customTopics) {
+      if (!topic.enabled || !topic.query.trim()) continue;
+      const re = buildBoundaryRegex(topic.query.trim(), false);
+      if (re.test(combinedText)) {
+        matchedCustomTopics.push(topic.query.trim());
+        maxEntitySensitivity = Math.max(
+          maxEntitySensitivity,
+          Math.min(1, (topic.severityBoost ?? 20) / 30),
+        );
+        const linked = topic.linkedTickers.map((t) => normalizeSymbol(t));
+        for (const sym of linked) {
+          matched.add(sym);
+        }
+        const tickerBadge =
+          linked.length > 0 ? ` → ${linked.join(', ')}` : '';
+        addEntityLabel(`${topic.query.trim()} (Watch Topic${tickerBadge})`);
+      }
+    }
+  }
+
+  // Apply negative phrase exclusions (unless explicitly cashtagged or matched via entity graph)
+  const entityMappedTickers = new Set<string>([
+    ...EXECUTIVE_RULES.filter((e) => matchedExecutives.includes(e.name)).flatMap(
+      (e) => e.tickers,
+    ),
+    ...SUPPLY_CHAIN_RULES.filter((s) =>
+      matchedSupplyChain.includes(s.entity),
+    ).flatMap((s) => s.tickers),
+    ...PRODUCT_RULES.filter((p) => matchedProducts.includes(p.name)).flatMap(
+      (p) => p.tickers,
+    ),
+  ]);
+
   const finalTickers = Array.from(matched).filter((sym) => {
-    const hasCashtag = new RegExp(`\\$${escapeRegex(sym)}\\b`).test(combinedText);
+    if (entityMappedTickers.has(sym)) return true;
+    const hasCashtag = new RegExp(`\\$${escapeRegex(sym)}\\b`).test(
+      combinedText,
+    );
     if (hasCashtag) return true;
     if (hasNegativeExclusion(sym, combinedText)) {
-      // Only keep if company name / unambiguous alias explicitly appeared
-      const profile = ALL_SYMBOLS.find((p) => p.symbol === sym);
+      const profile = ALL_SYMBOLS.find(
+        (p) => normalizeSymbol(p.symbol) === sym,
+      );
       if (!profile) return false;
-      const coreName = profile.name.replace(/,?\s+(?:Inc\.?|Corporation|Corp\.?|Company|plc).*$/i, '').trim();
+      const coreName = profile.name
+        .replace(/,?\s+(?:Inc\.?|Corporation|Corp\.?|Company|plc).*$/i, '')
+        .trim();
       const namePattern = new RegExp(`\\b${escapeRegex(coreName)}\\b`, 'i');
       return namePattern.test(combinedText);
     }
     return true;
   });
 
-  // Order tickers with title matches prioritized before snippet-only matches
+  // Order tickers with title/executive matches prioritized before snippet-only matches
   finalTickers.sort((a, b) => {
+    const aExec = EXECUTIVE_RULES.some(
+      (e) => matchedExecutives.includes(e.name) && e.tickers.includes(a),
+    )
+      ? 0
+      : 1;
+    const bExec = EXECUTIVE_RULES.some(
+      (e) => matchedExecutives.includes(e.name) && e.tickers.includes(b),
+    )
+      ? 0
+      : 1;
+    if (aExec !== bExec) return aExec - bExec;
+
     const aInTitle = item.title.toUpperCase().includes(a) ? 0 : 1;
     const bInTitle = item.title.toUpperCase().includes(b) ? 0 : 1;
     if (aInTitle !== bInTitle) return aInTitle - bInTitle;
@@ -319,6 +668,13 @@ export function tagArticleDeterministic(
 
   return {
     tickers: finalTickers,
+    matchedEntities,
+    matchedExecutives,
+    matchedSupplyChain,
+    matchedProducts,
+    matchedRegulatoryMacro,
+    matchedCustomTopics,
+    maxEntitySensitivity,
     isInvestorNews: detectInvestorNews(combinedText),
     ambiguousCandidates: Array.from(ambiguousCandidates).filter(
       (sym) => !finalTickers.includes(sym),
@@ -327,27 +683,40 @@ export function tagArticleDeterministic(
   };
 }
 
+export interface TaggerConfigLike {
+  gemini?: {
+    apiKey?: string;
+    triageModel?: string;
+    chatModel?: string;
+    modelFast?: string;
+  };
+}
+
 export function createGeminiTickerDisambiguator(
-  config: AppConfig,
+  config: TaggerConfigLike,
 ): GeminiDisambiguator | null {
-  const apiKey = config.gemini.apiKey;
+  const apiKey = config.gemini?.apiKey?.trim();
   if (!apiKey) return null;
 
   const ai = new GoogleGenAI({ apiKey });
-  const model = config.gemini.modelFast;
+  const model =
+    config.gemini?.triageModel ||
+    config.gemini?.modelFast ||
+    config.gemini?.chatModel ||
+    'gemini-2.5-flash-lite';
 
   return async ({ title, snippet, candidates }) => {
     const candidateProfiles = candidates
-      .map((sym) => ALL_SYMBOLS.find((p) => p.symbol === sym))
+      .map((sym) => ALL_SYMBOLS.find((p) => normalizeSymbol(p.symbol) === sym))
       .filter((p): p is CompanyProfile => Boolean(p))
       .map((p) => `${p.symbol} (${p.name})`);
 
     const prompt = [
-      'Identify which U.S. stock tickers from the candidate list are genuinely referenced as companies/stocks in this financial news item.',
+      'Identify which stock tickers from the candidate list are genuinely referenced as companies/stocks in this financial news item.',
       'Ignore ordinary English words like "now", "app", "low", "so", "cat", "cost", or travel "visa".',
       candidateProfiles.length > 0
         ? `Candidate tickers: ${candidateProfiles.join(', ')}`
-        : 'Only return symbols from the S&P 100 universe if clearly referenced.',
+        : 'Only return symbols from the candidate universe if clearly referenced.',
       `Headline: ${title}`,
       `Snippet: ${snippet}`,
       'Return ONLY a JSON object of shape {"tickers": ["SYMBOL1"]}.',
@@ -379,12 +748,12 @@ export function createGeminiTickerDisambiguator(
 
 export async function tagArticle(
   item: Pick<RawNewsItem, 'title' | 'snippet' | 'hintedTickers' | 'isFiling'>,
-  options: {
-    config?: AppConfig;
+  options: TaggingOptions & {
+    config?: TaggerConfigLike;
     geminiDisambiguator?: GeminiDisambiguator | null;
   } = {},
 ): Promise<TaggingResult> {
-  const base = tagArticleDeterministic(item);
+  const base = tagArticleDeterministic(item, options);
 
   const disambiguator =
     options.geminiDisambiguator !== undefined

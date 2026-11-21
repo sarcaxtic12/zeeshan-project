@@ -1,36 +1,99 @@
 import type {
+  DataProvenance,
   EventReaction,
   ImpactTag,
   NewsArticle,
+  NewsSentimentBreakdown,
   OhlcvBar,
   SentimentLabel,
   SentimentResponse,
   SentimentTimelinePoint,
-  SocialSentimentBreakdown,
 } from '@meridian/shared';
 
 export const SENTIMENT_DISCLAIMER =
-  'Projections are estimates, not financial advice.';
+  'Sentiment scores are derived from verified news & filing feeds and are not financial advice.';
 
 const PHRASE_LEXICON: ReadonlyArray<{ pattern: RegExp; weight: number }> = [
-  { pattern: /\bbeats?\s+(?:q[1-4]\s+)?(?:earnings|eps|revenue|profit|sales)?\s*(?:estimates?|expectations?|consensus|forecasts?)\b/i, weight: 0.85 },
-  { pattern: /\btops?\s+(?:q[1-4]\s+)?(?:earnings|eps|revenue|profit|sales)?\s*(?:estimates?|expectations?|consensus)\b/i, weight: 0.8 },
-  { pattern: /\braises?\s+(?:full[- ]year\s+)?(?:guidance|outlook|forecast|target)\b/i, weight: 0.85 },
+  {
+    pattern:
+      /\bbeats?\s+(?:q[1-4]\s+)?(?:earnings|eps|revenue|profit|sales)?\s*(?:estimates?|expectations?|consensus|forecasts?)\b/i,
+    weight: 0.85,
+  },
+  {
+    pattern:
+      /\btops?\s+(?:q[1-4]\s+)?(?:earnings|eps|revenue|profit|sales)?\s*(?:estimates?|expectations?|consensus)\b/i,
+    weight: 0.8,
+  },
+  {
+    pattern:
+      /\braises?\s+(?:full[- ]year\s+)?(?:guidance|outlook|forecast|target)\b/i,
+    weight: 0.85,
+  },
   { pattern: /\bguidance\s+raised\b/i, weight: 0.85 },
   { pattern: /\bstrong\s+buy\b/i, weight: 0.8 },
-  { pattern: /\brecord\s+(?:revenue|profit|earnings|sales|backlog|demand|high)\b/i, weight: 0.78 },
-  { pattern: /\baccelerating\s+growth\b|\bmargin\s+expansion\b/i, weight: 0.7 },
+  {
+    pattern:
+      /\brecord\s+(?:revenue|profit|earnings|sales|backlog|demand|high)\b/i,
+    weight: 0.78,
+  },
+  {
+    pattern: /\baccelerating\s+growth\b|\bmargin\s+expansion\b/i,
+    weight: 0.7,
+  },
   { pattern: /\bfda\s+approv(?:es|ed|al)\b/i, weight: 0.82 },
-  { pattern: /\bshare\s+buyback\b|\bstock\s+repurchase\b|\bdividend\s+(?:hike|increase|boost)\b/i, weight: 0.62 },
-  { pattern: /\bprice\s+target\s+(?:raised|hiked|boosted|lifted)\b/i, weight: 0.65 },
-  { pattern: /\bmisses?\s+(?:q[1-4]\s+)?(?:earnings|eps|revenue|profit|sales)?\s*(?:estimates?|expectations?|consensus|forecasts?)\b/i, weight: -0.85 },
-  { pattern: /\bfalls?\s+short\s+of\b|\bshort\s+of\s+(?:estimates?|expectations?)\b/i, weight: -0.78 },
-  { pattern: /\b(?:cuts?|lowers?|slashes?|trims?)\s+(?:full[- ]year\s+)?(?:guidance|outlook|forecast)\b/i, weight: -0.88 },
-  { pattern: /\b(?:antitrust|doj|ftc|sec)\s+(?:lawsuit|probe|investigation|suit|charges|inquiry)\b/i, weight: -0.75 },
-  { pattern: /\bprice\s+target\s+(?:cut|lowered|slashed|trimmed)\b/i, weight: -0.65 },
-  { pattern: /\bproduction\s+(?:delay|halt|pause)\b|\bsupply\s+chain\s+(?:disruption|bottleneck)\b/i, weight: -0.62 },
-  { pattern: /\bdata\s+breach\b|\bsecurity\s+breach\b/i, weight: -0.72 },
-  { pattern: /\bnot\s+as\s+bad\s+as\s+feared\b|\bbetter\s+than\s+feared\b/i, weight: 0.45 },
+  {
+    pattern:
+      /\bshare\s+buyback\b|\bstock\s+repurchase\b|\bdividend\s+(?:hike|increase|boost)\b/i,
+    weight: 0.62,
+  },
+  {
+    pattern: /\bprice\s+target\s+(?:raised|hiked|boosted|lifted)\b/i,
+    weight: 0.65,
+  },
+  {
+    pattern:
+      /\bmisses?\s+(?:q[1-4]\s+)?(?:earnings|eps|revenue|profit|sales)?\s*(?:estimates?|expectations?|consensus|forecasts?)\b/i,
+    weight: -0.85,
+  },
+  {
+    pattern:
+      /\bfalls?\s+short\s+of\b|\bshort\s+of\s+(?:estimates?|expectations?)\b/i,
+    weight: -0.78,
+  },
+  {
+    pattern:
+      /\b(?:cuts?|lowers?|slashes?|trims?)\s+(?:full[- ]year\s+)?(?:guidance|outlook|forecast)\b/i,
+    weight: -0.88,
+  },
+  {
+    pattern:
+      /\b(?:antitrust|doj|ftc|sec)\s+(?:lawsuit|probe|investigation|suit|charges|inquiry|subpoena)\b/i,
+    weight: -0.75,
+  },
+  {
+    pattern:
+      /\b(?:board|governance|internal|ethics)\s+(?:probe|inquiry|investigation|review)\b/i,
+    weight: -0.82,
+  },
+  {
+    pattern:
+      /\b(?:affair|scandal|misconduct|ousted|indicted|restatement|accounting\s+error)\b/i,
+    weight: -0.88,
+  },
+  {
+    pattern: /\bprice\s+target\s+(?:cut|lowered|slashed|trimmed)\b/i,
+    weight: -0.65,
+  },
+  {
+    pattern:
+      /\bproduction\s+(?:delay|halt|pause)\b|\bsupply\s+chain\s+(?:disruption|bottleneck)\b/i,
+    weight: -0.62,
+  },
+  { pattern: /\bdata\s+breach\b|\bsecurity\s+breach\b|\bcyberattack\b/i, weight: -0.76 },
+  {
+    pattern: /\bnot\s+as\s+bad\s+as\s+feared\b|\bbetter\s+than\s+feared\b/i,
+    weight: 0.45,
+  },
 ];
 
 const WORD_LEXICON = new Map<string, number>([
@@ -168,7 +231,15 @@ const WORD_LEXICON = new Map<string, number>([
   ['lawsuit', -0.65],
   ['antitrust', -0.62],
   ['probe', -0.55],
+  ['inquiry', -0.52],
   ['investigation', -0.58],
+  ['scandal', -0.82],
+  ['affair', -0.78],
+  ['misconduct', -0.8],
+  ['ousted', -0.78],
+  ['resigns', -0.62],
+  ['subpoena', -0.72],
+  ['restatement', -0.85],
   ['recall', -0.68],
   ['recalls', -0.68],
   ['fraud', -0.9],
@@ -254,7 +325,8 @@ export function scoreFinancialSentiment(
 } {
   const clean = text.trim();
   if (!clean) {
-    const score = hintedSentiment !== undefined ? clampScore(hintedSentiment) : 0;
+    const score =
+      hintedSentiment !== undefined ? clampScore(hintedSentiment) : 0;
     return {
       sentiment: scoreToLabel(score),
       sentimentScore: round4(score),
@@ -267,12 +339,16 @@ export function scoreFinancialSentiment(
   let positiveSignals = 0;
   let negativeSignals = 0;
 
-  // 1. Check multi-word financial phrases (accounting for explicit negation before phrase)
   for (const phrase of PHRASE_LEXICON) {
     const match = phrase.pattern.exec(clean);
     if (!match) continue;
-    const prefix = clean.slice(Math.max(0, match.index - 24), match.index).toLowerCase();
-    const negated = /\b(?:not|never|fails?\s+to|failed\s+to|unable\s+to|did\s+not)\s*$/.test(prefix);
+    const prefix = clean
+      .slice(Math.max(0, match.index - 24), match.index)
+      .toLowerCase();
+    const negated =
+      /\b(?:not|never|fails?\s+to|failed\s+to|unable\s+to|did\s+not)\s*$/.test(
+        prefix,
+      );
     const effective = negated ? -phrase.weight * 0.8 : phrase.weight;
     weightedSum += effective * 1.4;
     signalCount += 1.4;
@@ -280,7 +356,6 @@ export function scoreFinancialSentiment(
     else if (effective < 0) negativeSignals += 1.4;
   }
 
-  // 2. Token-level lexicon with negation & intensity modifiers
   const tokens = clean
     .toLowerCase()
     .replace(/[^a-z0-9'%-]+/g, ' ')
@@ -306,7 +381,6 @@ export function scoreFinancialSentiment(
       }
     }
 
-    // Check immediate trailing intensifier ("gains sharply", "falls steeply")
     const next = tokens[i + 1];
     if (next) {
       const nextMod = INTENSITY_MODIFIERS.get(next);
@@ -324,7 +398,6 @@ export function scoreFinancialSentiment(
     else if (score < 0) negativeSignals += 1;
   }
 
-  // Percentage move cues like "+7.4%" or "-12%"
   for (const pctMatch of clean.matchAll(/([+-]\d+(?:\.\d+)?)%/g)) {
     const val = Number(pctMatch[1]);
     if (!Number.isFinite(val) || Math.abs(val) < 1) continue;
@@ -337,26 +410,26 @@ export function scoreFinancialSentiment(
 
   let rawScore = 0;
   if (signalCount > 0) {
-    // Saturating tanh keeps multiple strong signals cleanly inside [-1, 1]
-    rawScore = Math.tanh(weightedSum / Math.max(1.5, Math.sqrt(signalCount) * 1.15));
+    rawScore = Math.tanh(
+      weightedSum / Math.max(1.5, Math.sqrt(signalCount) * 1.15),
+    );
   }
 
   if (hintedSentiment !== undefined && Number.isFinite(hintedSentiment)) {
     const clampedHint = clampScore(hintedSentiment);
-    rawScore = signalCount > 0 ? rawScore * 0.7 + clampedHint * 0.3 : clampedHint;
+    rawScore =
+      signalCount > 0 ? rawScore * 0.7 + clampedHint * 0.3 : clampedHint;
   }
 
   const finalScore = round4(clampScore(rawScore));
   const agreement =
     positiveSignals + negativeSignals > 0
-      ? Math.abs(positiveSignals - negativeSignals) / (positiveSignals + negativeSignals)
+      ? Math.abs(positiveSignals - negativeSignals) /
+        (positiveSignals + negativeSignals)
       : 0.4;
   const strength = Math.min(1, signalCount / 4);
   const confidence = round4(
-    Math.max(
-      0.38,
-      Math.min(0.96, 0.42 + strength * 0.32 + agreement * 0.22),
-    ),
+    Math.max(0.38, Math.min(0.96, 0.42 + strength * 0.32 + agreement * 0.22)),
   );
 
   return {
@@ -373,12 +446,27 @@ export function classifyImpactTag(input: {
   isInvestorNews?: boolean;
   isFiling?: boolean;
   tickers?: string[];
+  matchedExecutives?: string[];
+  matchedSupplyChain?: string[];
+  matchedRegulatoryMacro?: string[];
 }): ImpactTag {
   const text = `${input.title} ${input.snippet}`.trim();
 
   if (
+    /\b(?:affair|scandal|misconduct|resigns?|resignation|ousted|fired|steps?\s+down|board\s+(?:probe|inquiry|review)|governance\s+(?:probe|inquiry|review)|item\s+5\.02)\b/i.test(
+      text,
+    ) ||
+    ((input.matchedExecutives?.length ?? 0) > 0 &&
+      /\b(?:ceo|cfo|founder|probe|inquiry|review|investigation|departure|succession)\b/i.test(
+        text,
+      ))
+  ) {
+    return 'Executive';
+  }
+
+  if (
     input.isInvestorNews ||
-    /\b(?:13f|13d|13g|activist\s+(?:stake|investor|campaign)|hedge\s+fund|fund\s+letter|shareholder\s+letter|pershing\s+square|berkshire\s+hathaway.*stake)\b/i.test(
+    /\b(?:13f|13d|13g|form\s*4|insider\s+(?:buy|buying|cluster)|activist\s+(?:stake|investor|campaign)|hedge\s+fund|fund\s+letter|shareholder\s+letter|pershing\s+square|berkshire\s+hathaway.*stake)\b/i.test(
       text,
     )
   ) {
@@ -386,7 +474,7 @@ export function classifyImpactTag(input: {
   }
 
   if (
-    /\b(?:q[1-4]\s+(?:earnings|results|profit|revenue|eps)|quarterly\s+(?:earnings|results)|earnings\s+(?:beat|miss|report|call|release)|eps\s+(?:of|beat|miss)|beats?\s+(?:earnings|revenue|estimates)|misses?\s+(?:earnings|revenue|estimates)|net\s+income)\b/i.test(
+    /\b(?:q[1-4]\s+(?:earnings|results|profit|revenue|eps)|quarterly\s+(?:earnings|results)|earnings\s+(?:beat|miss|report|call|release)|eps\s+(?:of|beat|miss)|beats?\s+(?:earnings|revenue|estimates)|misses?\s+(?:earnings|revenue|estimates)|net\s+income|item\s+2\.02)\b/i.test(
       text,
     )
   ) {
@@ -394,7 +482,7 @@ export function classifyImpactTag(input: {
   }
 
   if (
-    /\b(?:guidance|outlook|forecast|full-year\s+(?:target|revenue|eps)|raises?\s+(?:guidance|outlook|forecast)|cuts?\s+(?:guidance|outlook|forecast)|reaffirms?\s+guidance)\b/i.test(
+    /\b(?:guidance|outlook|forecast|full-year\s+(?:target|revenue|eps)|raises?\s+(?:guidance|outlook|forecast)|cuts?\s+(?:guidance|outlook|forecast)|reaffirms?\s+guidance|upgrade[sd]?|downgrade[sd]?|price\s+target)\b/i.test(
       text,
     )
   ) {
@@ -402,15 +490,7 @@ export function classifyImpactTag(input: {
   }
 
   if (
-    /\b(?:upgrade[sd]?|downgrade[sd]?|price\s+target|overweight|underweight|outperform|underperform|equal[- ]weight|initiates?\s+coverage|reiterates?\s+(?:buy|hold|sell)|wall\s+street\s+analyst)\b/i.test(
-      text,
-    )
-  ) {
-    return 'Analyst Rating';
-  }
-
-  if (
-    /\b(?:acquir(?:e|es|ed|ing)|acquisition|merger|merge[sd]?|buyout|takeover|divest(?:iture|s|ed)?|spin-?off|deal\s+talks|antitrust\s+review\s+of\s+deal)\b/i.test(
+    /\b(?:acquir(?:e|es|ed|ing)|acquisition|merger|merge[sd]?|buyout|takeover|divest(?:iture|s|ed)?|spin-?off|deal\s+talks|item\s+1\.01)\b/i.test(
       text,
     )
   ) {
@@ -418,7 +498,24 @@ export function classifyImpactTag(input: {
   }
 
   if (
-    /\b(?:lawsuit|antitrust|doj|ftc|sec\s+(?:probe|investigation|charges|settlement|8-k)|patent\s+(?:dispute|suit|infringement)|class\s+action|settlement|regulator|regulatory|fine[sd]?|injunction|subpoena|probe|recall)\b/i.test(
+    (input.matchedSupplyChain?.length ?? 0) > 0 ||
+    /\b(?:tsmc|cowos|asml|euv|sk\s+hynix|hbm3e|hbm4|foxconn|supply\s+chain|foundry|wafer|packaging\s+lines?|fab\s+halt)\b/i.test(
+      text,
+    )
+  ) {
+    return 'Supply Chain';
+  }
+
+  if (
+    /\b(?:export\s+(?:controls?|curbs?|ban)|bis\s+restrictions|fda\s+(?:rejects?|warning|crl|complete\s+response)|nhtsa|eu\s+dma|digital\s+markets\s+act)\b/i.test(
+      text,
+    )
+  ) {
+    return 'Regulatory';
+  }
+
+  if (
+    /\b(?:lawsuit|antitrust|doj|ftc|sec\s+(?:probe|investigation|charges|settlement|8-k|subpoena)|patent\s+(?:dispute|suit|infringement)|class\s+action|settlement|regulator|regulatory|fine[sd]?|injunction|subpoena|probe|recall|restatement|item\s+4\.02|item\s+1\.05)\b/i.test(
       text,
     ) ||
     input.isFiling
@@ -427,7 +524,7 @@ export function classifyImpactTag(input: {
   }
 
   if (
-    /\b(?:launch(?:es|ed)?|unveil(?:s|ed)?|introduc(?:e|es|ed)|new\s+(?:chip|gpu|ai|model|platform|device|feature|service|drug|therapy)|fda\s+approv|clinical\s+trial|keynote|blackwell|iphone|azure|copilot|robotaxi|fsd|llama|gemini)\b/i.test(
+    /\b(?:launch(?:es|ed)?|unveil(?:s|ed)?|introduc(?:e|es|ed)|new\s+(?:chip|gpu|ai|model|platform|device|feature|service|drug|therapy)|fda\s+approv|clinical\s+trial|keynote|blackwell|rubin|iphone|azure|copilot|robotaxi|fsd|llama|gemini|ozempic|zepbound|mounjaro)\b/i.test(
       text,
     )
   ) {
@@ -435,7 +532,7 @@ export function classifyImpactTag(input: {
   }
 
   if (
-    /\b(?:federal\s+reserve|fed\s+rate|interest\s+rates?|inflation|cpi|pce|treasury\s+yields?|gdp|payrolls|jobs\s+report|tariff|tariffs|macro|fomc|powell|s&p\s*500)\b/i.test(
+    /\b(?:federal\s+reserve|fed\s+rate|interest\s+rates?|inflation|cpi|pce|treasury\s+yields?|gdp|payrolls|jobs\s+report|tariff|tariffs|macro|fomc|powell|bank\s+of\s+canada|s&p\s*500)\b/i.test(
       text,
     )
   ) {
@@ -472,15 +569,15 @@ export function normalizeBreakdownPcts(score: number): {
 export function buildNewsBreakdown(
   articles: readonly NewsArticle[],
   now: Date = new Date(),
-): SocialSentimentBreakdown {
+): NewsSentimentBreakdown {
   if (articles.length === 0) {
     return {
       source: 'News',
       score: 0,
       label: 'neutral',
-      bullishPct: 34,
-      neutralPct: 33,
-      bearishPct: 33,
+      bullishPct: 0,
+      neutralPct: 0,
+      bearishPct: 0,
       mentionCount: 0,
       updatedAt: now.toISOString(),
     };
@@ -489,7 +586,6 @@ export function buildNewsBreakdown(
   let weightedScore = 0;
   let totalWeight = 0;
   let bullishCount = 0;
-  let neutralCount = 0;
   let bearishCount = 0;
 
   for (const article of articles) {
@@ -498,10 +594,11 @@ export function buildNewsBreakdown(
     totalWeight += conf;
     if (article.sentiment === 'bullish') bullishCount += 1;
     else if (article.sentiment === 'bearish') bearishCount += 1;
-    else neutralCount += 1;
   }
 
-  const score = round4(clampScore(totalWeight > 0 ? weightedSumOrZero(weightedScore, totalWeight) : 0));
+  const score = round4(
+    clampScore(totalWeight > 0 ? weightedScore / totalWeight : 0),
+  );
   const total = articles.length;
   const bullishPct = Math.round((bullishCount / total) * 100);
   const bearishPct = Math.round((bearishCount / total) * 100);
@@ -519,54 +616,29 @@ export function buildNewsBreakdown(
   };
 }
 
-function weightedSumOrZero(num: number, den: number): number {
-  return den > 0 ? num / den : 0;
-}
-
-function buildDeterministicPriceSeries(
-  symbol: string,
-  baselinePrice: number,
-  days: number,
-  now: Date,
-): Array<{ date: string; close: number }> {
-  let seed = 0;
-  for (let i = 0; i < symbol.length; i++) {
-    seed = (seed * 31 + symbol.charCodeAt(i)) % 1000003;
-  }
-  const out: Array<{ date: string; close: number }> = [];
-  let price = baselinePrice * 0.965;
-  for (let i = days - 1; i >= 0; i--) {
-    const dt = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-    const wave = Math.sin((seed + (days - i)) * 0.43) * 0.012 + Math.cos((seed + i) * 0.19) * 0.008;
-    const drift = 0.0014;
-    price = Math.max(1, price * (1 + drift + wave));
-    if (i === 0) {
-      price = baselinePrice;
-    }
-    out.push({
-      date: dt.toISOString().slice(0, 10),
-      close: Math.round(price * 100) / 100,
-    });
-  }
-  return out;
-}
-
 export function computeEventReactions(input: {
   symbol: string;
   articles: readonly NewsArticle[];
   bars: readonly OhlcvBar[];
-  baselinePrice: number;
   now?: Date;
 }): EventReaction[] {
   const now = input.now ?? new Date();
-  const sortedBars = [...input.bars].sort((a, b) => a.date.localeCompare(b.date));
+  const sortedBars = [...input.bars].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
+  if (input.articles.length === 0 || sortedBars.length < 2) {
+    return [];
+  }
+
   const majorTags = new Set<ImpactTag>([
+    'Executive',
     'Earnings',
     'Guidance',
     'Product',
     'Legal',
+    'Regulatory',
+    'Supply Chain',
     'M&A',
-    'Analyst Rating',
     'Smart Money',
   ]);
 
@@ -574,7 +646,6 @@ export function computeEventReactions(input: {
     b.publishedAt.localeCompare(a.publishedAt),
   );
 
-  // Pick distinct major-catalyst events (max 4)
   const chosenEvents: NewsArticle[] = [];
   const seenKey = new Set<string>();
   for (const article of sortedArticles) {
@@ -586,7 +657,6 @@ export function computeEventReactions(input: {
     if (chosenEvents.length >= 4) break;
   }
 
-  // Fallback to top article if none matched major tags
   if (chosenEvents.length === 0 && sortedArticles.length > 0) {
     chosenEvents.push(sortedArticles[0]!);
   }
@@ -595,7 +665,6 @@ export function computeEventReactions(input: {
     const eventTimeMs = new Date(eventArticle.publishedAt).getTime();
     const eventDate = eventArticle.publishedAt.slice(0, 10);
 
-    // Pre-event articles (7d before up to event time) vs post-event (event time up to +48h)
     const preArticles = sortedArticles.filter((a) => {
       const t = new Date(a.publishedAt).getTime();
       return t < eventTimeMs && t >= eventTimeMs - 7 * 24 * 60 * 60 * 1000;
@@ -607,62 +676,52 @@ export function computeEventReactions(input: {
 
     const postSentimentScore = round4(
       postArticles.length > 0
-        ? postArticles.reduce((acc, a) => acc + a.sentimentScore, 0) / postArticles.length
+        ? postArticles.reduce((acc, a) => acc + a.sentimentScore, 0) /
+            postArticles.length
         : eventArticle.sentimentScore,
     );
 
     const preSentimentScore = round4(
       preArticles.length > 0
-        ? preArticles.reduce((acc, a) => acc + a.sentimentScore, 0) / preArticles.length
-        : clampScore(postSentimentScore * 0.35 - (postSentimentScore >= 0 ? 0.08 : -0.08)),
+        ? preArticles.reduce((acc, a) => acc + a.sentimentScore, 0) /
+            preArticles.length
+        : 0,
     );
 
     const sentimentSwing = round4(postSentimentScore - preSentimentScore);
 
-    // Match OHLCV bar before and on/after eventDate
-    let priceBeforeUsd = input.baselinePrice;
-    let priceAfterUsd = input.baselinePrice;
-
-    if (sortedBars.length >= 2) {
-      let beforeBar = sortedBars[0]!;
-      let afterBar = sortedBars[sortedBars.length - 1]!;
-      for (const bar of sortedBars) {
-        if (bar.date < eventDate) {
-          beforeBar = bar;
-        }
-        if (bar.date >= eventDate) {
-          afterBar = bar;
-          break;
-        }
+    let beforeBar = sortedBars[0]!;
+    let afterBar = sortedBars[sortedBars.length - 1]!;
+    for (const bar of sortedBars) {
+      if (bar.date < eventDate) {
+        beforeBar = bar;
       }
-      priceBeforeUsd = beforeBar.close;
-      priceAfterUsd = afterBar.close;
-    } else {
-      // Grounded reaction from baselinePrice + sentiment when OHLCV has not yet backfilled
-      const pctMove = clampScore(postSentimentScore * 0.065 + sentimentSwing * 0.03);
-      priceAfterUsd = Math.round(input.baselinePrice * 100) / 100;
-      priceBeforeUsd =
-        Math.round((priceAfterUsd / (1 + pctMove)) * 100) / 100 || input.baselinePrice;
+      if (bar.date >= eventDate) {
+        afterBar = bar;
+        break;
+      }
     }
 
+    const priceBeforeUsd = beforeBar.close;
+    const priceAfterUsd = afterBar.close;
     const priceReactionPct =
       priceBeforeUsd > 0
-        ? Math.round(((priceAfterUsd - priceBeforeUsd) / priceBeforeUsd) * 10000) / 100
+        ? Math.round(
+            ((priceAfterUsd - priceBeforeUsd) / priceBeforeUsd) * 10000,
+          ) / 100
         : 0;
 
     const swingSign = sentimentSwing >= 0 ? '+' : '';
     const priceSign = priceReactionPct >= 0 ? '+' : '';
-    const eventLabel =
-      eventArticle.impactTag === 'Earnings'
-        ? `${input.symbol} post-earnings sentiment swing`
-        : `${input.symbol} ${eventArticle.impactTag.toLowerCase()} catalyst reaction`;
 
     return {
       id: `reaction-${input.symbol.toLowerCase()}-${idx + 1}-${eventArticle.id.slice(0, 8)}`,
       symbol: input.symbol,
       eventType: eventArticle.impactTag,
-      title: eventLabel,
-      eventDate: Number.isNaN(eventTimeMs) ? now.toISOString().slice(0, 10) : eventDate,
+      title: `${input.symbol} ${eventArticle.impactTag.toLowerCase()} catalyst reaction`,
+      eventDate: Number.isNaN(eventTimeMs)
+        ? now.toISOString().slice(0, 10)
+        : eventDate,
       preSentimentScore,
       postSentimentScore,
       sentimentSwing,
@@ -674,63 +733,35 @@ export function computeEventReactions(input: {
   });
 }
 
+/**
+ * Build a strictly verified SentimentResponse from real articles, optional live social
+ * mentions, and real OHLCV bars. Never fabricates social scores or synthetic prices.
+ */
 export function buildSentimentResponse(input: {
   symbol: string;
   articles: readonly NewsArticle[];
-  socialSources: readonly SocialSentimentBreakdown[];
-  analystBreakdown?: SocialSentimentBreakdown;
+  socialSources?: readonly NewsSentimentBreakdown[];
   bars: readonly OhlcvBar[];
-  baselinePrice: number;
-  fallbackEventReactions?: readonly EventReaction[];
+  provenance?: DataProvenance;
   now?: Date;
 }): SentimentResponse {
   const now = input.now ?? new Date();
+  const nowIso = now.toISOString();
   const symbol = input.symbol.toUpperCase();
   const newsBreakdown = buildNewsBreakdown(input.articles, now);
-
-  // Build analyst breakdown grounded in news analyst-rating signals + overall score
-  const analystArticles = input.articles.filter(
-    (a) => a.impactTag === 'Analyst Rating',
+  const liveSocial = (input.socialSources ?? []).filter(
+    (s) => s.mentionCount > 0,
   );
-  const analystScore = input.analystBreakdown
-    ? input.analystBreakdown.score
-    : round4(
-        clampScore(
-          analystArticles.length > 0
-            ? analystArticles.reduce((acc, a) => acc + a.sentimentScore, 0) /
-                analystArticles.length
-            : newsBreakdown.score * 0.75 + 0.12,
-        ),
-      );
 
-  const analystPcts = normalizeBreakdownPcts(analystScore);
-  const analystBreakdown: SocialSentimentBreakdown = input.analystBreakdown ?? {
-    source: 'Analyst',
-    score: analystScore,
-    label: scoreToLabel(analystScore),
-    ...analystPcts,
-    mentionCount: Math.max(8, analystArticles.length * 4 + 12),
-    updatedAt: now.toISOString(),
-  };
-
-  const breakdown: SocialSentimentBreakdown[] = [
-    newsBreakdown,
-    ...input.socialSources,
-    analystBreakdown,
-  ];
-
-  // Weighted composite score across News (0.35), Reddit (0.20), StockTwits (0.20), Analyst (0.25)
-  const sourceWeights: Record<string, number> = {
-    News: 0.35,
-    Reddit: 0.2,
-    StockTwits: 0.2,
-    Analyst: 0.25,
-  };
+  const breakdown: NewsSentimentBreakdown[] =
+    input.articles.length > 0
+      ? [newsBreakdown, ...liveSocial]
+      : [...liveSocial];
 
   let weightedSum = 0;
   let weightDenom = 0;
   for (const item of breakdown) {
-    const w = sourceWeights[item.source] ?? 0.15;
+    const w = item.source === 'News' ? 0.7 : 0.15;
     weightedSum += item.score * w;
     weightDenom += w;
   }
@@ -744,24 +775,13 @@ export function buildSentimentResponse(input: {
   const recentNewsCount = input.articles.filter(
     (a) => new Date(a.publishedAt).getTime() >= cutoff24h,
   ).length;
-  const socialMentions = input.socialSources.reduce(
-    (acc, s) => acc + s.mentionCount,
-    0,
-  );
+  const socialMentions = liveSocial.reduce((acc, s) => acc + s.mentionCount, 0);
   const mentionCount24h = recentNewsCount + socialMentions;
 
-  const avgSocialScore =
-    input.socialSources.length > 0
-      ? input.socialSources.reduce((acc, s) => acc + s.score, 0) /
-        input.socialSources.length
-      : overallScore;
-
-  // Build 21-day timeline paired with real OHLCV prices (or deterministic price series)
-  const sortedBars = [...input.bars].sort((a, b) => a.date.localeCompare(b.date));
-  const timelinePrices =
-    sortedBars.length >= 14
-      ? sortedBars.slice(-21).map((b) => ({ date: b.date, close: b.close }))
-      : buildDeterministicPriceSeries(symbol, input.baselinePrice, 21, now);
+  const sortedBars = [...input.bars].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
+  const recentBars = sortedBars.slice(-21);
 
   const articlesByDay = new Map<string, NewsArticle[]>();
   for (const article of input.articles) {
@@ -771,69 +791,50 @@ export function buildSentimentResponse(input: {
     articlesByDay.set(day, list);
   }
 
-  const timeline: SentimentTimelinePoint[] = timelinePrices.map((pt, idx) => {
-    const dayArticles = articlesByDay.get(pt.date) ?? [];
+  const timeline: SentimentTimelinePoint[] = recentBars.map((bar) => {
+    const dayArticles = articlesByDay.get(bar.date) ?? [];
     const dayNewsScore =
       dayArticles.length > 0
-        ? dayArticles.reduce((acc, a) => acc + a.sentimentScore, 0) /
-          dayArticles.length
-        : round4(
+        ? round4(
             clampScore(
-              newsBreakdown.score * (0.7 + 0.3 * Math.sin(idx * 0.45)),
+              dayArticles.reduce((acc, a) => acc + a.sentimentScore, 0) /
+                dayArticles.length,
             ),
-          );
-    const daySocialScore = round4(
-      clampScore(avgSocialScore + Math.cos(idx * 0.55) * 0.08),
-    );
-    const combinedPointScore = round4(
-      clampScore(dayNewsScore * 0.55 + daySocialScore * 0.45),
-    );
-
-    const mentionVolume =
-      dayArticles.length > 0
-        ? dayArticles.length * 14 + Math.round(socialMentions / 14)
-        : Math.max(5, Math.round(socialMentions / 21));
+          )
+        : newsBreakdown.score;
 
     return {
-      timestamp: `${pt.date}T16:00:00.000Z`,
-      date: pt.date,
-      sentimentScore: combinedPointScore,
-      newsScore: round4(dayNewsScore),
-      socialScore: daySocialScore,
-      priceUsd: pt.close,
-      mentionVolume,
+      timestamp: `${bar.date}T16:00:00.000Z`,
+      date: bar.date,
+      sentimentScore: dayNewsScore,
+      newsScore: dayNewsScore,
+      priceUsd: bar.close,
+      mentionVolume: dayArticles.length,
     };
   });
 
-  const computedReactions = computeEventReactions({
+  const eventReactions = computeEventReactions({
     symbol,
     articles: input.articles,
     bars: sortedBars,
-    baselinePrice: input.baselinePrice,
     now,
   });
 
-  const eventReactions =
-    computedReactions.length >= 2
-      ? computedReactions
-      : [
-          ...computedReactions,
-          ...(input.fallbackEventReactions ?? []).filter(
-            (fb) => !computedReactions.some((cr) => cr.eventDate === fb.eventDate),
+  const confidence =
+    input.articles.length === 0 && liveSocial.length === 0
+      ? 0
+      : round4(
+          Math.min(
+            0.95,
+            0.4 + Math.min(0.45, (input.articles.length + socialMentions) / 40),
           ),
-        ].slice(0, 4);
+        );
 
-  const confidence = round4(
-    Math.max(
-      0.45,
-      Math.min(
-        0.95,
-        0.5 +
-          Math.min(0.25, input.articles.length * 0.03) +
-          Math.min(0.2, Math.abs(overallScore) * 0.3),
-      ),
-    ),
-  );
+  const provenance: DataProvenance =
+    input.provenance ??
+    (input.articles.length > 0 || liveSocial.length > 0
+      ? 'live'
+      : 'unavailable');
 
   return {
     symbol,
@@ -845,6 +846,8 @@ export function buildSentimentResponse(input: {
     timeline,
     eventReactions,
     disclaimer: SENTIMENT_DISCLAIMER,
-    updatedAt: now.toISOString(),
+    provenance,
+    asOf: nowIso,
+    updatedAt: nowIso,
   };
 }

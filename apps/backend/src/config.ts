@@ -24,39 +24,50 @@ loadEnvFiles();
 
 export interface AppConfig {
   repoRoot: string;
+  host: string;
   port: number;
   nodeEnv: 'development' | 'production' | 'test';
   corsOrigins: string[];
-  databaseUrl?: string;
-  redisUrl?: string;
   sqlitePath: string;
+  serveStaticWeb: boolean;
+  publicBaseUrl?: string;
+  serverAccessToken?: string;
+  secUserAgent: string;
+  finnhubApiKey?: string;
   gemini: {
     apiKey?: string;
+    triageModel: string;
+    chatModel: string;
+    dailyCapTriage: number;
+    dailyCapChat: number;
+    maxRpm: number;
     modelFast: string;
     modelDeep: string;
   };
+  discord: {
+    botToken?: string;
+    guildId?: string;
+    ownerUserId?: string;
+    channelCritical?: string;
+    channelWatchlist?: string;
+    channelFilings?: string;
+    channelHealth?: string;
+  };
   providers: {
     finnhubApiKey?: string;
-    polygonApiKey?: string;
-    fmpApiKey?: string;
-    twelveDataApiKey?: string;
-    marketauxApiKey?: string;
-    quiverApiKey?: string;
     secEdgarUserAgent: string;
-  };
-  push: {
-    vapidPublicKey?: string;
-    vapidPrivateKey?: string;
-    vapidSubject: string;
-  };
-  auth: {
-    jwtSecret: string;
   };
 }
 
 function optionalEnv(name: string): string | undefined {
   const raw = process.env[name]?.trim();
   return raw && raw.length > 0 ? raw : undefined;
+}
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function parseNodeEnv(raw?: string): AppConfig['nodeEnv'] {
@@ -66,68 +77,97 @@ function parseNodeEnv(raw?: string): AppConfig['nodeEnv'] {
   return 'development';
 }
 
-function parseCorsOrigins(raw?: string): string[] {
+function parseCorsOrigins(raw?: string, publicBaseUrl?: string): string[] {
   const defaults = [
+    'http://127.0.0.1:4100',
+    'http://localhost:4100',
     'http://localhost:5173',
     'http://localhost:4173',
     'http://localhost',
     'https://localhost',
   ];
-  if (!raw || raw.trim().length === 0) {
-    return defaults;
+  if (publicBaseUrl) {
+    defaults.push(publicBaseUrl.replace(/\/+$/, ''));
   }
-  return raw
+  if (!raw || raw.trim().length === 0) {
+    return Array.from(new Set(defaults));
+  }
+  const custom = raw
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  return Array.from(new Set([...custom, ...defaults]));
 }
 
 function resolveSqlitePath(raw?: string): string {
-  const target = raw && raw.trim().length > 0 ? raw.trim() : './data/meridian.db';
+  const target =
+    raw && raw.trim().length > 0 ? raw.trim() : './data/meridian.db';
+  if (target === ':memory:') return target;
   return path.isAbsolute(target) ? target : path.resolve(REPO_ROOT, target);
 }
 
 export function loadConfig(): AppConfig {
-  const parsedPort = Number(process.env.PORT ?? 4000);
+  const parsedPort = Number(process.env.PORT ?? 4100);
   const port =
     Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535
       ? parsedPort
-      : 4000;
+      : 4100;
+
+  const host = optionalEnv('HOST') ?? '127.0.0.1';
+  const publicBaseUrl = optionalEnv('PUBLIC_BASE_URL');
+  const serveStaticWeb =
+    (optionalEnv('SERVE_STATIC_WEB') ?? 'true').toLowerCase() !== 'false';
+
+  const triageModel =
+    optionalEnv('GEMINI_TRIAGE_MODEL') ?? 'gemini-2.5-flash-lite';
+  const chatModel =
+    optionalEnv('GEMINI_CHAT_MODEL') ??
+    optionalEnv('GEMINI_MODEL_FAST') ??
+    'gemini-2.5-flash';
+  const deepModel = optionalEnv('GEMINI_MODEL_DEEP') ?? chatModel;
+
+  const secUserAgent =
+    optionalEnv('SEC_EDGAR_USER_AGENT') ??
+    'MeridianPersonalServer/2.0 (contact@meridian-research.example)';
+  const finnhubApiKey = optionalEnv('FINNHUB_API_KEY');
 
   return {
     repoRoot: REPO_ROOT,
+    host,
     port,
     nodeEnv: parseNodeEnv(process.env.NODE_ENV),
-    corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN),
-    databaseUrl: optionalEnv('DATABASE_URL'),
-    redisUrl: optionalEnv('REDIS_URL'),
+    corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN, publicBaseUrl),
     sqlitePath: resolveSqlitePath(process.env.SQLITE_PATH),
+    serveStaticWeb,
+    publicBaseUrl,
+    serverAccessToken: optionalEnv('SERVER_ACCESS_TOKEN'),
+    secUserAgent,
+    finnhubApiKey,
     gemini: {
       apiKey: optionalEnv('GEMINI_API_KEY'),
-      modelFast: optionalEnv('GEMINI_MODEL_FAST') ?? 'gemini-2.5-flash',
-      modelDeep: optionalEnv('GEMINI_MODEL_DEEP') ?? 'gemini-2.5-pro',
+      triageModel,
+      chatModel,
+      dailyCapTriage: parsePositiveInt(
+        optionalEnv('GEMINI_DAILY_CAP_TRIAGE'),
+        400,
+      ),
+      dailyCapChat: parsePositiveInt(optionalEnv('GEMINI_DAILY_CAP_CHAT'), 150),
+      maxRpm: parsePositiveInt(optionalEnv('GEMINI_MAX_RPM'), 10),
+      modelFast: chatModel,
+      modelDeep: deepModel,
+    },
+    discord: {
+      botToken: optionalEnv('DISCORD_BOT_TOKEN'),
+      guildId: optionalEnv('DISCORD_GUILD_ID'),
+      ownerUserId: optionalEnv('DISCORD_OWNER_USER_ID'),
+      channelCritical: optionalEnv('DISCORD_CHANNEL_CRITICAL'),
+      channelWatchlist: optionalEnv('DISCORD_CHANNEL_WATCHLIST'),
+      channelFilings: optionalEnv('DISCORD_CHANNEL_FILINGS'),
+      channelHealth: optionalEnv('DISCORD_CHANNEL_HEALTH'),
     },
     providers: {
-      finnhubApiKey: optionalEnv('FINNHUB_API_KEY'),
-      polygonApiKey: optionalEnv('POLYGON_API_KEY'),
-      fmpApiKey: optionalEnv('FMP_API_KEY'),
-      twelveDataApiKey: optionalEnv('TWELVE_DATA_API_KEY'),
-      marketauxApiKey: optionalEnv('MARKETAUX_API_KEY'),
-      quiverApiKey: optionalEnv('QUIVER_API_KEY'),
-      secEdgarUserAgent:
-        optionalEnv('SEC_EDGAR_USER_AGENT') ??
-        'MeridianResearchPlatform/1.0 (contact@meridian-research.example)',
-    },
-    push: {
-      vapidPublicKey: optionalEnv('VAPID_PUBLIC_KEY'),
-      vapidPrivateKey: optionalEnv('VAPID_PRIVATE_KEY'),
-      vapidSubject:
-        optionalEnv('VAPID_SUBJECT') ?? 'mailto:alerts@meridian-research.example',
-    },
-    auth: {
-      jwtSecret:
-        optionalEnv('JWT_SECRET') ??
-        'meridian-dev-only-jwt-secret-change-in-production',
+      finnhubApiKey,
+      secEdgarUserAgent: secUserAgent,
     },
   };
 }

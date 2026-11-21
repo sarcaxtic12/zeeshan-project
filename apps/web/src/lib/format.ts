@@ -1,4 +1,9 @@
-import { convertUsdToCad, type CurrencyCode } from '@meridian/shared';
+import {
+  convertUsdToCad,
+  type CurrencyCode,
+  type DataProvenance,
+  type MacroUnit,
+} from '@meridian/shared';
 
 export interface FormatCurrencyOptions {
   compact?: boolean;
@@ -132,7 +137,7 @@ export function formatSignedPercent(
 export function formatSignedDollar(
   amount: number | null | undefined,
   currency: CurrencyCode = 'USD',
-  options: { decimals?: number } = {},
+  options: { decimals?: number; compact?: boolean } = {},
 ): string {
   if (amount === null || amount === undefined || !Number.isFinite(amount)) {
     return '—';
@@ -140,6 +145,7 @@ export function formatSignedDollar(
   const normalized = Math.abs(amount) < 1e-9 ? 0 : amount;
   const absFormatted = formatCurrency(Math.abs(normalized), currency, {
     decimals: options.decimals ?? 2,
+    compact: options.compact,
   });
   if (normalized > 0) return `+${absFormatted}`;
   if (normalized < 0) return `-${absFormatted}`;
@@ -163,9 +169,6 @@ export function formatVolume(volume: number | null | undefined): string {
   return Math.round(volume).toLocaleString('en-US');
 }
 
-/**
- * Formats market capitalization given in billions (e.g. `3420` -> `$3.42T`, `185.4` -> `$185.4B`).
- */
 export function formatMarketCap(
   marketCapBillions: number | null | undefined,
 ): string {
@@ -258,4 +261,53 @@ export function formatDateShort(iso: string | null | undefined): string {
     day: 'numeric',
     year: 'numeric',
   }).format(d);
+}
+
+export function formatProvenanceLabel(
+  provenance?: DataProvenance | null,
+  asOf?: string | null,
+): string {
+  const mode = provenance ?? 'live';
+  if (mode === 'unavailable') {
+    return 'Unavailable';
+  }
+  if (mode === 'cached') {
+    const rel = asOf ? formatRelativeSeconds(asOf) : null;
+    return rel && rel !== '—' ? `Cached · ${rel}` : 'Cached';
+  }
+  return 'Live';
+}
+
+export function formatMacroValue(
+  price: number | null | undefined,
+  unit: MacroUnit = 'pts',
+): string {
+  if (price === null || price === undefined || !Number.isFinite(price)) {
+    return '—';
+  }
+  if (unit === '%') {
+    return `${price.toFixed(2)}%`;
+  }
+  if (unit === 'USD') {
+    return formatCurrency(price, 'USD', {
+      decimals: price >= 1000 ? 0 : 2,
+    });
+  }
+  return price.toLocaleString('en-US', {
+    minimumFractionDigits: price >= 100 ? 1 : 2,
+    maximumFractionDigits: price >= 100 ? 1 : 2,
+  });
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) {
+    return '—';
+  }
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  const gb = mb / 1024;
+  return `${gb.toFixed(2)} GB`;
 }

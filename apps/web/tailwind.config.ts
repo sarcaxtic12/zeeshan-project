@@ -2,7 +2,10 @@ import type { Config } from 'tailwindcss';
 
 const config: Config = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
-  darkMode: ['class', '[data-theme="dark"]'],
+  darkMode: [
+    'selector',
+    ':is(.dark, [data-theme="dark"], [data-theme="twilight"])',
+  ],
   theme: {
     extend: {
       colors: {
@@ -11,11 +14,21 @@ const config: Config = {
         elevated: 'var(--bg-elevated)',
         hover: 'var(--bg-hover)',
         input: 'var(--bg-input)',
+        well: 'var(--bg-reading-well)',
         subtle: 'var(--border-subtle)',
         strong: 'var(--border-strong)',
         primary: 'var(--text-primary)',
         secondary: 'var(--text-secondary)',
         muted: 'var(--text-muted)',
+        glass: {
+          fill: 'var(--glass-fill)',
+          elevated: 'var(--glass-fill-elevated)',
+          subtle: 'var(--glass-fill-subtle)',
+          droplet: 'var(--glass-fill-droplet)',
+          border: 'var(--glass-border)',
+          outer: 'var(--glass-border-outer)',
+          scrim: 'var(--glass-scrim)',
+        },
         accent: {
           DEFAULT: 'var(--accent)',
           hover: 'var(--accent-hover)',
@@ -40,7 +53,8 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          '"IBM Plex Sans"',
+          '"Plus Jakarta Sans"',
+          'Inter',
           'system-ui',
           '-apple-system',
           'BlinkMacSystemFont',
@@ -49,7 +63,8 @@ const config: Config = {
           'sans-serif',
         ],
         mono: [
-          '"IBM Plex Mono"',
+          '"JetBrains Mono"',
+          '"SF Mono"',
           'ui-monospace',
           'SFMono-Regular',
           'Menlo',
@@ -61,12 +76,22 @@ const config: Config = {
       borderRadius: {
         sm: 'var(--radius-sm)',
         md: 'var(--radius-md)',
+        well: 'var(--radius-well)',
         lg: 'var(--radius-lg)',
+        vessel: 'var(--radius-vessel)',
         xl: 'var(--radius-xl)',
+        sheet: 'var(--radius-sheet)',
+        pill: 'var(--radius-pill)',
       },
       boxShadow: {
         card: 'var(--shadow-card)',
+        vessel: 'var(--shadow-vessel)',
+        orb: 'var(--shadow-orb)',
+        dock: 'var(--shadow-dock)',
         overlay: 'var(--shadow-overlay)',
+      },
+      letterSpacing: {
+        editorial: '-0.02em',
       },
     },
   },

@@ -1,5 +1,55 @@
-const CLIENT_ID_KEY = 'meridian:clientId';
-const AUTH_TOKEN_KEY = 'meridian:authToken';
+import type {
+  AlertEvent,
+  AlertRule,
+  AlertRuleType,
+  AppSettings,
+  BubbleMarketStock,
+  CalendarEvent,
+  CalendarResponse,
+  CatalystType,
+  ChartRange,
+  ChatRequest,
+  ChatStreamEvent,
+  CompanyProfile,
+  CompareResponse,
+  CriticalSeverity,
+  CurrencyCode,
+  CustomWatchTopic,
+  DataProvenance,
+  FundProfile,
+  FundsListResponse,
+  GeminiQuotaStatus,
+  HistoryResponse,
+  ImpactTag,
+  InsiderFeedResponse,
+  InsiderTrade,
+  MacroPulseResponse,
+  MarketOverview,
+  MarketStatusInfo,
+  NewsFeedResponse,
+  NewsTriageRecord,
+  NoiseBlocklistEntry,
+  NoiseBlocklistKind,
+  PortfolioPosition,
+  PortfolioPositionMetrics,
+  PortfolioSummary,
+  Quote,
+  ScreenContextSnapshot,
+  Sec8kFeedResponse,
+  Sec8kFilingEvent,
+  SentimentLabel,
+  SentimentResponse,
+  ServerHealthMetrics,
+  SmartMoneyTickerResponse,
+  TickerEntityMatches,
+  TriageFeedResponse,
+  TriageFeedbackAction,
+  UnlockStatus,
+  WatchlistAlertSensitivity,
+  WatchlistItem,
+} from '@meridian/shared';
+
+const SERVER_TOKEN_KEY = 'meridian:serverUnlockToken';
 const API_BASE_OVERRIDE_KEY = 'meridian:apiBaseUrl';
 const CACHE_PREFIX = 'meridian:cache:';
 const CACHE_MAX_ENTRIES = 120;
@@ -157,61 +207,29 @@ export function getWsUrl(): string {
     return `${proto}//${window.location.host}/ws`;
   }
 
-  return 'ws://localhost:4000/ws';
+  return 'ws://127.0.0.1:4100/ws';
 }
 
-function generateUuidFallback(): string {
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.randomUUID === 'function'
-  ) {
-    return crypto.randomUUID();
-  }
-  const bytes = Array.from({ length: 16 }, () =>
-    Math.floor(Math.random() * 256),
-  );
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-let inMemoryClientId: string | null = null;
-
-export function getClientId(): string {
-  const existing = safeStorageGet(CLIENT_ID_KEY);
-  if (existing && existing.trim().length > 0) {
-    return existing.trim();
-  }
-  if (!inMemoryClientId) {
-    inMemoryClientId = generateUuidFallback();
-    safeStorageSet(CLIENT_ID_KEY, inMemoryClientId);
-  }
-  return inMemoryClientId;
-}
-
-export function getAuthToken(): string | null {
-  const token = safeStorageGet(AUTH_TOKEN_KEY);
+export function getServerUnlockToken(): string | null {
+  const token = safeStorageGet(SERVER_TOKEN_KEY);
   return token && token.trim().length > 0 ? token.trim() : null;
 }
 
-export function setAuthToken(token: string | null): void {
+export function setServerUnlockToken(token: string | null): void {
   if (!token || token.trim().length === 0) {
-    safeStorageRemove(AUTH_TOKEN_KEY);
+    safeStorageRemove(SERVER_TOKEN_KEY);
     return;
   }
-  safeStorageSet(AUTH_TOKEN_KEY, token.trim());
+  safeStorageSet(SERVER_TOKEN_KEY, token.trim());
 }
 
 export function getClientHeaders(
   extra?: Record<string, string>,
 ): Record<string, string> {
-  const headers: Record<string, string> = {
-    'X-Client-Id': getClientId(),
-  };
-  const token = getAuthToken();
+  const headers: Record<string, string> = {};
+  const token = getServerUnlockToken();
   if (token) {
-    headers.Authorization = `Bearer ${token}`;
+    headers['X-Meridian-Token'] = token;
   }
   if (extra) {
     Object.assign(headers, extra);
@@ -490,3 +508,778 @@ export function apiDelete<T = void>(
 ): Promise<T> {
   return apiMutate<T>('DELETE', path, undefined, options);
 }
+
+/* ============================================================================
+   MERIDIAN V2 — TYPED QUERY KEYS & SINGLE-OWNER REST ENDPOINTS
+   ============================================================================ */
+
+export const queryKeys = {
+  health: ['server', 'health-probe'] as const,
+  serverHealth: ['server', 'health'] as const,
+  serverQuota: ['server', 'quota'] as const,
+  marketOverview: ['market', 'overview'] as const,
+  tickers: ['market', 'tickers'] as const,
+  tickerDetail: (symbol: string) =>
+    ['market', 'ticker', symbol.toUpperCase()] as const,
+  tickerHistory: (symbol: string, range: ChartRange) =>
+    ['market', 'history', symbol.toUpperCase(), range] as const,
+  compare: (symbols: string[], range: ChartRange) =>
+    ['market', 'compare', symbols.join(','), range] as const,
+  macro: ['macro'] as const,
+  calendar: ['calendar'] as const,
+  news: (params?: Record<string, unknown>) => ['news', params ?? {}] as const,
+  sentiment: (symbol: string) =>
+    ['news', 'sentiment', symbol.toUpperCase()] as const,
+  triageFeed: (params?: Record<string, unknown>) =>
+    ['triage', 'feed', params ?? {}] as const,
+  sec8k: (symbol?: string) =>
+    ['smart-money', '8k', symbol ? symbol.toUpperCase() : 'ALL'] as const,
+  insiders: (params?: Record<string, unknown>) =>
+    ['smart-money', 'insiders', params ?? {}] as const,
+  funds: ['smart-money', 'funds'] as const,
+  fundDetail: (fundId: string) => ['smart-money', 'fund', fundId] as const,
+  tickerSmartMoney: (symbol: string) =>
+    ['smart-money', 'ticker', symbol.toUpperCase()] as const,
+  settings: ['settings'] as const,
+  watchlist: ['watchlist'] as const,
+  portfolio: ['portfolio'] as const,
+  topics: ['topics'] as const,
+  noiseBlocklist: ['noise-blocklist'] as const,
+  alerts: ['alerts'] as const,
+  unlockStatus: ['unlock', 'status'] as const,
+};
+
+export interface HealthProbeResponse {
+  ok: boolean;
+  uptimeSec: number;
+  dbOk: boolean;
+  discordConnected?: boolean;
+  marketStatus?: MarketStatusInfo;
+}
+
+export interface BackupTriggerResponse {
+  ok: boolean;
+  filename: string;
+  path?: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface TickersResponse {
+  tickers?: CompanyProfile[];
+  quotes?: Quote[];
+  stocks?: BubbleMarketStock[];
+  fx?: MacroPulseResponse['fx'];
+  marketStatus?: MarketStatusInfo;
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt?: string;
+}
+
+export interface TickerDetailResponse {
+  profile: CompanyProfile;
+  quote: Quote | null;
+  fx?: MacroPulseResponse['fx'];
+  entities?: TickerEntityMatches;
+  position?: PortfolioPositionMetrics | null;
+  watchlistItem?: WatchlistItem | null;
+  provenance: DataProvenance;
+  asOf: string;
+}
+
+export interface SearchResponse {
+  query?: string;
+  tickers?: Array<{
+    symbol: string;
+    name: string;
+    sector?: string;
+    exchange?: string;
+    isTop12?: boolean;
+  }>;
+  macro?: Array<{
+    symbol: string;
+    label: string;
+    shortLabel?: string;
+    category?: string;
+  }>;
+  funds?: Array<{
+    id: string;
+    name: string;
+    manager?: string;
+    strategy?: string;
+  }>;
+  executives?: Array<{
+    name: string;
+    role: string;
+    tickers: string[];
+  }>;
+  topics?: CustomWatchTopic[];
+  results?: Array<{
+    type?: string;
+    id?: string;
+    symbol?: string;
+    name?: string;
+    title?: string;
+    subtitle?: string;
+    route?: string;
+  }>;
+}
+
+// 1. Server Health, Quota & Hot Backup
+export function getHealth(options?: ApiGetOptions): Promise<HealthProbeResponse> {
+  return apiGet<HealthProbeResponse>('/api/health', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export function getServerHealth(
+  options?: ApiGetOptions,
+): Promise<ServerHealthMetrics> {
+  return apiGet<ServerHealthMetrics>('/api/server/health', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export async function getServerQuota(
+  options?: ApiGetOptions,
+): Promise<GeminiQuotaStatus> {
+  const res = await apiGet<GeminiQuotaStatus | { quota: GeminiQuotaStatus }>(
+    '/api/server/quota',
+    { skipCache: true, ...options },
+  );
+  return res && typeof res === 'object' && 'quota' in res ? res.quota : res;
+}
+
+export function triggerServerBackup(): Promise<BackupTriggerResponse> {
+  return apiPost<BackupTriggerResponse>('/api/server/backup');
+}
+
+// 2. Market, Tickers, History, Compare, Macro & Calendar
+export function getMarketOverview(
+  options?: ApiGetOptions,
+): Promise<MarketOverview> {
+  return apiGet<MarketOverview>('/api/market/overview', options);
+}
+
+export function getTickers(options?: ApiGetOptions): Promise<TickersResponse> {
+  return apiGet<TickersResponse>('/api/market/tickers', options);
+}
+
+export function getTickerDetail(
+  symbol: string,
+  options?: ApiGetOptions,
+): Promise<TickerDetailResponse> {
+  return apiGet<TickerDetailResponse>(
+    `/api/market/tickers/${encodeURIComponent(symbol.toUpperCase())}`,
+    options,
+  );
+}
+
+export function getTickerHistory(
+  symbol: string,
+  range: ChartRange = '1Y',
+  options?: ApiGetOptions,
+): Promise<HistoryResponse> {
+  return apiGet<HistoryResponse>(
+    `/api/market/tickers/${encodeURIComponent(
+      symbol.toUpperCase(),
+    )}/history?range=${encodeURIComponent(range)}`,
+    options,
+  );
+}
+
+export function getCompare(
+  symbols: string[],
+  range: ChartRange = '1Y',
+  options?: ApiGetOptions,
+): Promise<CompareResponse> {
+  const clean = symbols.map((s) => s.trim().toUpperCase()).filter(Boolean);
+  return apiGet<CompareResponse>(
+    `/api/market/compare?symbols=${encodeURIComponent(
+      clean.join(','),
+    )}&range=${encodeURIComponent(range)}`,
+    options,
+  );
+}
+
+export function getMacroPulse(
+  options?: ApiGetOptions,
+): Promise<MacroPulseResponse> {
+  return apiGet<MacroPulseResponse>('/api/macro', options);
+}
+
+export async function getCalendar(
+  options?: ApiGetOptions,
+): Promise<CalendarResponse> {
+  const res = await apiGet<CalendarResponse | CalendarEvent[]>(
+    '/api/calendar',
+    options,
+  );
+  if (Array.isArray(res)) {
+    return {
+      events: res,
+      provenance: 'live',
+      asOf: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return res;
+}
+
+// 3. News, Sentiment & Critical AI Triage Radar
+export interface GetNewsParams {
+  ticker?: string;
+  symbol?: string;
+  source?: string;
+  sentiment?: SentimentLabel | 'all';
+  impactTag?: ImpactTag | 'all';
+  since?: string;
+  limit?: number;
+}
+
+export function getNews(
+  params: GetNewsParams = {},
+  options?: ApiGetOptions,
+): Promise<NewsFeedResponse> {
+  const qs = new URLSearchParams();
+  const sym = params.ticker || params.symbol;
+  if (sym) qs.set('ticker', sym.toUpperCase());
+  if (params.source && params.source !== 'all') qs.set('source', params.source);
+  if (params.sentiment && params.sentiment !== 'all') {
+    qs.set('sentiment', params.sentiment);
+  }
+  if (params.impactTag && params.impactTag !== 'all') {
+    qs.set('impactTag', params.impactTag);
+  }
+  if (params.since) qs.set('since', params.since);
+  if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
+  const queryString = qs.toString();
+  return apiGet<NewsFeedResponse>(
+    `/api/news${queryString ? `?${queryString}` : ''}`,
+    options,
+  );
+}
+
+export function getTickerSentiment(
+  symbol: string,
+  options?: ApiGetOptions,
+): Promise<SentimentResponse> {
+  return apiGet<SentimentResponse>(
+    `/api/news/sentiment/${encodeURIComponent(symbol.toUpperCase())}`,
+    options,
+  );
+}
+
+export interface GetTriageFeedParams {
+  severity?: CriticalSeverity | 'ALL' | string;
+  catalystType?: CatalystType | 'ALL' | string;
+  symbol?: string;
+  watchlistOnly?: boolean;
+  limit?: number;
+}
+
+export async function getTriageFeed(
+  params: GetTriageFeedParams = {},
+  options?: ApiGetOptions,
+): Promise<TriageFeedResponse> {
+  const qs = new URLSearchParams();
+  if (params.severity && params.severity !== 'ALL') {
+    qs.set('severity', params.severity);
+  }
+  if (params.catalystType && params.catalystType !== 'ALL') {
+    qs.set('catalystType', params.catalystType);
+  }
+  if (params.symbol) {
+    qs.set('symbol', params.symbol.toUpperCase());
+  }
+  if (params.watchlistOnly) {
+    qs.set('watchlistOnly', 'true');
+  }
+  if (typeof params.limit === 'number') {
+    qs.set('limit', String(params.limit));
+  }
+  const queryString = qs.toString();
+  const res = await apiGet<TriageFeedResponse | NewsTriageRecord[]>(
+    `/api/triage/feed${queryString ? `?${queryString}` : ''}`,
+    options,
+  );
+  if (Array.isArray(res)) {
+    return {
+      items: res,
+      provenance: 'live',
+      asOf: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return res;
+}
+
+export function submitTriageFeedback(
+  id: string,
+  action: TriageFeedbackAction,
+): Promise<{
+  ok: boolean;
+  record?: NewsTriageRecord;
+  blocklistEntry?: NoiseBlocklistEntry;
+}> {
+  return apiPost(`/api/triage/${encodeURIComponent(id)}/feedback`, { action });
+}
+
+export function sendTestDiscordAlert(): Promise<{
+  ok: boolean;
+  message?: string;
+  channelId?: string;
+}> {
+  return apiPost('/api/triage/test-discord');
+}
+
+// 4. Smart Money (SEC 8-K, Form 4 Insiders, Lazy 13F Funds — Zero Congress!)
+export async function getSec8kFeed(
+  symbol?: string,
+  options?: ApiGetOptions,
+): Promise<Sec8kFeedResponse> {
+  const qs = symbol ? `?symbol=${encodeURIComponent(symbol.toUpperCase())}` : '';
+  const res = await apiGet<Sec8kFeedResponse | Sec8kFilingEvent[]>(
+    `/api/smart-money/8k${qs}`,
+    options,
+  );
+  if (Array.isArray(res)) {
+    return {
+      events: res,
+      provenance: 'live',
+      asOf: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return res;
+}
+
+export async function getInsidersFeed(
+  params: {
+    symbol?: string;
+    clusterOnly?: boolean;
+    notableOnly?: boolean;
+  } = {},
+  options?: ApiGetOptions,
+): Promise<InsiderFeedResponse> {
+  const qs = new URLSearchParams();
+  if (params.symbol) qs.set('symbol', params.symbol.toUpperCase());
+  if (params.clusterOnly) qs.set('clusterOnly', 'true');
+  if (params.notableOnly) qs.set('notableOnly', 'true');
+  const queryString = qs.toString();
+  const res = await apiGet<InsiderFeedResponse | InsiderTrade[]>(
+    `/api/smart-money/insiders${queryString ? `?${queryString}` : ''}`,
+    options,
+  );
+  if (Array.isArray(res)) {
+    return {
+      trades: res,
+      provenance: 'live',
+      asOf: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return res;
+}
+
+export function getFunds(options?: ApiGetOptions): Promise<FundsListResponse> {
+  return apiGet<FundsListResponse>('/api/smart-money/funds', options);
+}
+
+export async function getFundDetail(
+  fundId: string,
+  options?: ApiGetOptions,
+): Promise<FundProfile> {
+  const res = await apiGet<FundProfile | { fund: FundProfile }>(
+    `/api/smart-money/funds/${encodeURIComponent(fundId)}`,
+    options,
+  );
+  return res && typeof res === 'object' && 'fund' in res ? res.fund : res;
+}
+
+export function getTickerSmartMoney(
+  symbol: string,
+  options?: ApiGetOptions,
+): Promise<SmartMoneyTickerResponse> {
+  return apiGet<SmartMoneyTickerResponse>(
+    `/api/smart-money/tickers/${encodeURIComponent(symbol.toUpperCase())}`,
+    options,
+  );
+}
+
+// 5. Single-Owner Settings, Watchlist, Portfolio, Topics, Noise Blocklist & Alerts
+export async function getSettings(
+  options?: ApiGetOptions,
+): Promise<AppSettings> {
+  const res = await apiGet<AppSettings | { settings: AppSettings }>(
+    '/api/settings',
+    options,
+  );
+  return res && typeof res === 'object' && 'settings' in res
+    ? res.settings
+    : res;
+}
+
+export async function updateSettings(
+  patch: Partial<AppSettings>,
+): Promise<AppSettings> {
+  const res = await apiPut<AppSettings | { settings: AppSettings }>(
+    '/api/settings',
+    patch,
+  );
+  return res && typeof res === 'object' && 'settings' in res
+    ? res.settings
+    : res;
+}
+
+export async function getWatchlist(
+  options?: ApiGetOptions,
+): Promise<WatchlistItem[]> {
+  const res = await apiGet<WatchlistItem[] | { items: WatchlistItem[] }>(
+    '/api/watchlist',
+    options,
+  );
+  return Array.isArray(res) ? res : res?.items ?? [];
+}
+
+export async function updateWatchlist(
+  items: WatchlistItem[],
+): Promise<WatchlistItem[]> {
+  const res = await apiPut<WatchlistItem[] | { items: WatchlistItem[] }>(
+    '/api/watchlist',
+    { items },
+  );
+  return Array.isArray(res) ? res : res?.items ?? items;
+}
+
+export async function addCustomTicker(input: {
+  symbol: string;
+  notes?: string;
+  alertSensitivity?: WatchlistAlertSensitivity;
+}): Promise<{
+  item: WatchlistItem;
+  profile?: CompanyProfile;
+  quote?: Quote | null;
+  items?: WatchlistItem[];
+}> {
+  return apiPost('/api/watchlist/add-custom', {
+    symbol: input.symbol.trim().toUpperCase(),
+    notes: input.notes,
+    alertSensitivity: input.alertSensitivity ?? 'normal',
+  });
+}
+
+export async function removeWatchlistTicker(
+  symbol: string,
+): Promise<WatchlistItem[]> {
+  const upper = symbol.trim().toUpperCase();
+  try {
+    const res = await apiDelete<WatchlistItem[] | { items: WatchlistItem[] }>(
+      `/api/watchlist/${encodeURIComponent(upper)}`,
+    );
+    if (Array.isArray(res)) return res;
+    if (res && Array.isArray(res.items)) return res.items;
+  } catch {
+    // fallback to full list update
+  }
+  const current = await getWatchlist({ skipCache: true });
+  const filtered = current.filter((i) => i.symbol.toUpperCase() !== upper);
+  return updateWatchlist(filtered);
+}
+
+export async function getPortfolio(
+  options?: ApiGetOptions,
+): Promise<PortfolioSummary> {
+  const res = await apiGet<PortfolioSummary | { summary: PortfolioSummary }>(
+    '/api/portfolio',
+    options,
+  );
+  return res && typeof res === 'object' && 'summary' in res ? res.summary : res;
+}
+
+export async function upsertPortfolioPosition(
+  symbol: string,
+  input: {
+    shares: number;
+    avgCost: number;
+    costCurrency: CurrencyCode;
+    notes?: string | null;
+  },
+): Promise<{
+  position?: PortfolioPosition;
+  summary?: PortfolioSummary;
+}> {
+  return apiPut(
+    `/api/portfolio/${encodeURIComponent(symbol.trim().toUpperCase())}`,
+    input,
+  );
+}
+
+export function deletePortfolioPosition(
+  symbol: string,
+): Promise<{ ok?: boolean; summary?: PortfolioSummary }> {
+  return apiDelete(
+    `/api/portfolio/${encodeURIComponent(symbol.trim().toUpperCase())}`,
+  );
+}
+
+export async function getWatchTopics(
+  options?: ApiGetOptions,
+): Promise<CustomWatchTopic[]> {
+  const res = await apiGet<
+    | CustomWatchTopic[]
+    | { topics?: CustomWatchTopic[]; items?: CustomWatchTopic[] }
+  >('/api/topics', options);
+  if (Array.isArray(res)) return res;
+  return res?.topics ?? res?.items ?? [];
+}
+
+export async function createWatchTopic(input: {
+  query: string;
+  linkedTickers: string[];
+  severityBoost?: number;
+  enabled?: boolean;
+}): Promise<CustomWatchTopic> {
+  const res = await apiPost<CustomWatchTopic | { topic: CustomWatchTopic }>(
+    '/api/topics',
+    input,
+  );
+  return res && typeof res === 'object' && 'topic' in res ? res.topic : res;
+}
+
+export function deleteWatchTopic(id: string): Promise<void> {
+  return apiDelete(`/api/topics/${encodeURIComponent(id)}`);
+}
+
+export async function getNoiseBlocklist(
+  options?: ApiGetOptions,
+): Promise<NoiseBlocklistEntry[]> {
+  const res = await apiGet<
+    | NoiseBlocklistEntry[]
+    | { entries?: NoiseBlocklistEntry[]; items?: NoiseBlocklistEntry[] }
+  >('/api/noise-blocklist', options);
+  if (Array.isArray(res)) return res;
+  return res?.entries ?? res?.items ?? [];
+}
+
+export async function createNoiseBlocklistEntry(input: {
+  kind: NoiseBlocklistKind;
+  pattern: string;
+  reason?: string | null;
+}): Promise<NoiseBlocklistEntry> {
+  const res = await apiPost<
+    NoiseBlocklistEntry | { entry: NoiseBlocklistEntry }
+  >('/api/noise-blocklist', input);
+  return res && typeof res === 'object' && 'entry' in res ? res.entry : res;
+}
+
+export function deleteNoiseBlocklistEntry(id: string): Promise<void> {
+  return apiDelete(`/api/noise-blocklist/${encodeURIComponent(id)}`);
+}
+
+export function getAlerts(
+  options?: ApiGetOptions,
+): Promise<{ rules: AlertRule[]; events: AlertEvent[] }> {
+  return apiGet<{ rules: AlertRule[]; events: AlertEvent[] }>(
+    '/api/alerts',
+    options,
+  );
+}
+
+export async function createAlertRule(input: {
+  symbol: string;
+  type: AlertRuleType;
+  threshold?: number | null;
+  enabled?: boolean;
+  notifyDiscord?: boolean;
+}): Promise<AlertRule> {
+  const res = await apiPost<AlertRule | { rule: AlertRule }>('/api/alerts', {
+    symbol: input.symbol.trim().toUpperCase(),
+    type: input.type,
+    threshold: input.threshold ?? null,
+    enabled: input.enabled ?? true,
+    notifyDiscord: input.notifyDiscord ?? true,
+  });
+  return res && typeof res === 'object' && 'rule' in res ? res.rule : res;
+}
+
+export function deleteAlertRule(id: string): Promise<void> {
+  return apiDelete(`/api/alerts/${encodeURIComponent(id)}`);
+}
+
+export function markAlertRead(id: string): Promise<void> {
+  return apiPost(`/api/alerts/${encodeURIComponent(id)}/read`);
+}
+
+// 6. Search, Chat Streaming & Optional Single-Passphrase Unlock
+export function search(
+  query: string,
+  options?: ApiGetOptions,
+): Promise<SearchResponse> {
+  return apiGet<SearchResponse>(
+    `/api/search?q=${encodeURIComponent(query.trim())}`,
+    { skipCache: true, ...options },
+  );
+}
+
+export async function streamChat(
+  request: ChatRequest,
+  handlers: {
+    onEvent: (event: ChatStreamEvent) => void;
+    signal?: AbortSignal;
+  },
+): Promise<void> {
+  const res = await fetch(buildApiUrl('/api/chat/stream'), {
+    method: 'POST',
+    headers: getClientHeaders({
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
+    }),
+    body: JSON.stringify(request),
+    signal: handlers.signal,
+  });
+
+  if (!res.ok) {
+    let errMsg = `AI service unavailable (HTTP ${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body?.error) errMsg = body.error;
+    } catch {
+      // ignore non-json error response
+    }
+    handlers.onEvent({ type: 'error', error: errMsg });
+    return;
+  }
+
+  if (!res.body) {
+    const text = await res.text();
+    for (const block of text.split('\n\n')) {
+      const line = block.trim();
+      if (line.startsWith('data:')) {
+        try {
+          handlers.onEvent(
+            JSON.parse(line.slice(5).trim()) as ChatStreamEvent,
+          );
+        } catch {
+          // ignore malformed SSE line
+        }
+      }
+    }
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const blocks = buffer.split('\n\n');
+    buffer = blocks.pop() ?? '';
+
+    for (const block of blocks) {
+      const lines = block
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l.startsWith('data:'));
+      for (const line of lines) {
+        const rawJson = line.slice(5).trim();
+        if (!rawJson) continue;
+        try {
+          handlers.onEvent(JSON.parse(rawJson) as ChatStreamEvent);
+        } catch {
+          // ignore partial SSE JSON
+        }
+      }
+    }
+  }
+
+  if (buffer.trim().startsWith('data:')) {
+    try {
+      handlers.onEvent(
+        JSON.parse(buffer.trim().slice(5).trim()) as ChatStreamEvent,
+      );
+    } catch {
+      // ignore trailing fragment
+    }
+  }
+}
+
+export async function getChatSuggestions(
+  context: ScreenContextSnapshot,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const res = await apiPost<{ suggestions: string[] }>(
+    '/api/chat/suggestions',
+    { screenContext: context, context },
+    { signal },
+  );
+  return Array.isArray(res?.suggestions) ? res.suggestions : [];
+}
+
+export function getUnlockStatus(
+  options?: ApiGetOptions,
+): Promise<UnlockStatus> {
+  return apiGet<UnlockStatus>('/api/unlock/status', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export async function unlockServer(token: string): Promise<UnlockStatus> {
+  setServerUnlockToken(token);
+  return apiPost<UnlockStatus>('/api/unlock', { token });
+}
+
+export const api = {
+  getHealth,
+  getServerHealth,
+  getServerQuota,
+  triggerServerBackup,
+  getMarketOverview,
+  getTickers,
+  getTickerDetail,
+  getTickerHistory,
+  getCompare,
+  getMacroPulse,
+  getCalendar,
+  getNews,
+  getTickerSentiment,
+  getTriageFeed,
+  submitTriageFeedback,
+  sendTestDiscordAlert,
+  getSec8kFeed,
+  getInsidersFeed,
+  getFunds,
+  getFundDetail,
+  getTickerSmartMoney,
+  getSettings,
+  updateSettings,
+  getWatchlist,
+  updateWatchlist,
+  addCustomTicker,
+  removeWatchlistTicker,
+  getPortfolio,
+  upsertPortfolioPosition,
+  deletePortfolioPosition,
+  getWatchTopics,
+  createWatchTopic,
+  deleteWatchTopic,
+  getNoiseBlocklist,
+  createNoiseBlocklistEntry,
+  deleteNoiseBlocklistEntry,
+  getAlerts,
+  createAlertRule,
+  deleteAlertRule,
+  markAlertRead,
+  search,
+  streamChat,
+  getChatSuggestions,
+  getUnlockStatus,
+  unlockServer,
+};

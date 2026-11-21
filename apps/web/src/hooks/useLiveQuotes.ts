@@ -1,22 +1,46 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   getMarketStatus,
+  type AlertEvent,
   type FxRate,
+  type GeminiQuotaStatus,
+  type MacroQuote,
   type MarketStatusInfo,
   type NewsCluster,
+  type NewsTriageRecord,
+  type PendingTriageCard,
+  type PriceAnomalyEvent,
   type Quote,
+  type ServerHealthMetrics,
+  type StateSyncDomain,
   type WsServerMessage,
-  type AlertEvent,
 } from '@meridian/shared';
 import { apiGet, buildApiUrl, getWsUrl } from '../lib/api';
+import { syncPreferencesFromServer } from './useTheme';
 
 export type FlashDirection = 'up' | 'down';
+
+export type ServerHealthSummary = Pick<
+  ServerHealthMetrics,
+  'ok' | 'memoryRssBytes' | 'discordConnected' | 'uptimeSec' | 'checkedAt'
+>;
 
 export interface LiveMarketStoreState {
   quotesBySymbol: Record<string, Quote>;
   flashBySymbol: Record<string, FlashDirection>;
   fx: FxRate;
+  macroQuotes: MacroQuote[];
   marketStatus: MarketStatusInfo;
+  quotaStatus: GeminiQuotaStatus | null;
+  serverHealthSummary: ServerHealthSummary | null;
+  liveTriageItems: NewsTriageRecord[];
+  recentAnomalies: PriceAnomalyEvent[];
   lastUpdatedAt: number | null;
   isConnected: boolean;
   connectionMode: 'ws' | 'sse' | 'polling' | 'offline';
@@ -30,6 +54,8 @@ const DEFAULT_FX: FxRate = {
   quote: 'CAD',
   rate: 1.3842,
   updatedAt: new Date().toISOString(),
+  asOf: new Date().toISOString(),
+  provenance: 'cached',
   source: 'cached',
   isStale: true,
 };
@@ -38,7 +64,12 @@ let storeState: LiveMarketStoreState = {
   quotesBySymbol: {},
   flashBySymbol: {},
   fx: DEFAULT_FX,
+  macroQuotes: [],
   marketStatus: getMarketStatus(new Date()),
+  quotaStatus: null,
+  serverHealthSummary: null,
+  liveTriageItems: [],
+  recentAnomalies: [],
   lastUpdatedAt: null,
   isConnected: false,
   connectionMode: 'polling',
@@ -49,8 +80,21 @@ let storeState: LiveMarketStoreState = {
 const listeners = new Set<() => void>();
 const alertListeners = new Set<(alert: AlertEvent) => void>();
 const newsListeners = new Set<
-  (payload: { count: number; tickers: string[]; clusters?: NewsCluster[] }) => void
+  (payload: {
+    count: number;
+    tickers: string[];
+    clusters?: NewsCluster[];
+  }) => void
 >();
+const triageListeners = new Set<
+  (payload: {
+    kind: 'pending' | 'complete';
+    record: NewsTriageRecord | PendingTriageCard;
+  }) => void
+>();
+const anomalyListeners = new Set<(event: PriceAnomalyEvent) => void>();
+const stateSyncListeners = new Set<(domain: StateSyncDomain) => void>();
+const quotaListeners = new Set<(quota: GeminiQuotaStatus) => void>();
 const flashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function emit(): void {
@@ -89,6 +133,45 @@ export function onRealtimeNews(
   newsListeners.add(handler);
   return () => {
     newsListeners.delete(handler);
+  };
+}
+
+export function onRealtimeTriage(
+  handler: (payload: {
+    kind: 'pending' | 'complete';
+    record: NewsTriageRecord | PendingTriageCard;
+  }) => void,
+): () => void {
+  triageListeners.add(handler);
+  return () => {
+    triageListeners.delete(handler);
+  };
+}
+
+export function onRealtimeAnomaly(
+  handler: (event: PriceAnomalyEvent) => void,
+): () => void {
+  anomalyListeners.add(handler);
+  return () => {
+    anomalyListeners.delete(handler);
+  };
+}
+
+export function onRealtimeStateSync(
+  handler: (domain: StateSyncDomain) => void,
+): () => void {
+  stateSyncListeners.add(handler);
+  return () => {
+    stateSyncListeners.delete(handler);
+  };
+}
+
+export function onRealtimeQuota(
+  handler: (quota: GeminiQuotaStatus) => void,
+): () => void {
+  quotaListeners.add(handler);
+  return () => {
+    quotaListeners.delete(handler);
   };
 }
 
@@ -141,10 +224,54 @@ function scheduleFlashClear(symbol: string): void {
   flashTimers.set(symbol, timer);
 }
 
-function handleServerMessage(msg: WsServerMessage): void {
+function upsertLiveTriageItem(record: NewsTriageRecord): void {
+  const existingIdx = storeState.liveTriageItems.findIndex(
+    (item) =>
+      item.id === record.id ||
+      (record.articleId && item.articleId === record.articleId),
+  );
+  const nextList = [...storeState.liveTriageItems];
+  if (existingIdx >= 0) {
+    nextList[existingIdx] = record;
+  } else {
+    nextList.unshift(record);
+  }
+  storeState = {
+    ...storeState,
+    liveTriageItems: nextList.slice(0, 60),
+    lastUpdatedAt: Date.now(),
+  };
+  emit();
+}
+
+type LegacyOrV2WsFrame =
+  | WsServerMessage
+  | { type: 'quote_update'; quotes: Quote[] }
+  | { type: 'fx_update'; fx: FxRate }
+  | {
+      type: 'news_available';
+      count: number;
+      tickers: string[];
+      latestClusters?: NewsCluster[];
+    }
+  | { type: 'alert_triggered'; alert: AlertEvent }
+  | { type: 'market_status'; status: MarketStatusInfo };
+
+export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
   switch (msg.type) {
+    case 'quote':
+      applyQuotesUpdate(msg.data);
+      break;
     case 'quote_update':
       applyQuotesUpdate(msg.quotes);
+      break;
+    case 'fx':
+      storeState = {
+        ...storeState,
+        fx: msg.data,
+        lastUpdatedAt: Date.now(),
+      };
+      emit();
       break;
     case 'fx_update':
       storeState = {
@@ -154,36 +281,102 @@ function handleServerMessage(msg: WsServerMessage): void {
       };
       emit();
       break;
-    case 'market_status':
+    case 'macro':
       storeState = {
         ...storeState,
-        marketStatus: msg.status,
+        macroQuotes: msg.data,
+        lastUpdatedAt: Date.now(),
       };
       emit();
       break;
+    case 'market_status': {
+      const nextStatus = 'data' in msg ? msg.data : msg.status;
+      if (nextStatus) {
+        storeState = {
+          ...storeState,
+          marketStatus: nextStatus,
+        };
+        emit();
+      }
+      break;
+    }
+    case 'news':
     case 'news_available': {
       const mergedTickers = Array.from(
-        new Set([...storeState.pendingNewsTickers, ...msg.tickers]),
+        new Set([...storeState.pendingNewsTickers, ...(msg.tickers ?? [])]),
       );
       storeState = {
         ...storeState,
-        pendingNewsCount: storeState.pendingNewsCount + msg.count,
+        pendingNewsCount: storeState.pendingNewsCount + (msg.count ?? 1),
         pendingNewsTickers: mergedTickers,
       };
       emit();
       for (const listener of newsListeners) {
         listener({
-          count: msg.count,
-          tickers: msg.tickers,
+          count: msg.count ?? 1,
+          tickers: msg.tickers ?? [],
           clusters: msg.latestClusters,
         });
       }
       break;
     }
+    case 'triage_pending':
+      upsertLiveTriageItem(msg.data);
+      for (const listener of triageListeners) {
+        listener({ kind: 'pending', record: msg.data });
+      }
+      break;
+    case 'triage_complete':
+      upsertLiveTriageItem(msg.data);
+      for (const listener of triageListeners) {
+        listener({ kind: 'complete', record: msg.data });
+      }
+      break;
+    case 'anomaly':
+      storeState = {
+        ...storeState,
+        recentAnomalies: [msg.data, ...storeState.recentAnomalies].slice(0, 25),
+        lastUpdatedAt: Date.now(),
+      };
+      emit();
+      for (const listener of anomalyListeners) {
+        listener(msg.data);
+      }
+      break;
+    case 'alert':
+      for (const listener of alertListeners) {
+        listener(msg.data);
+      }
+      break;
     case 'alert_triggered':
       for (const listener of alertListeners) {
         listener(msg.alert);
       }
+      break;
+    case 'state_sync':
+      if (msg.domain === 'settings') {
+        void syncPreferencesFromServer();
+      }
+      for (const listener of stateSyncListeners) {
+        listener(msg.domain);
+      }
+      break;
+    case 'quota_update':
+      storeState = {
+        ...storeState,
+        quotaStatus: msg.data,
+      };
+      emit();
+      for (const listener of quotaListeners) {
+        listener(msg.data);
+      }
+      break;
+    case 'server_health':
+      storeState = {
+        ...storeState,
+        serverHealthSummary: msg.data,
+      };
+      emit();
       break;
     case 'heartbeat':
       break;
@@ -202,8 +395,8 @@ const subscribedSymbols = new Set<string>();
 async function fetchInitialQuotesAndFx(): Promise<void> {
   try {
     const res = await apiGet<{
-      quotes: Quote[];
-      fx: FxRate;
+      quotes?: Quote[];
+      fx?: FxRate;
       marketStatus?: MarketStatusInfo;
     }>('/api/market/tickers');
     if (res?.quotes?.length) {
@@ -253,7 +446,7 @@ function connectSseFallback(): void {
     };
     es.onmessage = (evt) => {
       try {
-        const msg = JSON.parse(evt.data) as WsServerMessage;
+        const msg = JSON.parse(evt.data) as LegacyOrV2WsFrame;
         handleServerMessage(msg);
       } catch {
         // ignore malformed frame
@@ -305,7 +498,7 @@ function connectRealtime(): void {
 
     ws.onmessage = (evt) => {
       try {
-        const msg = JSON.parse(String(evt.data)) as WsServerMessage;
+        const msg = JSON.parse(String(evt.data)) as LegacyOrV2WsFrame;
         handleServerMessage(msg);
       } catch {
         // ignore invalid json
@@ -406,13 +599,25 @@ export function clearPendingNewsBadge(): void {
 
 export function seedLiveQuotesForTests(
   quotes: Quote[],
-  fx?: FxRate,
+  fx?: Partial<FxRate> & { rate: number; pair: string },
 ): void {
   applyQuotesUpdate(quotes);
   if (fx) {
-    storeState = { ...storeState, fx };
+    storeState = {
+      ...storeState,
+      fx: {
+        ...DEFAULT_FX,
+        ...fx,
+        asOf: fx.asOf ?? fx.updatedAt ?? new Date().toISOString(),
+        provenance: fx.provenance ?? 'live',
+      },
+    };
     emit();
   }
+}
+
+export function dispatchWsFrameForTests(frame: LegacyOrV2WsFrame): void {
+  handleServerMessage(frame);
 }
 
 export interface UseLiveQuotesOptions {
@@ -479,7 +684,12 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
     quotesList,
     flashBySymbol: snap.flashBySymbol,
     fx: snap.fx,
+    macroQuotes: snap.macroQuotes,
     marketStatus: snap.marketStatus,
+    quotaStatus: snap.quotaStatus,
+    serverHealthSummary: snap.serverHealthSummary,
+    liveTriageItems: snap.liveTriageItems,
+    recentAnomalies: snap.recentAnomalies,
     lastUpdatedAt: snap.lastUpdatedAt,
     secondsSinceUpdate,
     isConnected: snap.isConnected,

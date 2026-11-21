@@ -1,8 +1,8 @@
 {
   "name": "meridian",
   "private": true,
-  "version": "0.1.0",
-  "description": "Meridian — Live Stock, News Sentiment & AI Research Platform",
+  "version": "0.2.0",
+  "description": "Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass Web App",
   "workspaces": [
     "packages/shared",
     "apps/backend",
@@ -15,9 +15,12 @@
   "scripts": {
     "dev": "npm run build -w @meridian/shared && concurrently -k -n backend,web -c cyan,green \"npm run dev -w @meridian/backend\" \"npm run dev -w @meridian/web\"",
     "build": "npm run build -w @meridian/shared && npm run build -w @meridian/backend && npm run build -w @meridian/web",
+    "start:server": "node apps/backend/dist/index.js",
     "typecheck": "npm run typecheck -w @meridian/shared && npm run typecheck -w @meridian/backend && npm run typecheck -w @meridian/web",
     "test": "npm run test -w @meridian/shared && npm run test -w @meridian/backend && npm run test -w @meridian/web",
     "backfill": "npm run backfill -w @meridian/backend",
+    "backfill:force": "npm run backfill:force -w @meridian/backend",
+    "backup:db": "npm run backup:db -w @meridian/backend",
     "quickstart": "node scripts/quickstart.mjs",
     "smoke": "node scripts/smoke.mjs"
   },

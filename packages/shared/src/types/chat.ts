@@ -1,5 +1,10 @@
 import type { ChartRange, Quote } from './market.js';
-import type { ImpactTag, SentimentLabel } from './news.js';
+import type {
+  CatalystType,
+  CriticalSeverity,
+  ImpactTag,
+  SentimentLabel,
+} from './news.js';
 import type { CurrencyCode } from './user.js';
 
 export interface ScreenContextSnapshot {
@@ -9,7 +14,13 @@ export interface ScreenContextSnapshot {
   primaryCurrency?: CurrencyCode;
   quote?: Pick<
     Quote,
-    'symbol' | 'priceUsd' | 'priceCad' | 'changePct' | 'fxRate' | 'isStale'
+    | 'symbol'
+    | 'priceUsd'
+    | 'priceCad'
+    | 'changePct'
+    | 'fxRate'
+    | 'isStale'
+    | 'provenance'
   >;
   chartSummary?: {
     totalReturnPct: number;
@@ -18,6 +29,30 @@ export interface ScreenContextSnapshot {
     startDate?: string;
     endDate?: string;
   };
+  portfolioSummary?: {
+    totalMarketValueUsd: number;
+    totalMarketValueCad: number;
+    totalUnrealizedGainPct: number;
+    totalDayChangePct: number;
+    positionsCount: number;
+    activeSymbolShares?: number;
+    activeSymbolUnrealizedPct?: number | null;
+  };
+  macroSummary?: Array<{
+    symbol: string;
+    label: string;
+    price: number;
+    changePct: number;
+  }>;
+  criticalAlertsSummary?: Array<{
+    id: string;
+    symbol?: string;
+    severity: CriticalSeverity;
+    headline: string;
+    catalystType: CatalystType;
+    whyItMatters?: string | null;
+    createdAt: string;
+  }>;
   visibleNews?: Array<{
     id: string;
     title: string;
@@ -31,16 +66,18 @@ export interface ScreenContextSnapshot {
     overallLabel: SentimentLabel;
     mentionCount24h: number;
   };
-  projectionsSummary?: {
-    shortTermDirection?: string;
-    analystTargetMeanUsd?: number;
-    consensusLabel?: string;
-  };
   smartMoneySummary?: {
+    sec8kCount?: number;
     institutionalCount: number;
     insiderCount: number;
-    congressCount: number;
     notableHighlights?: string[];
+  };
+  quotaRemaining?: {
+    chatRemaining: number;
+    chatCapDaily: number;
+    triageRemaining: number;
+    triageCapDaily: number;
+    chatPaused: boolean;
   };
   visibleFilingsCount?: number;
   contextChipLabel?: string;
@@ -50,11 +87,13 @@ export interface ChatCitation {
   id: string;
   kind:
     | 'news'
+    | 'triage'
+    | 'sec_8k'
     | 'filing_13f'
     | 'form4'
-    | 'congress'
     | 'chart'
-    | 'projection'
+    | 'portfolio'
+    | 'calendar'
     | 'web';
   label: string;
   symbol?: string;

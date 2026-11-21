@@ -2,13 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
-  Landmark,
+  Globe,
   Search,
+  Sparkles,
   TrendingUp,
+  UserCheck,
   X,
 } from 'lucide-react';
-import { ALL_SYMBOLS, FUNDS, type Quote } from '@meridian/shared';
-import { apiGet } from '../../lib/api';
+import {
+  ALL_SYMBOLS,
+  ENTITY_GRAPH,
+  FUNDS,
+  MACRO_SYMBOLS,
+  type Quote,
+} from '@meridian/shared';
+import { GlassBadge, GlassSheet } from '../glass';
+import { search as apiSearch, type SearchResponse } from '../../lib/api';
 import { formatCurrency, formatSignedPercent } from '../../lib/format';
 
 export interface CommandPaletteProps {
@@ -19,7 +28,7 @@ export interface CommandPaletteProps {
 
 interface SearchHit {
   id: string;
-  kind: 'ticker' | 'fund' | 'politician';
+  kind: 'ticker' | 'macro' | 'fund' | 'executive' | 'topic';
   title: string;
   subtitle: string;
   badge: string;
@@ -28,26 +37,12 @@ interface SearchHit {
   priceUsd?: number;
 }
 
-interface BackendSearchResponse {
-  tickers?: Array<{ symbol: string; name: string; sector?: string }>;
-  funds?: Array<{ id: string; name: string; manager?: string }>;
-  politicians?: Array<{
-    name?: string;
-    politician?: string;
-    chamber?: string;
-    party?: string;
-  }>;
-  results?: Array<{
-    type?: string;
-    id?: string;
-    symbol?: string;
-    name?: string;
-    title?: string;
-    subtitle?: string;
-    route?: string;
-  }>;
-}
-
+/**
+ * Floating Liquid Glass search lens (`Cmd/Ctrl+K`) rendered inside a `<GlassSheet />`.
+ * Searches tickers (Top 12 + Top 100 + custom US/TSX), macro symbols (`^GSPC`, `^VIX`, etc.),
+ * 13F institutional funds, C-suite executives (`"Jensen Huang"` -> jumps to `NVDA`!),
+ * and custom watch topics. Zero politicians!
+ */
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
@@ -56,13 +51,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [remotePoliticians, setRemotePoliticians] = useState<SearchHit[]>([]);
+  const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setActiveIndex(0);
+      setRemoteHits([]);
       setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [isOpen]);
@@ -71,55 +67,63 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (!isOpen) return;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      setRemotePoliticians([]);
+      setRemoteHits([]);
       return;
     }
 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const res = await apiGet<BackendSearchResponse>(
-          `/api/search?q=${encodeURIComponent(trimmed)}`,
-          { signal: controller.signal, skipCache: true },
-        );
+        const res: SearchResponse = await apiSearch(trimmed, {
+          signal: controller.signal,
+        });
         const hits: SearchHit[] = [];
-        if (Array.isArray(res?.politicians)) {
-          for (const pol of res.politicians) {
-            const name = pol.politician || pol.name;
-            if (!name) continue;
+
+        if (Array.isArray(res?.executives)) {
+          for (const exec of res.executives) {
+            const primaryTicker = exec.tickers?.[0] ?? 'NVDA';
             hits.push({
-              id: `pol:${name}`,
-              kind: 'politician',
-              title: name,
-              subtitle: [pol.chamber, pol.party].filter(Boolean).join(' · ') || 'Congressional STOCK Act',
-              badge: 'CONGRESS',
-              route: `/smart-money?tab=congress&politician=${encodeURIComponent(name)}`,
+              id: `remote-exec:${exec.name}`,
+              kind: 'executive',
+              title: `${exec.name} → ${exec.tickers.join(', ')}`,
+              subtitle: `${exec.role} · Executive Entity Graph`,
+              badge: 'EXECUTIVE',
+              route: `/stock/${encodeURIComponent(primaryTicker)}`,
             });
           }
         }
-        if (Array.isArray(res?.results)) {
-          for (const item of res.results) {
-            if (item.type === 'politician' || item.type === 'congress') {
-              const name = item.title || item.name || '';
-              if (!name) continue;
-              hits.push({
-                id: `pol:${name}`,
-                kind: 'politician',
-                title: name,
-                subtitle: item.subtitle || 'Congressional STOCK Act',
-                badge: 'CONGRESS',
-                route:
-                  item.route ||
-                  `/smart-money?tab=congress&politician=${encodeURIComponent(name)}`,
-              });
-            }
+
+        if (Array.isArray(res?.topics)) {
+          for (const topic of res.topics) {
+            hits.push({
+              id: `topic:${topic.id}`,
+              kind: 'topic',
+              title: topic.query,
+              subtitle: `Watch Topic · Linked: ${topic.linkedTickers.join(', ') || 'Broad'}`,
+              badge: 'WATCH TOPIC',
+              route: '/watchlist',
+            });
           }
         }
-        setRemotePoliticians(hits);
+
+        if (Array.isArray(res?.tickers)) {
+          for (const tk of res.tickers) {
+            hits.push({
+              id: `remote-ticker:${tk.symbol}`,
+              kind: 'ticker',
+              title: tk.symbol,
+              subtitle: `${tk.name}${tk.sector ? ` · ${tk.sector}` : ''}`,
+              badge: tk.symbol.endsWith('.TO') ? 'TSX' : 'EQUITY',
+              route: `/stock/${encodeURIComponent(tk.symbol)}`,
+            });
+          }
+        }
+
+        setRemoteHits(hits);
       } catch {
-        setRemotePoliticians([]);
+        setRemoteHits([]);
       }
-    }, 180);
+    }, 160);
 
     return () => {
       clearTimeout(timer);
@@ -127,9 +131,37 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     };
   }, [isOpen, query]);
 
-  const localHits = useMemo<SearchHit[]>(() => {
+  const combinedHits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
 
+    // 1. C-suite Executive matches from ENTITY_GRAPH ("Jensen Huang" -> NVDA)
+    const executiveMatches: SearchHit[] = q
+      ? ENTITY_GRAPH.executives
+          .filter(
+            (exec) =>
+              exec.name.toLowerCase().includes(q) ||
+              exec.role.toLowerCase().includes(q) ||
+              exec.aliases.some((a) => a.toLowerCase().includes(q)) ||
+              exec.tickers.some((t) => t.toLowerCase() === q),
+          )
+          .slice(0, 5)
+          .map((exec): SearchHit => {
+            const primaryTicker = exec.tickers[0] ?? 'NVDA';
+            const quote = quotesBySymbol[primaryTicker.toUpperCase()];
+            return {
+              id: `exec:${exec.name}`,
+              kind: 'executive',
+              title: `${exec.name} → ${exec.tickers.join(', ')}`,
+              subtitle: `${exec.role} · Jumps to ${primaryTicker}`,
+              badge: 'EXECUTIVE',
+              route: `/stock/${encodeURIComponent(primaryTicker)}`,
+              priceUsd: quote?.priceUsd,
+              changePct: quote?.changePct,
+            };
+          })
+      : [];
+
+    // 2. Ticker matches
     const tickerMatches = ALL_SYMBOLS.filter((item) => {
       if (!q) return true;
       return (
@@ -141,12 +173,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     })
       .sort((a, b) => {
         if (!q) return b.marketCapBillions - a.marketCapBillions;
-        const aExact = a.symbol.toLowerCase() === q ? 0 : a.symbol.toLowerCase().startsWith(q) ? 1 : 2;
-        const bExact = b.symbol.toLowerCase() === q ? 0 : b.symbol.toLowerCase().startsWith(q) ? 1 : 2;
+        const aExact =
+          a.symbol.toLowerCase() === q
+            ? 0
+            : a.symbol.toLowerCase().startsWith(q)
+              ? 1
+              : 2;
+        const bExact =
+          b.symbol.toLowerCase() === q
+            ? 0
+            : b.symbol.toLowerCase().startsWith(q)
+              ? 1
+              : 2;
         if (aExact !== bExact) return aExact - bExact;
         return b.marketCapBillions - a.marketCapBillions;
       })
-      .slice(0, q ? 10 : 6)
+      .slice(0, q ? 8 : 6)
       .map((item): SearchHit => {
         const quote = quotesBySymbol[item.symbol.toUpperCase()];
         return {
@@ -154,13 +196,34 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           kind: 'ticker',
           title: item.symbol,
           subtitle: `${item.name} · ${item.sector}`,
-          badge: item.isBenchmark ? 'INDEX' : 'EQUITY',
+          badge: item.isBenchmark ? 'INDEX' : item.isTop12 ? 'BELLWETHER' : 'EQUITY',
           route: `/stock/${encodeURIComponent(item.symbol)}`,
           changePct: quote?.changePct,
           priceUsd: quote?.priceUsd ?? item.baselinePrice,
         };
       });
 
+    // 3. Macro Symbols
+    const macroMatches: SearchHit[] = q
+      ? MACRO_SYMBOLS.filter(
+          (m) =>
+            m.symbol.toLowerCase().includes(q) ||
+            m.label.toLowerCase().includes(q) ||
+            m.shortLabel.toLowerCase().includes(q) ||
+            m.description.toLowerCase().includes(q),
+        )
+          .slice(0, 4)
+          .map((m): SearchHit => ({
+            id: `macro:${m.symbol}`,
+            kind: 'macro',
+            title: `${m.shortLabel} (${m.symbol})`,
+            subtitle: `${m.label} · ${m.description}`,
+            badge: 'MACRO',
+            route: '/',
+          }))
+      : [];
+
+    // 4. 13F Funds
     const fundMatches = FUNDS.filter((f) => {
       if (!q) return false;
       return (
@@ -176,29 +239,53 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: f.name,
         subtitle: `${f.manager} · ${f.strategy}`,
         badge: '13F FUND',
-        route: `/smart-money/funds/${encodeURIComponent(f.id)}`,
+        route: `/funds/${encodeURIComponent(f.id)}`,
       }));
 
     if (!q) {
       return [
         ...tickerMatches,
+        ...ENTITY_GRAPH.executives.slice(0, 2).map((exec): SearchHit => ({
+          id: `exec:${exec.name}`,
+          kind: 'executive',
+          title: `${exec.name} → ${exec.tickers.join(', ')}`,
+          subtitle: `${exec.role}`,
+          badge: 'EXECUTIVE',
+          route: `/stock/${encodeURIComponent(exec.tickers[0] ?? 'NVDA')}`,
+        })),
         ...FUNDS.slice(0, 2).map((f): SearchHit => ({
           id: `fund:${f.id}`,
           kind: 'fund',
           title: f.name,
           subtitle: `${f.manager} · 13F Portfolio`,
           badge: '13F FUND',
-          route: `/smart-money/funds/${encodeURIComponent(f.id)}`,
+          route: `/funds/${encodeURIComponent(f.id)}`,
         })),
       ];
     }
 
-    return [...tickerMatches, ...fundMatches, ...remotePoliticians];
-  }, [query, quotesBySymbol, remotePoliticians]);
+    // Deduplicate by title/route
+    const seen = new Set<string>();
+    const list: SearchHit[] = [];
+    for (const hit of [
+      ...executiveMatches,
+      ...tickerMatches,
+      ...macroMatches,
+      ...fundMatches,
+      ...remoteHits,
+    ]) {
+      const key = `${hit.kind}:${hit.title}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(hit);
+      }
+    }
+    return list;
+  }, [query, quotesBySymbol, remoteHits]);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [localHits.length, query]);
+  }, [combinedHits.length, query]);
 
   if (!isOpen) return null;
 
@@ -216,67 +303,73 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActiveIndex((prev) =>
-        localHits.length === 0 ? 0 : (prev + 1) % localHits.length,
+        combinedHits.length === 0 ? 0 : (prev + 1) % combinedHits.length,
       );
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((prev) =>
-        localHits.length === 0
+        combinedHits.length === 0
           ? 0
-          : (prev - 1 + localHits.length) % localHits.length,
+          : (prev - 1 + combinedHits.length) % combinedHits.length,
       );
       return;
     }
-    if (e.key === 'Enter' && localHits[activeIndex]) {
+    if (e.key === 'Enter' && combinedHits[activeIndex]) {
       e.preventDefault();
-      selectHit(localHits[activeIndex]);
+      selectHit(combinedHits[activeIndex]);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-4 pt-[10vh]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Global market command palette"
-      onClick={onClose}
+    <GlassSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      placement="center"
+      size="md"
+      showCloseButton={false}
+      ariaLabel="Global market command palette"
+      footer={
+        <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+          <span>↑↓ Navigate · Enter Open · Esc Close</span>
+          <span className="font-mono">Ctrl/Cmd + K</span>
+        </div>
+      }
     >
-      <div
-        className="w-full max-w-xl overflow-hidden rounded-md border border-strong bg-surface shadow-overlay"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
-      >
-        <div className="flex items-center gap-3 border-b border-subtle px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+      <div onKeyDown={handleKeyDown}>
+        <div className="lg-reading-well mb-3 flex items-center gap-3 rounded-full px-4 py-2">
+          <Search
+            className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+            aria-hidden="true"
+          />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search Top 100 tickers, 13F funds, or politicians..."
+            placeholder="Search tickers, executives (e.g. Jensen Huang), macro, or 13F funds..."
             aria-label="Search tickers, funds, or politicians"
-            className="h-9 flex-1 bg-transparent text-sm text-primary placeholder:text-muted focus:outline-none"
+            className="h-8 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search palette"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-hover hover:text-primary"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto p-2" role="listbox">
-          {localHits.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-muted">
-              No matching tickers, 13F funds, or politicians for &ldquo;{query}
-              &rdquo;.
+        <div className="max-h-[54vh] space-y-1 overflow-y-auto p-1" role="listbox">
+          {combinedHits.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-[var(--text-muted)]">
+              No matching tickers, executives, macro symbols, or 13F funds for
+              &ldquo;{query}&rdquo;.
             </div>
           ) : (
-            localHits.map((hit, idx) => {
+            combinedHits.map((hit, idx) => {
               const selected = idx === activeIndex;
               return (
                 <button
@@ -286,32 +379,45 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => selectHit(hit)}
-                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded px-3 py-2 text-left transition-colors ${
+                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[20px] px-3.5 py-2 text-left transition-colors ${
                     selected
-                      ? 'bg-accent-soft text-primary'
-                      : 'text-primary hover:bg-hover'
+                      ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-subtle bg-elevated text-accent">
+                    <span className="lg-surface lg-surface-subtle flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--accent)]">
                       {hit.kind === 'ticker' ? (
                         <TrendingUp className="h-4 w-4" aria-hidden="true" />
                       ) : hit.kind === 'fund' ? (
                         <Building2 className="h-4 w-4" aria-hidden="true" />
+                      ) : hit.kind === 'executive' ? (
+                        <UserCheck className="h-4 w-4" aria-hidden="true" />
+                      ) : hit.kind === 'macro' ? (
+                        <Globe className="h-4 w-4" aria-hidden="true" />
                       ) : (
-                        <Landmark className="h-4 w-4" aria-hidden="true" />
+                        <Sparkles className="h-4 w-4" aria-hidden="true" />
                       )}
                     </span>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-semibold">
                           {hit.title}
                         </span>
-                        <span className="rounded border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted">
+                        <GlassBadge
+                          size="xs"
+                          tone={
+                            hit.kind === 'executive'
+                              ? 'accent'
+                              : hit.kind === 'fund'
+                                ? 'warn'
+                                : 'neutral'
+                          }
+                        >
                           {hit.badge}
-                        </span>
+                        </GlassBadge>
                       </div>
-                      <div className="truncate text-xs text-secondary">
+                      <div className="truncate text-xs text-[var(--text-secondary)]">
                         {hit.subtitle}
                       </div>
                     </div>
@@ -319,17 +425,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
                   {hit.priceUsd !== undefined && (
                     <div className="shrink-0 text-right font-mono tabular-nums">
-                      <div className="text-xs font-semibold text-primary">
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
                         {formatCurrency(hit.priceUsd, 'USD')}
                       </div>
                       {hit.changePct !== undefined && (
                         <div
                           className={`text-[11px] font-medium ${
                             hit.changePct > 0
-                              ? 'text-gain-text'
+                              ? 'text-[var(--gain-text)]'
                               : hit.changePct < 0
-                                ? 'text-loss-text'
-                                : 'text-muted'
+                                ? 'text-[var(--loss-text)]'
+                                : 'text-[var(--text-muted)]'
                           }`}
                         >
                           {formatSignedPercent(hit.changePct, {
@@ -344,12 +450,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             })
           )}
         </div>
-
-        <div className="flex items-center justify-between border-t border-subtle bg-elevated px-4 py-2 text-[11px] text-muted">
-          <span>↑↓ Navigate · Enter Open · Esc Close</span>
-          <span className="font-mono">Ctrl/Cmd + K</span>
-        </div>
       </div>
-    </div>
+    </GlassSheet>
   );
 };

@@ -1,203 +1,383 @@
-# Meridian — Live Stock, News Sentiment & AI Research Platform
+# Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass PWA
 
-Meridian is a full-stack financial research web platform (**installable Progressive Web App**) for tracking the **Top 100 U.S.-listed equities** plus the **S&P 500 (`^GSPC`)** benchmark across desktop and mobile browsers (including **"Add to Home Screen"** standalone app mode on phones).
+Meridian V2 is a **$0/month, single-owner personal market intelligence server, event-driven Critical-News Discord Sentinel, and installable Liquid Glass Web/Mobile PWA** engineered to run 24/7 on a **repurposed broken Ubuntu laptop (coexisting politely alongside another existing project)** or Windows home server.
 
-> **Disclaimer:** Market projections, sentiment analytics, and AI summaries are informational estimates only, not financial advice.
+> **Disclaimer:** Market analytics, SEC filing summaries, and AI triage briefings are informational only and do not constitute financial or investment advice.
 
 ---
 
-## Quick Test & Run
+## Key V2 Highlights
 
-Start or verify the entire Meridian stack (auto-bootstraps `.env`, builds `@meridian/shared`, backfills 5-year 100-ticker SQLite history if needed, and runs live checks) in one command:
+1. **Focused Universe (Top 12 Bellwethers + Unlimited Custom US/TSX/ETF Tickers):**
+   - Preloads the Top 12 mega-cap bellwethers (`NVDA`, `AAPL`, `MSFT`, `AMZN`, `GOOGL`, `META`, `TSLA`, `AVGO`, `BRK-B`, `JPM`, `LLY`, `AMD`) **plus** any custom ticker added on the fly via the Web UI or Discord `/watch add` — including **Canadian TSX stocks/ETFs** (`XEQT.TO`, `VFV.TO`, `SHOP.TO`, `RY.TO`) and **US ETFs** (`SPY`, `QQQ`).
+   - Eliminates wasted polling on unused stocks, cutting Yahoo Finance request volume by **~75–85%** while delivering faster anomaly detection on the holdings you actually track.
+2. **100% Real, $0 Free Data (Strict Zero-Fake-Data Policy):**
+   - Zero fabricated news headlines, zero synthetic OHLCV chart bars, zero invented Wall Street analyst targets, zero fake social percentages, and zero fabricated SEC/Congress trades.
+   - Every response carries explicit `provenance: 'live' | 'cached' | 'unavailable'` and `asOf: ISOString`.
+3. **Dynamic 3-Stage Critical News Funnel & Live AI Analysis Pulse → Two-Way Discord Bot:**
+   - Catches breaking catalysts 24/7 — including **C-suite executive governance/conduct news** (e.g., *"Jensen Huang..."* mapped automatically to `NVDA` via `entity-graph.json`), **SEC Form 8-K material events** (Items `5.02`, `4.02`, `1.05`, `1.01`, `2.02`), **supply-chain shocks** (`TSMC`, `ASML`, `SK Hynix`, `Foxconn`), and **intraday price/volume anomalies** (`>= ±2.5%` in 15m or `>= 3.0x` relative volume).
+   - Filters 95%+ of daily noise locally in `< 1ms` for `0` tokens (Stage 0 + Stage 1), then micro-batches high-signal candidates to the **Google Gemini API Free Tier** (`gemini-2.5-flash-lite` / `gemini-2.5-flash`) protected by `GeminiQuotaGovernor` (70% reserved for 24/7 triage, 30% for chat/Discord `/why`, Pacific-Time daily reset).
+   - **Live AI Analysis Pulse:** When viewing the News Radar live, newly arrived stories appear immediately with a **circular Liquid Glass orbital spinner** (`triage_pending`) that smoothly spring-morphs into scored intelligence capsules (**Severity**, **Impact**, **Relevancy %**, **Surprise Factor**, **Time Horizon**, **Corroboration**, **Matched Entity**) the instant Gemini finishes (`triage_complete`).
+4. **Zero Account System & Polite Ubuntu Coexistence:**
+   - Single Node.js 22+ process (`node apps/backend/dist/index.js`) bound to `127.0.0.1:4100` serving the REST API, WebSocket hub, built PWA bundle (`apps/web/dist`), adaptive pollers, and Discord bot under `250 MB` RAM.
+   - Single-file `node:sqlite` WAL database (`./data/meridian.db`) with nightly `VACUUM INTO` rolling 7-day hot backups (`./data/backups/`).
+   - First-class `ops/meridian.service` (`systemd`) enforcing `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, and `NODE_OPTIONS=--max-old-space-size=256` so Meridian never starves sibling projects on the laptop.
+   - Private **Tailscale Serve** (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`) provides zero-login, zero-port-forwarding mobile Home-Screen PWA access.
+5. **Daylight Mist & Twilight Slate — Custom Native Liquid Glass UI:**
+   - Built on a custom TypeScript physics & optical mini-engine (`apps/web/src/engine/liquidGlass/`) with damped harmonic oscillator springs, pointer-tracked Fresnel specular rims, SVG optical edge refraction, `0.25x` ambient mist canvas, WCAG AA **Calm Reading Wells**, and circular/capsule/squircle geometry (`BubbleMarketMap`, `GlassPillDock`, `GlassOrb`, `GlassVessel`).
+   - Full specification: [DESIGN_GUIDE.md](DESIGN_GUIDE.md) · Architectural decisions: [DECISIONS.md](DECISIONS.md).
 
-```powershell
-# Windows PowerShell launcher (installs node_modules if missing and starts backend :4000 + web :5173)
-.\start-meridian.ps1
+---
 
-# Start and open http://localhost:5173 in your browser automatically
-.\start-meridian.ps1 -Open
+## Single-Process Home-Server Architecture
 
-# Run full end-to-end verification (typecheck, tests, web PWA build, 5Y DB check, live API + WS /ws probe)
-.\start-meridian.ps1 -Smoke
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│                REPURPOSED BROKEN LAPTOP (Ubuntu or Windows)             │
+│                Single Process: node apps/backend/dist/index.js          │
+│                Bind: 127.0.0.1:4100 | RAM: ~120–240 MB | CPUQuota: 40%  │
+│                                                                         │
+│  ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────┐  │
+│  │ Express 4 + Static  │  │ Event-Driven Engine │  │ Discord.js Bot  │  │
+│  │ • /api/* REST       │  │ • 3-Regime Poller   │  │ • Rich Alerts   │  │
+│  │ • /ws Live Events   │  │ • Conditional RSS   │  │ • Action Buttons│  │
+│  │ • apps/web/dist PWA │  │ • SEC 8-K / Form 4  │  │ • Slash Cmds    │  │
+│  │   (127.0.0.1:4100)  │  │ • Anomaly Detector  │  │ • Watchdog Ping │  │
+│  └──────────┬──────────┘  │ • 3-Stage AI Triage │  └────────┬────────┘  │
+│             │             └──────────┬──────────┘           │           │
+│             └────────────────────────┼──────────────────────┘           │
+│                                      ▼                                  │
+│         ┌─────────────────────────────────────────────────────┐         │
+│         │  Single-File node:sqlite (WAL Mode) + Bounded LRU   │         │
+│         │  ./data/meridian.db  (+ rolling ./data/backups/)    │         │
+│         └─────────────────────────────────────────────────────┘         │
+└───────────────┬─────────────────────────────────────────┬───────────────┘
+                │                                         │
+                ▼ (Zero Port-Forwarding, Zero Login!)     ▼ (Outbound HTTPS/WSS)
+   ┌─────────────────────────┐              ┌─────────────────────────────┐
+   │ Phone Home-Screen PWA   │              │ Discord Gateway + $0 Feeds  │
+   │ via Tailscale Serve     │              │ • Gemini API Free Tier      │
+   │ https://<host>.ts.net   │              │ • Yahoo v8 / BoC / SEC EDGAR│
+   │        :8443            │              │ • Google News & Wire RSS    │
+   └─────────────────────────┘              └─────────────────────────────┘
 ```
 
-Cross-platform npm scripts (Windows, macOS, and Linux):
-
-```bash
-# 1-command local launcher (supports -- --open and -- --no-backfill)
-npm run quickstart
-
-# 1-command full verification & live API/WebSocket smoke suite
-npm run smoke
-```
-
-- **Web App:** `http://localhost:5173` (press `Ctrl+K` / `Cmd+K` for Command Palette)
-- **Backend Health:** `http://localhost:4000/api/health`
-- **Visual System Spec:** See [DESIGN_GUIDE.md](DESIGN_GUIDE.md) (**Obsidian Carbon** dark & **Financial Broadsheet** light specification).
-
----
-
-## Core Capabilities
-
-- **Live Dual-Currency Pricing (USD + CAD):** 60-second central scheduler refreshes share prices, daily changes, day high/low, and volume alongside live USD/CAD FX rates (Bank of Canada Valet API, Open ER, Yahoo FX) with tabular numerals, up/down tick animations, and explicit delayed/stale badges when upstream feeds fall back.
-- **NYSE/NASDAQ Market Hours & Countdown:** Exact `America/New_York` session tracking (`Pre-Market`, `Market Open`, `After-Hours`, `Closed`) including U.S. market holidays, DST transitions, and local countdown timers.
-- **5+ Year Historical Depth & Precision SVG Charts:** Backfilled daily OHLCV bars (`>= 1,250` trading days per symbol) supporting `1D`, `5D`, `1M`, `6M`, `YTD`, `1Y`, `5Y`, and `MAX` ranges, line and candlestick modes, volume bars, `SMA 50` / `SMA 200` overlays, peak-to-trough drawdown shading, normalized multi-ticker + `^GSPC` compare mode, and range metrics (`Total Return %`, `CAGR`, `Max Drawdown`, `Annualized Volatility`).
-- **Multi-Source News & Event-Reaction Sentiment:** 60-second aggregation across CNBC, Yahoo Finance, MarketWatch, SEC EDGAR 8-K Atom, GlobeNewswire RSS, Finnhub, and Marketaux (headlines, snippets, and canonical source links only). Includes entity ticker tagging, story deduplication (`Reported by N sources`), sticky `"N new stories"` feed banner, and combined news + social (Reddit/StockTwits) sentiment gauge, timeline, and pre/post event reaction tracking.
-- **Short-Term Trajectory & Long-Term Projections:** Short-term news/momentum confidence cone with clickable news catalyst markers, alongside 3M/6M/12M P10/P50/P90 Monte Carlo GBM cones plotted directly against Wall Street 12-month analyst targets and recent rating changes.
-- **Smart Money Tracking:**
-  - **Institutional Filings:** SEC Form 13F-HR, 13D, and 13G holdings and quarter-over-quarter changes across 12 marquee funds (with mandatory 45-day post-quarter-end lag notice) plus dedicated fund portfolio pages.
-  - **Insider & Congressional Trades:** SEC Form 4 insider buys/sells with cluster-buy detection and U.S. House/Senate STOCK Act disclosures.
-  - **Investor News Stream:** Dedicated stream for activist stakes, fund letters, and notable investor commentary.
-- **Context-Aware Gemini AI Research Assistant:** Server-side `@google/genai` streaming SSE chatbot supporting Flash (`gemini-2.5-flash`) and Pro deep-analysis (`gemini-2.5-pro`) tiers, live `ScreenContextSnapshot` injection (`Viewing: NVDA · 5Y chart · ...`), 10 on-demand function-calling tools, optional Google Search grounding, tappable in-app citation links, stop-generation, and regeneration.
-- **Watchlist, Alerts, Search, Themes & PWA Install:** Drag-and-drop reorderable watchlist with sparklines, 7 alert rule types with browser Web Push (VAPID) notifications, `Ctrl/Cmd + K` command palette across tickers/funds/politicians, sector treemap heatmap, earnings calendar, guest (`X-Client-Id`) + optional account sync, 3-way `System / Dark / Light` themes, and standalone home-screen PWA installability.
-
----
-
-## Architecture & Workspace Layout
+### Monorepo Layout
 
 ```text
 meridian/
-├── packages/shared/       # @meridian/shared — TypeScript contracts, React prop types,
-│                          #   Top 100 + ^GSPC tickers.json, 12 13F funds.json, financial math & marketHours
-├── apps/backend/          # @meridian/backend — Express REST API, WebSocket (/ws) + SSE (/api/stream),
-│                          #   node:sqlite / Postgres+TimescaleDB storage, Redis/memory cache, schedulers, Gemini AI
-├── apps/web/              # @meridian/web — React 18 + Vite 6 + Tailwind CSS + VitePWA + SVG financial charts
-├── scripts/               # Zero-dependency Node ESM quickstart & E2E smoke test runners
-├── start-meridian.ps1     # Windows 1-command launcher (-Open, -Smoke)
-├── DESIGN_GUIDE.md        # Obsidian Carbon & Financial Broadsheet design system specification
-├── docker-compose.yml     # Optional production stack (TimescaleDB + Redis + backend + web)
-├── .github/workflows/ci.yml # Node typecheck/build/test CI
-├── .env.example           # Documented environment configuration template
-└── DECISIONS.md           # Architectural, data compliance, and UI/UX design decisions
+├── packages/shared/       # @meridian/shared — V2 contracts, TOP_12_BELLWETHERS, entity-graph.json,
+│                          #   macro-symbols.json, macro-calendar.json, portfolio P&L & anomaly math
+├── apps/backend/          # @meridian/backend — Single-process Express + WS + static PWA server,
+│                          #   node:sqlite WAL storage, 3-stage AI triage, QuotaGovernor, Discord bot
+├── apps/web/              # @meridian/web — React 18 + Vite 6 + Liquid Glass Mini-Engine +
+│                          #   BubbleMarketMap, GlassPillDock, GlassOrb, Catalyst HistoricalChart
+├── ops/
+│   ├── meridian.service         # Ubuntu systemd unit (MemoryMax=350M, CPUQuota=40%, Nice=10)
+│   ├── deploy-ubuntu.sh         # Idempotent Ubuntu build, VACUUM INTO backup & systemd deploy script
+│   ├── ecosystem.config.cjs     # Optional PM2 single-process config (max_memory_restart: 300M)
+│   └── install-windows-task.ps1 # Windows Task Scheduler 24/7 startup/logon installer
+├── scripts/
+│   ├── quickstart.mjs           # V2 workspace bootstrap, readiness checker (--check) & launcher
+│   └── smoke.mjs                # End-to-end zero-fake-data, build, single-port PWA & API/WS verification
+├── start-meridian.ps1     # Windows launcher (-Mode prod [default], -Mode dev, -BackfillForce, -Smoke)
+├── DESIGN_GUIDE.md        # Daylight Mist & Twilight Slate — Native Liquid Glass Design System
+└── DECISIONS.md           # V1 archived context + V2 Architectural Decision Records (ADR-V2-1..6)
 ```
 
 ---
 
-## Prerequisites
+## 100% Real, $0/Month Data & Intelligence Feeds
 
-- **Node.js `>= 22.0.0`** and **npm `>= 10.0.0`** (developed and verified on **Node v26.13.1** and **npm 12.2.2**). Uses Node's built-in `node:sqlite` (`DatabaseSync`) with zero native C++ addons.
-- **Optional (Production DB/Cache):** Docker + Docker Compose for **PostgreSQL + TimescaleDB (`pg16`)** and **Redis 7**.
-
----
-
-## Environment Variables
-
-Copy `.env.example` to `.env` at the repository root. **All API keys stay strictly on the server** and are never bundled into client assets.
-
-| Variable | Scope | Default / Notes |
+| Subsystem | $0 Free Upstream Source | Polling & Quota Strategy |
 |---|---|---|
-| `PORT` | Server | `4000` — HTTP & WebSocket server port |
-| `NODE_ENV` | Server | `development` (`development \| production \| test`) |
-| `CORS_ORIGIN` | Server | `http://localhost:5173,http://localhost:4173,https://localhost,http://localhost` |
-| `DATABASE_URL` | Server | Optional PostgreSQL/TimescaleDB URI; falls back to `node:sqlite` when empty |
-| `REDIS_URL` | Server | Optional Redis URI for shared cache & pub/sub; falls back to in-memory cache when empty |
-| `SQLITE_PATH` | Server | `./data/meridian.db` — SQLite database path when `DATABASE_URL` is unset |
-| `GEMINI_API_KEY` | Server | Google AI Studio Gemini API key for `/api/chat/stream` |
-| `GEMINI_MODEL_FAST` | Server | `gemini-2.5-flash` — Default fast model |
-| `GEMINI_MODEL_DEEP` | Server | `gemini-2.5-pro` — Deep analysis toggle model |
-| `FINNHUB_API_KEY` | Server | Optional Finnhub key for quotes, news, and analyst targets |
-| `POLYGON_API_KEY` | Server | Optional Polygon.io key for quotes and OHLCV history |
-| `FMP_API_KEY` | Server | Optional Financial Modeling Prep key for analyst consensus & smart money |
-| `TWELVE_DATA_API_KEY` | Server | Optional Twelve Data key |
-| `MARKETAUX_API_KEY` | Server | Optional Marketaux financial news key |
-| `QUIVER_API_KEY` | Server | Optional Quiver Quantitative key for congressional disclosures |
-| `SEC_EDGAR_USER_AGENT` | Server | Required descriptive User-Agent per SEC EDGAR policy (e.g. `MeridianResearchPlatform/1.0 (contact@domain.com)`) |
-| `VAPID_PUBLIC_KEY` | Server | Optional Web Push VAPID public key (`GET /api/user/push/vapid-key`) |
-| `VAPID_PRIVATE_KEY` | Server | Optional Web Push VAPID private key |
-| `VAPID_SUBJECT` | Server | `mailto:alerts@meridian-research.example` |
-| `JWT_SECRET` | Server | HMAC-SHA256 signing secret for optional user account auth |
-| `VITE_API_BASE_URL` | Client | `http://localhost:4000` (Vite dev proxies `/api` and `/ws` automatically) |
-| `VITE_WS_URL` | Client | `ws://localhost:4000/ws` |
+| **Live Equity & ETF Quotes (US & TSX)** | Yahoo Finance v8 Chart JSON (`query1.finance.yahoo.com`) + optional free Finnhub WebSocket | Focused Universe (Top 12 + Watchlist/Portfolio): `30–45s` market hours, `2–3m` pre/after, **paused** overnight/weekends |
+| **5-Year Historical OHLCV & Earnings Dates** | Yahoo Finance v8 Daily Bars & Calendar Events | Verified `data_source = 'yahoo'`; auto-purges legacy synthetic rows via `--force` backfill |
+| **Global Macro Pulse Strip** | Yahoo Finance (`^GSPC`, `^IXIC`, `^DJI`, `^GSPTSE`, `^TNX`, `^VIX`, `GC=F`, `CL=F`, `DX-Y.NYB`, `BTC-USD`) | Streamed over `/api/macro` and WebSocket `macro` frames |
+| **Live USD/CAD Exchange Rate** | Bank of Canada Valet API (`FXUSDCAD`) → Open ER-API → Yahoo `USDCAD=X` | Every `15m` market hours, `30m` extended, `4h` overnight |
+| **Executive & Company Breaking News** | Dynamic Per-Ticker & Per-Executive **Google News RSS** + **Yahoo Per-Ticker RSS** (`entity-graph.json`) | Every `30–45s` market hours (`3m` weekends) with HTTP `ETag`/`If-Modified-Since` (`304 Not Modified`) |
+| **Financial Newswires** | CNBC Breaking, CNBC Markets, MarketWatch, GlobeNewswire, PR Newswire RSS | Every `90s` market hours (`10m` overnight) with conditional GET caching |
+| **SEC Form 8-K Material Events** | SEC EDGAR Atom Feed + Item Code Decoder (`5.02`, `4.02`, `1.05`, `1.01`, `2.02`, `8.01`) | Every `30–45s` (`<= 8 req/s` token-bucket rate limiter + mandatory `SEC_EDGAR_USER_AGENT`) |
+| **SEC Form 4 Insiders & 13F Funds** | SEC EDGAR `data.sec.gov` XML (`Form 4` & `13F-HR`) | Form 4 every `15m` for tracked universe; 13F fetched **lazily on-demand** and cached 24h in SQLite |
+| **Macro Economic Calendar** | Official 2026–2027 FOMC, US CPI, Non-Farm Payrolls, and Bank of Canada schedule (`macro-calendar.json`) | Merged with live Yahoo earnings dates into `/api/calendar` Countdown Orbs |
+| **AI Critical Triage & Research Chat** | Google Gemini API Free Tier (`gemini-2.5-flash-lite` triage + `gemini-2.5-flash` chat & Search Grounding) | Micro-batched (~15–40 calls/day); governed by SQLite `GeminiQuotaGovernor` (70/30 triage reservation, midnight PT reset) |
 
 ---
 
-## Quick Start (Local Development)
+## Quick Start & Command Reference
 
-Meridian runs out of the box with zero external database or API keys (using `node:sqlite`, in-memory cache, public RSS/Bank of Canada/EDGAR feeds, and resilient delayed fallbacks when keys are absent):
+### Prerequisites
+
+- **Node.js `>= 22.0.0`** and **npm `>= 10.0.0`** (uses built-in `node:sqlite` `DatabaseSync` — zero C++ build tools or Docker required).
+
+### Core npm Scripts
 
 ```bash
-# 1. Copy environment template (add GEMINI_API_KEY / provider keys if available)
+# 1. Copy environment template and configure GEMINI_API_KEY / DISCORD_BOT_TOKEN
 cp .env.example .env
 
 # 2. Install workspace dependencies
 npm install
 
-# 3. Build shared types, Top 100 universe, and financial math
-npm run build -w @meridian/shared
+# 3. Validate V2 environment & SQLite readiness (non-interactive dry-run, exits 0)
+node scripts/quickstart.mjs --check
 
-# 4. Backfill >= 5 years of daily OHLCV history for all 100 equities + ^GSPC
-npm run backfill
-
-# 5. Start backend (:4000) and Vite web frontend (:5173) concurrently
-npm run dev
-```
-
-Open **`http://localhost:5173`** in your browser. On startup, `apps/backend` also verifies 5-year history backfill and starts the 60-second central market/FX/news schedulers.
-
----
-
-## Install on Phone Home Screen (PWA)
-
-`apps/web` is configured with `vite-plugin-pwa` (`apps/web/vite.config.ts`) to generate a Web App Manifest (`manifest.webmanifest`), home-screen icons (`/pwa-192.png`, `/pwa-512.png`), Apple/Chrome mobile standalone meta tags, and a Workbox offline service worker (`dist/sw.js` with `/sw-push.js` push notifications).
-
-Once deployed over HTTPS (or tested locally over `localhost` / LAN):
-
-- **Settings → Install App (Home Screen):** Tap the one-tap **Install Meridian** button whenever your browser exposes the native install prompt.
-- **Chrome / Edge (Phone or Desktop):** Open the browser menu → **Add to Home screen** / **Install app**.
-- **Safari (iPhone / iPad):** Tap the **Share** button → **Add to Home Screen**.
-
-Meridian opens full-screen without browser chrome, uses edge-to-edge safe-area padding, supports offline cached reads when your connection drops, and keeps your watchlist/settings synced across devices when signed in.
-
----
-
-## Backend API Overview
-
-| Prefix / Endpoint | Responsibility |
-|---|---|
-| `GET /api/health` | Storage (`sqlite`/`postgres`), cache (`memory`/`redis`), WS clients, market status |
-| `GET /api/stream` · `WS /ws` | Live SSE and WebSocket push (`quote_update`, `fx_update`, `news_available`, `alert_triggered`, `market_status`, `heartbeat`) |
-| `/api/market/*` | `GET /status`, `/fx`, `/tickers`, `/tickers/:symbol`, `/tickers/:symbol/history`, `/compare`, `/overview`, `/earnings` |
-| `/api/news` · `/api/sentiment/:symbol` | `GET /news`, `/news/counts`, `/news/:id`, `/sentiment/:symbol` |
-| `/api/projections/:symbol` | Short-term trajectory + catalyst pins, 3M/6M/12M P10/P50/P90 bands, Wall Street analyst consensus |
-| `/api/smart-money/*` | `GET /tickers/:symbol`, `/funds`, `/funds/:fundId`, `/insiders`, `/congress`, `/alerts` |
-| `/api/search?q=` | Global search across Top 100 tickers, 13F funds, and congressional politicians |
-| `/api/user/*` | `GET /me`, `POST /register`, `POST /login`, `GET\|PUT /settings`, `GET\|PUT /watchlist`, `GET\|POST /alerts`, `DELETE /alerts/:id`, `POST /alerts/:id/read`, `POST /push/subscribe`, `GET /push/vapid-key` |
-| `/api/chat/*` | `POST /stream` (rate-limited SSE with Gemini tool calling & grounding), `POST /suggestions` |
-
----
-
-## Production Deployment (`docker-compose.yml`)
-
-To run the full stack backed by **PostgreSQL + TimescaleDB** and **Redis**:
-
-1. Create `.env` from `.env.example` with production `JWT_SECRET`, `GEMINI_API_KEY`, provider keys, and `CORS_ORIGIN`.
-2. Start the stack:
-
-```bash
-docker compose up -d
-```
-
-- `postgres` (`timescale/timescaledb:latest-pg16`) automatically initializes `apps/backend/db/schema.postgres.sql` with TimescaleDB hypertables on `ohlcv_daily` and `quotes`.
-- `redis` (`redis:7-alpine`) handles shared response caching and pub/sub across instances.
-- Place an HTTPS reverse proxy (Caddy, Nginx, or cloud load balancer) in front of the web and backend services to terminate TLS (`https://` and `wss://`, required for PWA installation and Web Push service workers).
-
----
-
-## Testing, Typechecking & Building
-
-```bash
-# Typecheck all workspaces
-npm run typecheck
-
-# Build shared library, backend, and web PWA
+# 4. Build all workspaces (@meridian/shared -> @meridian/backend -> @meridian/web)
 npm run build
 
-# Run all workspace test suites (@meridian/shared, @meridian/backend, @meridian/web)
+# 5. Force real 5-year Yahoo Finance OHLCV backfill (purges any legacy synthetic bars)
+npm run backfill:force
+
+# 6. Start single-process production server on http://127.0.0.1:4100
+#    (serves REST API + WebSocket /ws + built PWA + Discord Sentinel Bot)
+npm run start:server
+
+# 7. Run hot-reloading development mode (backend + Vite dev server)
+npm run dev
+
+# 8. Trigger an atomic live SQLite hot backup (VACUUM INTO ./data/backups/)
+npm run backup:db
+
+# 9. Run full typecheck, unit/integration test suite, and E2E smoke verification
+npm run typecheck
 npm test
+npm run smoke
 ```
 
-Individual workspace checks:
+### Windows PowerShell Launchers
 
-- `npm test -w @meridian/shared` — financial math, universe registry, and NYSE/NASDAQ market-hours tests
-- `npm test -w @meridian/backend` — storage, adapters, news/sentiment, smart money, projections, AI chat, and route integration tests
-- `npm test -w @meridian/web` — core UI, dual-currency, theme, charts, news/smart-money tables, PWA install, and chat widget tests
+```powershell
+# Default: build if missing and start single-process production server on http://127.0.0.1:4100
+.\start-meridian.ps1
+
+# Force 5Y real Yahoo backfill, start production server, and open http://127.0.0.1:4100
+.\start-meridian.ps1 -Mode prod -BackfillForce -Open
+
+# Run in hot-reload development mode (http://localhost:5173)
+.\start-meridian.ps1 -Mode dev -Open
+
+# Run the end-to-end smoke suite
+.\start-meridian.ps1 -Smoke
+
+# Register Meridian V2 as a 24/7 Windows Scheduled Task at user logon
+.\ops\install-windows-task.ps1 -Build -StartNow
+```
+
+---
+
+## Environment Configuration (`.env`)
+
+Copy `.env.example` to `.env`. All secrets remain strictly on the server and are never bundled into browser assets.
+
+| Variable | Default | Description |
+|---|---|---|
+| `NODE_ENV` | `production` | `production` enables single-port static PWA serving and production optimizations |
+| `HOST` | `127.0.0.1` | Loopback binding so Meridian never collides with sibling services on LAN interfaces |
+| `PORT` | `4100` | Single HTTP + WebSocket port (avoids `3000`/`4000`/`8080` conflicts on Ubuntu) |
+| `SQLITE_PATH` | `./data/meridian.db` | Single-file `node:sqlite` WAL database path |
+| `SERVE_STATIC_WEB` | `true` | Serve built `apps/web/dist` PWA directly from Express on `:4100` |
+| `PUBLIC_BASE_URL` | *(empty)* | Your Tailscale Serve HTTPS URL (e.g. `https://ubuntu-laptop.your-tailnet.ts.net:8443`) for one-tap Discord deep links |
+| `GEMINI_API_KEY` | *(empty)* | Free key from [Google AI Studio](https://aistudio.google.com/apikey) |
+| `GEMINI_TRIAGE_MODEL` | `gemini-2.5-flash-lite` | Primary model for Stage-2 micro-batched news triage |
+| `GEMINI_CHAT_MODEL` | `gemini-2.5-flash` | Model for interactive Research AI chat, `/why`, and Search Grounding |
+| `GEMINI_DAILY_CAP_TRIAGE` | `400` | Daily triage request ceiling (resets at midnight `America/Los_Angeles` / Pacific Time) |
+| `GEMINI_DAILY_CAP_CHAT` | `150` | Daily interactive chat & Discord command ceiling |
+| `GEMINI_MAX_RPM` | `10` | Sliding 60-second requests-per-minute governor across all Gemini calls |
+| `DISCORD_BOT_TOKEN` | *(empty)* | Discord Bot token from [Discord Developer Portal](https://discord.com/developers/applications) (optional; server runs cleanly if empty) |
+| `DISCORD_GUILD_ID` | *(empty)* | Your personal Discord Server (Guild) ID for instant slash-command registration |
+| `DISCORD_OWNER_USER_ID` | *(empty)* | Your Discord User ID for `<@user>` mobile push mentions on `CRITICAL` alerts |
+| `DISCORD_CHANNEL_CRITICAL` | *(empty)* | `#critical-alerts` channel ID (`CRITICAL` alerts with `@owner` mention) |
+| `DISCORD_CHANNEL_WATCHLIST` | *(empty)* | `#watchlist-pulse` channel ID (`HIGH` severity watchlist/portfolio catalysts & calendar reminders) |
+| `DISCORD_CHANNEL_FILINGS` | *(empty)* | `#sec-filings` channel ID (SEC Form 4 insider cluster buys & material 8-K filings) |
+| `DISCORD_CHANNEL_HEALTH` | *(empty)* | `#server-health` channel ID (startup status & problem-only hardware/feed/quota watchdog) |
+| `SEC_EDGAR_USER_AGENT` | `MeridianPersonalServer/2.0 (your-email@example.com)` | Mandatory descriptive User-Agent with contact email per SEC EDGAR fair-access policy |
+| `FINNHUB_API_KEY` | *(empty)* | Optional $0 free-tier enhancer unlocking real-time 50-ticker US WebSocket ticks |
+| `SERVER_ACCESS_TOKEN` | *(empty)* | Optional single-passphrase lock screen (`HttpOnly` cookie); leave empty on private Tailscale/LAN |
+
+---
+
+## Free-Tier Setup Guides ($0.00/Month)
+
+### 1. Google Gemini API Free Tier
+
+1. Visit **[Google AI Studio](https://aistudio.google.com/apikey)** and sign in with your Google account.
+2. Click **Create API Key** (stays on the free tier when not attached to a paid billing project).
+3. Paste the key into `.env` as `GEMINI_API_KEY=...`.
+4. Meridian's `GeminiQuotaGovernor` automatically tracks requests in SQLite (`gemini_quota_usage`), paces calls to `GEMINI_MAX_RPM=10`, resets daily counters at **midnight Pacific Time**, and reserves **70%** of capacity for 24/7 Critical News Triage.
+
+### 2. Two-Way Discord Bot Sentinel
+
+1. Go to the **[Discord Developer Portal](https://discord.com/developers/applications)** → **New Application** (e.g., `Meridian Sentinel`).
+2. Open the **Bot** tab:
+   - Click **Reset Token** and copy it into `.env` as `DISCORD_BOT_TOKEN=...`.
+   - Under **Privileged Gateway Intents**, enable **Message Content Intent** (optional; slash commands and button interactions work via `Guilds` intent).
+3. Open **OAuth2 → URL Generator**:
+   - Check scopes: `bot` and `applications.commands`.
+   - Check bot permissions: `View Channels`, `Send Messages`, `Create Public Threads`, `Send Messages in Threads`, `Embed Links`, `Attach Files`, `Read Message History`, `Use Slash Commands`.
+   - Open the generated invite URL and add the bot to your personal Discord server.
+4. In Discord (**User Settings → Advanced → Enable Developer Mode**):
+   - Right-click your server icon → **Copy Server ID** → `DISCORD_GUILD_ID`.
+   - Right-click your username → **Copy User ID** → `DISCORD_OWNER_USER_ID`.
+   - Create 4 channels (`#critical-alerts`, `#watchlist-pulse`, `#sec-filings`, `#server-health`), right-click each → **Copy Channel ID**, and paste into `.env`. *(If you only configure `DISCORD_CHANNEL_CRITICAL`, all categories fall back cleanly to that channel.)*
+
+#### Discord Slash Commands
+
+| Command | Description |
+|---|---|
+| `/quote <symbol>` | Live USD + CAD price, day change, 52W range, relative volume, your portfolio P&L (if owned), and latest verified headline |
+| `/why <symbol>` | Instant AI Catalyst Explainer combining cached quotes, SEC 8-K/Form 4 filings, triaged news, and Gemini Google Search Grounding |
+| `/watch add <symbol>` | Dynamically validate & add any US/TSX/ETF ticker (`AMD`, `XEQT.TO`, `VFV.TO`, `SPY`), backfill 5Y history, and sync live to the Web UI |
+| `/watch remove <symbol>` | Remove a symbol from your watchlist |
+| `/watch list` | List all tracked watchlist tickers and their alert sensitivity (`siren` / `normal` / `silent`) |
+| `/watch topic "<query>" [tickers]` | Add a custom executive, supply-chain, or macro watch topic (e.g., `/watch topic "TSMC Arizona" NVDA,AAPL`) |
+| `/portfolio [summary\|add\|remove]` | View total portfolio value & Today's P&L in CAD and USD, or log/update a position straight from your phone |
+| `/digest [hours]` | On-demand (never cron-spammed!) Gemini catch-up of the top `CRITICAL` and `HIGH` events over the last `N` hours (default `12h`) |
+| `/mute <1h\|4h\|8h\|until_open\|unmute>` | Temporarily pause non-`CRITICAL` alerts |
+| `/server` | Live Broken-Laptop telemetry: uptime, Node RAM RSS, SQLite size, last hot backup, feed freshness, and Gemini Free-Tier Quota bar |
+
+#### Interactive Discord Alert Buttons
+
+Every `CRITICAL` or `HIGH` alert embed includes four action buttons below the card:
+- **`🔍 Deep Dive (Gemini)`** — Runs a Search-Grounded Gemini follow-up and replies in a thread with bull/bear thesis and key levels.
+- **`📈 5D Chart`** — Attaches a crisp 5-day trajectory & SMA chart image rendered in `< 10ms` without headless Chrome.
+- **`🔕 Mute Story 6h`** — Mutes follow-up syndications of the same `cluster_key` for 6 hours in `alert_cooldowns`.
+- **`🚫 False Alarm (Train Filter)`** — Marks `user_feedback = 'false_alarm'` and adds the clickbait domain/title pattern to `noise_blocklist` so the Stage-0 filter permanently blocks similar noise.
+
+---
+
+## Ubuntu Broken-Laptop 24/7 Coexistence Guide
+
+Meridian V2 is engineered to coexist politely on an Ubuntu laptop that is **already running another project**:
+
+### 1. One-Command Deploy & `systemd` Supervision
+
+```bash
+# Make the deploy script executable (once)
+chmod +x ops/deploy-ubuntu.sh
+
+# Pull, run atomic SQLite hot backup (VACUUM INTO), build all workspaces,
+# run --force 5Y real Yahoo backfill, and install/restart meridian.service:
+./ops/deploy-ubuntu.sh --backfill
+```
+
+What `ops/meridian.service` enforces:
+- **Loopback Isolation:** `HOST=127.0.0.1` and `PORT=4100` (avoids `3000`, `4000`, `5173`, `8080`).
+- **Hard Kernel Resource Caps:** `MemoryHigh=300M`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, `IOSchedulingClass=best-effort`, `OOMScoreAdjust=300`, and `NODE_OPTIONS=--max-old-space-size=256`.
+- **Automatic Crash Recovery:** `Restart=on-failure`, `RestartSec=5`, structured logging via `journalctl -u meridian -f`.
+
+Useful `systemd` commands:
+
+```bash
+sudo systemctl status meridian.service
+journalctl -u meridian -f
+sudo systemctl restart meridian.service
+```
+
+*(Optional PM2 Alternative: If you prefer PM2 over `systemd`, run `npm run build && pm2 start ops/ecosystem.config.cjs && pm2 save`.)*
+
+---
+
+## Broken-Laptop Lid-Closed Power & 60% Battery Charge Runbook
+
+When running an old laptop with a broken screen closed 24/7 on AC power, apply these three Ubuntu hardware safeguards:
+
+### 1. Keep Ubuntu Awake When the Lid Is Closed (`/etc/systemd/logind.conf`)
+
+Edit `/etc/systemd/logind.conf`:
+
+```ini
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+HandleLidSwitchDocked=ignore
+```
+
+Apply without rebooting:
+
+```bash
+sudo systemctl restart systemd-logind
+```
+
+### 2. Turn Off the Broken Screen Backlight (Saves 3–6W & Heat)
+
+For headless console blanking after 60 seconds:
+
+```bash
+# Immediate console blanking
+sudo setterm --blank 1 --powerdown 2 </dev/tty1 >/dev/tty1 2>/dev/null || true
+
+# Or via DPMS on X11/Wayland
+xset dpms force off 2>/dev/null || true
+```
+
+To make console blanking permanent across reboots, add `consoleblank=60` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub` and run `sudo update-grub`.
+
+### 3. Cap Battery Charge at 60% (Prevents 24/7 AC Li-Ion Swelling)
+
+Most ThinkPad, ASUS, Dell, Framework, and modern Linux kernels expose `charge_control_end_threshold` under `/sys/class/power_supply/BAT0` (or `BAT1`):
+
+```bash
+# Check if your laptop battery controller supports charge thresholds
+ls /sys/class/power_supply/BAT*/charge_control_end_threshold
+
+# Set upper charge limit to 60% immediately
+echo 60 | sudo tee /sys/class/power_supply/BAT0/charge_control_end_threshold
+```
+
+To persist the 60% threshold across reboots, create `/etc/udev/rules.d/99-battery-threshold.rules`:
+
+```udev
+SUBSYSTEM=="power_supply", KERNEL=="BAT0", ATTR{charge_control_end_threshold}="60"
+```
+
+### 4. SQLite Flash/SSD Wear Protection & Automatic Nightly Backups
+
+Meridian protects laptop SSD/eMMC longevity automatically:
+- `node:sqlite` runs in `WAL` mode with `synchronous = NORMAL`, `temp_store = MEMORY`, and `cache_size = -16000` (~16 MB RAM cap).
+- Quotes are only written when price/volume changes and are batched inside a single `BEGIN IMMEDIATE ... COMMIT` transaction per polling cycle.
+- Every night at **03:15 AM ET**, Meridian checkpoints and truncates the WAL file (`PRAGMA wal_checkpoint(TRUNCATE)`), runs `PRAGMA optimize`, prunes expired noise rows, and writes an atomic hot backup to `./data/backups/meridian-YYYY-MM-DD.db` (`VACUUM INTO`), keeping the newest **7 daily backups**.
+
+---
+
+## Private Phone Home-Screen PWA via Tailscale Serve (`:8443`)
+
+Install **[Tailscale](https://tailscale.com/)** (free private WireGuard mesh VPN) on both your Ubuntu laptop and your phone.
+
+Because your laptop hosts another Ubuntu project that may already use port `:80` or `:443`, expose Meridian on a dedicated Tailscale HTTPS port (`:8443`):
+
+```bash
+# Proxy https://<laptop-name>.<tailnet>.ts.net:8443 -> http://127.0.0.1:4100 in the background
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:4100
+
+# Verify active Tailscale Serve URL
+tailscale serve status
+```
+
+1. Copy the printed `https://<laptop-name>.<tailnet>.ts.net:8443` URL into your `.env` as:
+   ```dotenv
+   PUBLIC_BASE_URL=https://<laptop-name>.<tailnet>.ts.net:8443
+   ```
+   and restart Meridian (`sudo systemctl restart meridian`). Every Discord alert embed will now include a one-tap **`Open in Meridian PWA →`** deep link.
+2. On your phone (connected to Tailscale):
+   - **iOS Safari:** Open `https://<laptop-name>.<tailnet>.ts.net:8443` → tap **Share** → **Add to Home Screen**.
+   - **Android Chrome:** Open `https://<laptop-name>.<tailnet>.ts.net:8443` → tap the menu (or in-app prompt) → **Install App / Add to Home Screen**.
+3. Because Tailscale provides a trusted Let's Encrypt TLS certificate and encrypts traffic end-to-end inside your personal tailnet, the PWA launches full-screen from your Home Screen with **zero login screen and zero exposed router ports**.
+
+---
+
+## Verification & Testing
+
+```bash
+# Validate environment, Node >= 22, and SQLite readiness (dry-run)
+node scripts/quickstart.mjs --check
+
+# Full workspace TypeScript check
+npm run typecheck
+
+# Run all unit & integration tests (@meridian/shared, @meridian/backend, @meridian/web)
+npm test
+
+# End-to-end smoke verification (builds all workspaces, boots single-process server,
+# verifies zero-fake-data compliance, static PWA delivery, REST endpoints & WebSocket)
+npm run smoke
+```

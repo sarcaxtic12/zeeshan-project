@@ -1,66 +1,327 @@
 import React, { useState } from 'react';
-import type { NewsCluster, SentimentLabel } from '@meridian/shared';
+import type {
+  NewsCluster,
+  NewsTriageRecord,
+  SentimentLabel,
+  TriageFeedbackAction,
+} from '@meridian/shared';
 import {
+  BellOff,
   ChevronDown,
   ChevronUp,
   ExternalLink,
   Layers,
   Newspaper,
+  ShieldAlert,
+  Sparkles,
+  ThumbsUp,
 } from 'lucide-react';
+import { GlassBadge, GlassButton, GlassOrb, GlassVessel } from '../glass';
 import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
-import {
-  ELEVATED_CARD_STYLE,
-  SURFACE_CARD_STYLE,
-  TABULAR_STYLE,
-} from '../charts/chartUtils';
+import { TABULAR_STYLE } from '../charts/chartUtils';
 
 export interface NewsCardProps {
-  cluster: NewsCluster;
+  cluster?: NewsCluster;
+  triage?: NewsTriageRecord;
   onSelectTicker?: (symbol: string) => void;
   onOpenArticle?: (cluster: NewsCluster) => void;
+  onFeedback?: (triageId: string, action: TriageFeedbackAction) => void;
   highlighted?: boolean;
 }
 
-function sentimentMeta(sentiment: SentimentLabel): {
+function sentimentTone(sentiment: SentimentLabel): {
   label: string;
   arrow: string;
-  color: string;
-  bg: string;
+  tone: 'gain' | 'loss' | 'warn';
 } {
   if (sentiment === 'bullish') {
-    return {
-      label: 'Bullish',
-      arrow: '▲',
-      color: 'var(--gain-text, var(--gain))',
-      bg: 'var(--gain-soft, rgba(16, 185, 129, 0.14))',
-    };
+    return { label: 'Bullish', arrow: '▲', tone: 'gain' };
   }
   if (sentiment === 'bearish') {
-    return {
-      label: 'Bearish',
-      arrow: '▼',
-      color: 'var(--loss-text, var(--loss))',
-      bg: 'var(--loss-soft, rgba(244, 63, 94, 0.14))',
-    };
+    return { label: 'Bearish', arrow: '▼', tone: 'loss' };
   }
-  return {
-    label: 'Neutral',
-    arrow: '•',
-    color: 'var(--warn-text, var(--warn))',
-    bg: 'var(--warn-soft, rgba(245, 158, 11, 0.14))',
-  };
+  return { label: 'Neutral', arrow: '•', tone: 'warn' };
+}
+
+function formatTimeHorizon(horizon: NewsTriageRecord['timeHorizon']): string {
+  switch (horizon) {
+    case 'intraday':
+      return 'Intraday';
+    case 'multi_day':
+      return 'Multi-Day';
+    case 'structural':
+      return 'Structural';
+    default:
+      return 'Horizon N/A';
+  }
+}
+
+function formatCatalystType(catalyst: NewsTriageRecord['catalystType']): string {
+  return catalyst
+    .split('_')
+    .map((part) => (part === '8k' ? '8-K' : part === 'ma' ? 'M&A' : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(' ');
 }
 
 export const NewsCard: React.FC<NewsCardProps> = ({
   cluster,
+  triage,
   onSelectTicker,
   onOpenArticle,
+  onFeedback,
   highlighted = false,
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
 
+  // =========================================================================
+  // V2 LIVE AI ANALYSIS PULSE TRIAGE CARD MODE
+  // =========================================================================
+  if (triage) {
+    const isPending = triage.analysisStatus === 'pending';
+    const isCritical = triage.severity === 'CRITICAL';
+    const vesselTone = isCritical
+      ? 'loss'
+      : triage.severity === 'HIGH'
+        ? 'warn'
+        : 'neutral';
+
+    return (
+      <GlassVessel
+        as="article"
+        tone={highlighted ? 'accent' : vesselTone}
+        padding="md"
+        data-testid={`triage-card-${triage.id}`}
+        data-analysis-status={triage.analysisStatus}
+        className="transition-all"
+      >
+        <div className="flex items-start gap-3.5">
+          {/* Live AI Analysis Pulse Orb: spins while pending, morphs to score orb on complete */}
+          <div className="shrink-0 pt-0.5">
+            {isPending ? (
+              <GlassOrb
+                loading
+                size="sm"
+                tone="accent"
+                loadingLabel="Analyzing with Gemini..."
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              </GlassOrb>
+            ) : (
+              <GlassOrb
+                size="sm"
+                progress={triage.relevancyScore}
+                tone={
+                  isCritical
+                    ? 'loss'
+                    : triage.severity === 'HIGH'
+                      ? 'warn'
+                      : triage.impactDirection === 'bullish'
+                        ? 'gain'
+                        : 'accent'
+                }
+                label={`${Math.round(triage.relevancyScore)}%`}
+                ariaLabel={`Relevancy score ${Math.round(triage.relevancyScore)}%`}
+              />
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {/* Top Status & Scored Intelligence Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isPending ? (
+                  <>
+                    <GlassBadge tone="accent" dot pulse size="xs">
+                      Analyzing with Gemini…
+                    </GlassBadge>
+                    <GlassBadge tone="neutral" size="xs">
+                      Stage 1 Score {Math.round(triage.localScore)}
+                    </GlassBadge>
+                  </>
+                ) : (
+                  <>
+                    <GlassBadge
+                      variant="severity"
+                      value={triage.severity}
+                      size="xs"
+                    />
+                    <GlassBadge
+                      variant="impact"
+                      value={triage.impactDirection}
+                      size="xs"
+                    />
+                    <GlassBadge
+                      variant="relevancy"
+                      value={triage.relevancyScore}
+                      size="xs"
+                    />
+                    {triage.surpriseFactor !== 'unknown' && (
+                      <GlassBadge
+                        variant="surprise"
+                        value={triage.surpriseFactor}
+                        size="xs"
+                      />
+                    )}
+                    {triage.timeHorizon !== 'unknown' && (
+                      <GlassBadge tone="neutral" size="xs">
+                        {formatTimeHorizon(triage.timeHorizon)}
+                      </GlassBadge>
+                    )}
+                    <GlassBadge tone="neutral" size="xs">
+                      {formatCatalystType(triage.catalystType)}
+                    </GlassBadge>
+                  </>
+                )}
+
+                {triage.sourceCount > 1 && (
+                  <GlassBadge tone="accent" size="xs">
+                    {triage.sourceCount} sources
+                  </GlassBadge>
+                )}
+
+                {triage.dispatchedToDiscord && (
+                  <GlassBadge tone="gain" size="xs">
+                    Discord Sent
+                  </GlassBadge>
+                )}
+              </div>
+
+              <time
+                dateTime={triage.createdAt}
+                title={formatDateShort(triage.createdAt)}
+                className="font-mono text-[11px] text-[var(--text-secondary)]"
+                style={TABULAR_STYLE}
+              >
+                {formatRelativeSeconds(triage.createdAt)}
+              </time>
+            </div>
+
+            {/* Headline */}
+            <div>
+              <a
+                href={triage.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-[15px]"
+              >
+                {triage.headline}
+              </a>
+            </div>
+
+            {/* Gemini "Why It Matters" Calm Reading Well */}
+            {triage.whyItMatters && (
+              <div className="lg-reading-well rounded-[16px] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
+                <span className="mr-1.5 font-semibold text-[var(--accent)]">
+                  Why It Matters:
+                </span>
+                <span>{triage.whyItMatters}</span>
+                {triage.marketImpactHypothesis && (
+                  <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    Impact Hypothesis: {triage.marketImpactHypothesis}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Matched Entity Badges + Affected Tickers */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {triage.affectedTickers.map((sym) =>
+                onSelectTicker ? (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => onSelectTicker(sym)}
+                    className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+                  >
+                    {sym}
+                  </button>
+                ) : (
+                  <span
+                    key={sym}
+                    className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold"
+                  >
+                    {sym}
+                  </span>
+                ),
+              )}
+
+              {triage.matchedEntities.map((entity) => (
+                <GlassBadge
+                  key={entity}
+                  variant="entity"
+                  value={entity}
+                  size="xs"
+                />
+              ))}
+            </div>
+
+            {/* Footer: Source link + Interactive Feedback Actions (Sync with Discord!) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <a
+                  href={triage.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+                >
+                  <span>{triage.source}</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+                {triage.modelUsed && (
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    · {triage.modelUsed}
+                  </span>
+                )}
+              </div>
+
+              {onFeedback && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <GlassButton
+                    size="xs"
+                    variant={
+                      triage.userFeedback === 'useful' ? 'gain' : 'subtle'
+                    }
+                    onClick={() => onFeedback(triage.id, 'useful')}
+                    leftIcon={<ThumbsUp className="h-3 w-3" />}
+                  >
+                    Useful
+                  </GlassButton>
+                  <GlassButton
+                    size="xs"
+                    variant={
+                      triage.userFeedback === 'muted' ? 'warn' : 'subtle'
+                    }
+                    onClick={() => onFeedback(triage.id, 'mute_6h')}
+                    leftIcon={<BellOff className="h-3 w-3" />}
+                  >
+                    Mute 6h
+                  </GlassButton>
+                  <GlassButton
+                    size="xs"
+                    variant={
+                      triage.userFeedback === 'false_alarm' ? 'loss' : 'subtle'
+                    }
+                    onClick={() => onFeedback(triage.id, 'false_alarm')}
+                    leftIcon={<ShieldAlert className="h-3 w-3" />}
+                  >
+                    False Alarm
+                  </GlassButton>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </GlassVessel>
+    );
+  }
+
+  // =========================================================================
+  // VERIFIED RSS CLUSTER CARD MODE
+  // =========================================================================
+  if (!cluster) return null;
+
   const rep = cluster.representativeArticle;
-  const sMeta = sentimentMeta(cluster.sentiment);
+  const sMeta = sentimentTone(cluster.sentiment);
   const totalSources = Math.max(
     cluster.sourcesCount || 0,
     cluster.sources?.length || 0,
@@ -68,7 +329,6 @@ export const NewsCard: React.FC<NewsCardProps> = ({
     1,
   );
 
-  // Build deduplicated credit items so every outlet source has a clickable link
   const sourceCredits = React.useMemo(() => {
     const items: Array<{
       id: string;
@@ -120,56 +380,36 @@ export const NewsCard: React.FC<NewsCardProps> = ({
   const relativeTime = formatRelativeSeconds(cluster.latestPublishedAt);
 
   return (
-    <article
+    <GlassVessel
+      as="article"
       id={`news-cluster-${cluster.clusterId}`}
       data-article-id={rep.id}
-      className="rounded border p-4 transition-colors"
-      style={{
-        ...SURFACE_CARD_STYLE,
-        borderColor: highlighted ? 'var(--accent)' : 'var(--border-subtle)',
-        boxShadow: highlighted ? '0 0 0 1px var(--accent)' : undefined,
-      }}
+      tone={highlighted ? 'accent' : 'neutral'}
+      padding="md"
     >
-      {/* Top Meta Strip: Impact Tag, Sentiment Pill, Timestamp */}
+      {/* Top Meta Strip: Impact Tag, Sentiment Pill, Corroboration, Timestamp */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className="rounded border px-2 py-0.5 text-[11px] font-semibold"
-            style={{
-              ...ELEVATED_CARD_STYLE,
-              color: 'var(--accent)',
-            }}
-          >
+          <GlassBadge tone="accent" size="xs">
             {cluster.impactTag}
-          </span>
+          </GlassBadge>
 
-          <span
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold"
-            style={{
-              backgroundColor: sMeta.bg,
-              color: sMeta.color,
-              ...TABULAR_STYLE,
-            }}
-          >
+          <GlassBadge tone={sMeta.tone} size="xs">
             <span aria-hidden="true">{sMeta.arrow}</span>
             <span>{sMeta.label}</span>
             <span className="opacity-80">
               ({cluster.sentimentScore >= 0 ? '+' : ''}
               {cluster.sentimentScore.toFixed(2)})
             </span>
-          </span>
+          </GlassBadge>
 
           {totalSources > 1 && (
             <button
               type="button"
               onClick={() => setSourcesExpanded((v) => !v)}
               aria-expanded={sourcesExpanded}
-              className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors"
-              style={{
-                ...ELEVATED_CARD_STYLE,
-                color: 'var(--text-primary)',
-                ...TABULAR_STYLE,
-              }}
+              className="lg-surface lg-surface-subtle inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+              style={TABULAR_STYLE}
             >
               <Layers className="h-3 w-3" aria-hidden="true" />
               <span>Reported by {totalSources} sources</span>
@@ -185,8 +425,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         <time
           dateTime={cluster.latestPublishedAt}
           title={formatDateShort(cluster.latestPublishedAt)}
-          className="text-[11px]"
-          style={{ color: 'var(--text-secondary)', ...TABULAR_STYLE }}
+          className="text-[11px] text-[var(--text-secondary)]"
+          style={TABULAR_STYLE}
         >
           {relativeTime}
         </time>
@@ -198,8 +438,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           <button
             type="button"
             onClick={() => onOpenArticle(cluster)}
-            className="text-left text-sm font-semibold leading-snug transition-colors hover:underline sm:text-[15px]"
-            style={{ color: 'var(--text-primary)' }}
+            className="text-left text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] hover:underline sm:text-[15px]"
           >
             {rep.title}
           </button>
@@ -208,18 +447,14 @@ export const NewsCard: React.FC<NewsCardProps> = ({
             href={rep.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm font-semibold leading-snug hover:underline sm:text-[15px]"
-            style={{ color: 'var(--text-primary)' }}
+            className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-[15px]"
           >
             {rep.title}
           </a>
         )}
 
         {rep.snippet && (
-          <p
-            className="mt-1.5 line-clamp-2 text-xs leading-relaxed"
-            style={{ color: 'var(--text-secondary)' }}
-          >
+          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
             {rep.snippet}
           </p>
         )}
@@ -227,14 +462,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
 
       {/* Expandable Multi-Source Outlet Credits */}
       {sourcesExpanded && sourceCredits.length > 0 && (
-        <div
-          className="mt-3 rounded border p-2.5 text-xs"
-          style={ELEVATED_CARD_STYLE}
-        >
-          <div
-            className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide"
-            style={{ color: 'var(--text-secondary)' }}
-          >
+        <div className="lg-reading-well mt-3 rounded-[16px] p-3 text-xs">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
             Outlet Coverage ({sourceCredits.length})
           </div>
           <ul className="space-y-1.5">
@@ -247,22 +476,23 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   href={credit.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
-                  style={{ color: 'var(--accent)' }}
+                  className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--accent)] hover:underline"
                 >
                   <Newspaper className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span className="shrink-0 font-semibold">{credit.source}</span>
-                  <span
-                    className="truncate font-normal"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
+                  <span className="shrink-0 font-semibold">
+                    {credit.source}
+                  </span>
+                  <span className="truncate font-normal text-[var(--text-secondary)]">
                     — {credit.title}
                   </span>
-                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <ExternalLink
+                    className="h-3 w-3 shrink-0"
+                    aria-hidden="true"
+                  />
                 </a>
                 <span
-                  className="text-[11px]"
-                  style={{ color: 'var(--text-secondary)', ...TABULAR_STYLE }}
+                  className="text-[11px] text-[var(--text-secondary)]"
+                  style={TABULAR_STYLE}
                 >
                   {formatRelativeSeconds(credit.publishedAt)}
                 </span>
@@ -272,8 +502,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         </div>
       )}
 
-      {/* Footer: Tickers + Primary Source Credit Links */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+      {/* Footer: Tickers + Matched Entities + Source Links */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {cluster.tickers.map((sym) =>
             onSelectTicker ? (
@@ -281,24 +511,23 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 key={sym}
                 type="button"
                 onClick={() => onSelectTicker(sym)}
-                className="rounded border px-2 py-0.5 text-[11px] font-mono font-semibold transition-colors hover:opacity-85"
-                style={{
-                  ...ELEVATED_CARD_STYLE,
-                  color: 'var(--text-primary)',
-                }}
+                className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
               >
                 {sym}
               </button>
             ) : (
               <span
                 key={sym}
-                className="rounded border px-2 py-0.5 text-[11px] font-mono font-semibold"
-                style={ELEVATED_CARD_STYLE}
+                className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold"
               >
                 {sym}
               </span>
             ),
           )}
+
+          {(cluster.matchedEntities ?? []).map((ent) => (
+            <GlassBadge key={ent} variant="entity" value={ent} size="xs" />
+          ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -306,25 +535,23 @@ export const NewsCard: React.FC<NewsCardProps> = ({
             href={rep.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[48px] md:min-h-[32px] items-center gap-1 font-medium hover:underline"
-            style={{ color: 'var(--accent)' }}
+            className="inline-flex min-h-[36px] items-center gap-1 font-medium text-[var(--accent)] hover:underline"
           >
             <span>{rep.source}</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
 
           {onOpenArticle && (
-            <button
-              type="button"
+            <GlassButton
+              size="xs"
+              variant="subtle"
               onClick={() => onOpenArticle(cluster)}
-              className="min-h-[48px] md:min-h-[32px] rounded border px-2.5 py-1 text-[11px] font-medium"
-              style={ELEVATED_CARD_STYLE}
             >
               Details
-            </button>
+            </GlassButton>
           )}
         </div>
       </div>
-    </article>
+    </GlassVessel>
   );
 };

@@ -1,4 +1,17 @@
 #!/usr/bin/env node
+/**
+ * Meridian V2 — Workspace Bootstrap, Readiness Validator & Quickstart Launcher
+ *
+ * Defaults to V2 Broken-Laptop Coexistence settings:
+ *   - HOST=127.0.0.1, PORT=4100
+ *   - Single-owner node:sqlite WAL database (./data/meridian.db)
+ *   - Zero Postgres / Redis / VAPID / JWT checks
+ *   - Checks GEMINI_API_KEY, DISCORD_BOT_TOKEN, SEC_EDGAR_USER_AGENT, and
+ *     5-year real Yahoo OHLCV history (flagging any legacy synthetic rows)
+ *
+ * Supports `--check` dry-run mode for automated tests and CI verification.
+ */
+
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -10,20 +23,42 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-const MIN_BACKFILL_ROWS = 100_000;
-const DEFAULT_BACKEND_PORT = 4000;
-const WEB_PORT = 5173;
+// Top 12 Bellwethers * ~1,250 trading days (5Y) = ~15,000 rows minimum in V2
+const MIN_V2_BACKFILL_ROWS = 10_000;
+const DEFAULT_HOST = '127.0.0.1';
+const DEFAULT_BACKEND_PORT = 4100;
+const WEB_DEV_PORT = 5173;
 
 function parseArgs(argv) {
+  let checkOnly = false;
   let openBrowser = false;
   let noBackfill = false;
+  let forceBackfill = false;
+  let mode = 'prod';
   let showHelp = false;
 
-  for (const arg of argv) {
-    if (arg === '--open') {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--check' || arg === '--dry-run') {
+      checkOnly = true;
+    } else if (arg === '--open') {
       openBrowser = true;
     } else if (arg === '--no-backfill') {
       noBackfill = true;
+    } else if (arg === '--force-backfill' || arg === '--force' || arg === '--backfill-force') {
+      forceBackfill = true;
+    } else if (arg === '--prod') {
+      mode = 'prod';
+    } else if (arg === '--dev') {
+      mode = 'dev';
+    } else if (arg === '--mode' && i + 1 < argv.length) {
+      const next = argv[i + 1];
+      if (next !== 'prod' && next !== 'dev') {
+        console.error(`[quickstart] Invalid --mode value: ${next} (expected 'prod' or 'dev')`);
+        process.exit(1);
+      }
+      mode = next;
+      i += 1;
     } else if (arg === '--help' || arg === '-h') {
       showHelp = true;
     } else {
@@ -33,22 +68,35 @@ function parseArgs(argv) {
     }
   }
 
-  return { openBrowser, noBackfill, showHelp };
+  return {
+    checkOnly,
+    openBrowser,
+    noBackfill,
+    forceBackfill,
+    mode,
+    showHelp,
+  };
 }
 
 function printUsage() {
-  console.log(`
-Meridian Quickstart Launcher
+  console.log(
+    `
+Meridian V2 Quickstart & Readiness Checker
 
 Usage:
   node scripts/quickstart.mjs [options]
-  npm run quickstart [-- --open] [-- --no-backfill]
+  npm run quickstart [-- --check] [-- --open] [-- --dev] [-- --force-backfill]
 
 Options:
-  --open         Open http://localhost:5173 in your default browser once ready
-  --no-backfill  Skip automatic 5-year SQLite OHLCV backfill check
-  -h, --help     Show this help message
-`.trim());
+  --check            Dry-run readiness check (Node >=22, .env, Gemini/Discord/SEC keys, SQLite); exits 0
+  --prod             Launch single-process production server on http://127.0.0.1:4100 (default)
+  --dev              Launch hot-reloading backend + Vite dev server (http://localhost:5173)
+  --force-backfill   Run --force 5-year real Yahoo Finance OHLCV backfill before starting
+  --no-backfill      Skip automatic SQLite OHLCV backfill check
+  --open             Open the web app in your default browser once ready
+  -h, --help         Show this help message
+`.trim(),
+  );
 }
 
 function parseEnvFile(filePath) {
@@ -75,15 +123,16 @@ function parseEnvFile(filePath) {
   return result;
 }
 
-function getConfigValue(envMap, key) {
+function getConfigValue(envMap, key, fallback = '') {
   const fromProcess = process.env[key];
   if (typeof fromProcess === 'string' && fromProcess.trim().length > 0) {
     return fromProcess.trim();
   }
   const fromFile = envMap[key];
-  return typeof fromFile === 'string' && fromFile.trim().length > 0
-    ? fromFile.trim()
-    : '';
+  if (typeof fromFile === 'string' && fromFile.trim().length > 0) {
+    return fromFile.trim();
+  }
+  return fallback;
 }
 
 function ensureEnvFile() {
@@ -92,11 +141,30 @@ function ensureEnvFile() {
   if (fs.existsSync(envPath)) {
     return { created: false, envPath };
   }
-  if (!fs.existsSync(examplePath)) {
-    throw new Error(`Missing .env.example at ${examplePath}`);
+  if (fs.existsSync(examplePath)) {
+    fs.copyFileSync(examplePath, envPath);
+    return { created: true, envPath };
   }
-  fs.copyFileSync(examplePath, envPath);
+  const minimalV2Env = [
+    'NODE_ENV=production',
+    `HOST=${DEFAULT_HOST}`,
+    `PORT=${DEFAULT_BACKEND_PORT}`,
+    'SQLITE_PATH=./data/meridian.db',
+    'SERVE_STATIC_WEB=true',
+    'SEC_EDGAR_USER_AGENT=MeridianPersonalServer/2.0 (contact@example.com)',
+    '',
+  ].join('\n');
+  fs.writeFileSync(envPath, minimalV2Env, 'utf8');
   return { created: true, envPath };
+}
+
+function verifyNodeVersion() {
+  const raw = process.versions.node || '0.0.0';
+  const major = Number(raw.split('.')[0]);
+  if (!Number.isFinite(major) || major < 22) {
+    throw new Error(`Node.js >= 22.0.0 is required for built-in node:sqlite (found v${raw}).`);
+  }
+  return `v${raw}`;
 }
 
 function getNewestMtimeMs(dirPath) {
@@ -135,13 +203,125 @@ function isSharedBuiltAndFresh() {
   return distMtime >= Math.max(srcMtime, dataMtime);
 }
 
-function runShellCommand(commandLine) {
+function checkBuildArtifacts() {
+  const sharedBuilt = isSharedBuiltAndFresh();
+  const backendBuilt = fs.existsSync(path.join(REPO_ROOT, 'apps', 'backend', 'dist', 'index.js'));
+  const webBuilt = fs.existsSync(path.join(REPO_ROOT, 'apps', 'web', 'dist', 'index.html'));
+  return { sharedBuilt, backendBuilt, webBuilt };
+}
+
+function checkV2EnvReadiness(envMap) {
+  const geminiKey = getConfigValue(envMap, 'GEMINI_API_KEY');
+  const geminiTriageModel = getConfigValue(envMap, 'GEMINI_TRIAGE_MODEL', 'gemini-2.5-flash-lite');
+  const geminiChatModel = getConfigValue(envMap, 'GEMINI_CHAT_MODEL', 'gemini-2.5-flash');
+
+  const discordToken = getConfigValue(envMap, 'DISCORD_BOT_TOKEN');
+  const discordGuildId = getConfigValue(envMap, 'DISCORD_GUILD_ID');
+  const discordOwnerId = getConfigValue(envMap, 'DISCORD_OWNER_USER_ID');
+  const discordChannels = [
+    getConfigValue(envMap, 'DISCORD_CHANNEL_CRITICAL'),
+    getConfigValue(envMap, 'DISCORD_CHANNEL_WATCHLIST'),
+    getConfigValue(envMap, 'DISCORD_CHANNEL_FILINGS'),
+    getConfigValue(envMap, 'DISCORD_CHANNEL_HEALTH'),
+  ].filter(Boolean);
+
+  const secUserAgent = getConfigValue(envMap, 'SEC_EDGAR_USER_AGENT');
+  const secUserAgentValid =
+    secUserAgent.length >= 12 &&
+    !secUserAgent.includes('your-email@example.com') &&
+    (secUserAgent.includes('@') || secUserAgent.includes('http'));
+
+  const publicBaseUrl = getConfigValue(envMap, 'PUBLIC_BASE_URL');
+  const finnhubKey = getConfigValue(envMap, 'FINNHUB_API_KEY');
+
+  return {
+    hasGeminiKey: geminiKey.length > 0,
+    geminiTriageModel,
+    geminiChatModel,
+    hasDiscordToken: discordToken.length > 0,
+    hasDiscordGuild: discordGuildId.length > 0,
+    hasDiscordOwner: discordOwnerId.length > 0,
+    discordChannelCount: discordChannels.length,
+    secUserAgent: secUserAgent || '(unset)',
+    secUserAgentValid,
+    publicBaseUrl,
+    hasFinnhubKey: finnhubKey.length > 0,
+  };
+}
+
+function checkSqliteBackfill(sqlitePath) {
+  if (!fs.existsSync(sqlitePath)) {
+    return {
+      needed: true,
+      rows: 0,
+      syntheticRows: 0,
+      reason: 'database file missing',
+    };
+  }
+
+  let db;
+  try {
+    db = new DatabaseSync(sqlitePath, { readOnly: true });
+    const row = db.prepare('SELECT COUNT(*) AS count FROM ohlcv_daily').get();
+    const rows = Number(row?.count ?? 0);
+
+    // Check if data_source column exists and whether any legacy synthetic bars remain
+    let syntheticRows = 0;
+    try {
+      const cols = db.prepare('PRAGMA table_info(ohlcv_daily)').all();
+      const hasDataSource = Array.isArray(cols) && cols.some((col) => col.name === 'data_source');
+      if (hasDataSource) {
+        const syn = db
+          .prepare("SELECT COUNT(*) AS count FROM ohlcv_daily WHERE data_source != 'yahoo'")
+          .get();
+        syntheticRows = Number(syn?.count ?? 0);
+      }
+    } catch {
+      // Ignore if table_info check fails
+    }
+
+    if (syntheticRows > 0) {
+      return {
+        needed: true,
+        rows,
+        syntheticRows,
+        reason: `${syntheticRows.toLocaleString()} legacy non-Yahoo OHLCV rows detected (requires --force real backfill)`,
+      };
+    }
+
+    if (!Number.isFinite(rows) || rows < MIN_V2_BACKFILL_ROWS) {
+      return {
+        needed: true,
+        rows,
+        syntheticRows: 0,
+        reason: `ohlcv_daily has ${rows.toLocaleString()} rows (< ${MIN_V2_BACKFILL_ROWS.toLocaleString()} V2 threshold)`,
+      };
+    }
+
+    return { needed: false, rows, syntheticRows: 0, reason: 'ok' };
+  } catch (err) {
+    return {
+      needed: true,
+      rows: 0,
+      syntheticRows: 0,
+      reason: err instanceof Error ? err.message : 'unable to query ohlcv_daily',
+    };
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore close failure
+    }
+  }
+}
+
+function runShellCommand(commandLine, envOverrides = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(commandLine, {
       cwd: REPO_ROOT,
       shell: true,
       stdio: 'inherit',
-      env: process.env,
+      env: { ...process.env, ...envOverrides },
     });
     child.on('error', reject);
     child.on('exit', (code, signal) => {
@@ -160,35 +340,26 @@ function runShellCommand(commandLine) {
   });
 }
 
-function checkSqliteBackfill(sqlitePath) {
-  if (!fs.existsSync(sqlitePath)) {
-    return { needed: true, rows: 0, reason: 'database file missing' };
-  }
-  let db;
-  try {
-    db = new DatabaseSync(sqlitePath, { readOnly: true });
-    const row = db.prepare('SELECT COUNT(*) AS count FROM ohlcv_daily').get();
-    const rows = Number(row?.count ?? 0);
-    if (!Number.isFinite(rows) || rows < MIN_BACKFILL_ROWS) {
-      return {
-        needed: true,
-        rows,
-        reason: `ohlcv_daily has ${rows.toLocaleString()} rows (< ${MIN_BACKFILL_ROWS.toLocaleString()})`,
-      };
-    }
-    return { needed: false, rows };
-  } catch (err) {
-    return {
-      needed: true,
-      rows: 0,
-      reason: err instanceof Error ? err.message : 'unable to query ohlcv_daily',
-    };
-  } finally {
+async function runBackfill({ force = false } = {}) {
+  const pkgPath = path.join(REPO_ROOT, 'package.json');
+  let hasForceScript = false;
+  if (fs.existsSync(pkgPath)) {
     try {
-      db?.close();
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      hasForceScript = Boolean(pkg?.scripts?.['backfill:force']);
     } catch {
-      // ignore close failure
+      hasForceScript = false;
     }
+  }
+
+  if (force) {
+    if (hasForceScript) {
+      await runShellCommand('npm run backfill:force');
+    } else {
+      await runShellCommand('npm run backfill -w @meridian/backend -- --force');
+    }
+  } else {
+    await runShellCommand('npm run backfill');
   }
 }
 
@@ -206,24 +377,21 @@ function isPortListening(port, host = '127.0.0.1') {
   });
 }
 
-async function isPortInUse(port) {
-  const tcpListening = await Promise.all([
-    isPortListening(port, '127.0.0.1'),
-    isPortListening(port, '::1'),
-  ]);
-  if (tcpListening.some(Boolean)) {
+async function isPortInUse(port, host = '127.0.0.1') {
+  const listening = await isPortListening(port, host);
+  if (listening) {
     return true;
   }
 
   return new Promise((resolve) => {
     const server = net.createServer();
     server.once('error', (err) => {
-      resolve(err && typeof err === 'object' && err.code === 'EADDRINUSE');
+      resolve(Boolean(err && typeof err === 'object' && err.code === 'EADDRINUSE'));
     });
     server.once('listening', () => {
       server.close(() => resolve(false));
     });
-    server.listen(port);
+    server.listen(port, host);
   });
 }
 
@@ -276,146 +444,236 @@ function launchBrowser(url) {
   }
 }
 
-function printBanner({ webUrl, healthUrl, hasGeminiKey, backfillNote }) {
-  const divider = '─'.repeat(66);
-  const geminiStatus = hasGeminiKey
-    ? 'Configured in .env (server-side Gemini AI streaming enabled)'
-    : 'Not set in .env — running grounded local AI fallback (add GEMINI_API_KEY in .env for live Gemini)';
+function printDiagnosticReport({
+  nodeVersion,
+  host,
+  backendPort,
+  sqlitePath,
+  sqliteCheck,
+  envReadiness,
+  builds,
+  mode,
+}) {
+  const divider = '─'.repeat(72);
+  const relSqlite = path.relative(REPO_ROOT, sqlitePath) || './data/meridian.db';
+
+  const geminiLine = envReadiness.hasGeminiKey
+    ? `Configured (triage=${envReadiness.geminiTriageModel}, chat=${envReadiness.geminiChatModel})`
+    : 'Not set in .env (Stage-1 heuristic triage active; add free GEMINI_API_KEY from aistudio.google.com)';
+
+  const discordLine = envReadiness.hasDiscordToken
+    ? `Configured (guild=${envReadiness.hasDiscordGuild ? 'yes' : 'no'}, owner=${
+        envReadiness.hasDiscordOwner ? 'yes' : 'no'
+      }, channels=${envReadiness.discordChannelCount})`
+    : 'Not set in .env (Discord Bot will stay disabled; Web UI & Triage Radar remain 100% active)';
+
+  const secLine = envReadiness.secUserAgentValid
+    ? `Configured (${envReadiness.secUserAgent})`
+    : `Needs contact email in .env SEC_EDGAR_USER_AGENT (currently: ${envReadiness.secUserAgent})`;
+
+  const sqliteLine = sqliteCheck.needed
+    ? `Needs backfill (${sqliteCheck.reason})`
+    : `Ready (${sqliteCheck.rows.toLocaleString()} real Yahoo OHLCV rows in ${relSqlite})`;
 
   console.log('');
   console.log(divider);
-  console.log('  MERIDIAN IS READY');
+  console.log('  MERIDIAN V2 — WORKSPACE READINESS & CONFIGURATION SUMMARY');
   console.log(divider);
-  console.log(`  Web App:         ${webUrl}`);
-  console.log(`  Backend Health:  ${healthUrl}`);
-  console.log(`  History Data:    ${backfillNote}`);
-  console.log('  Quick Search:    Press Ctrl+K (or Cmd+K) anywhere in the app');
-  console.log(`  AI Assistant:    ${geminiStatus}`);
-  console.log('  Stop Servers:    Press Ctrl+C to shut down backend & web cleanly');
+  console.log(`  Node Runtime:    ${nodeVersion} (built-in node:sqlite WAL)`);
+  console.log(`  Launch Mode:     ${mode === 'prod' ? 'Single-Process Prod (API + WS + PWA + Discord)' : 'Development (backend + Vite)'}`);
+  console.log(`  Server Bind:     http://${host}:${backendPort}`);
+  console.log(`  Tailscale PWA:   ${envReadiness.publicBaseUrl || `tailscale serve --bg --https=8443 http://${host}:${backendPort}`}`);
+  console.log(`  SQLite Storage:  ${sqliteLine}`);
+  console.log(`  Builds Ready:    shared=${builds.sharedBuilt ? 'yes' : 'no'} | backend=${builds.backendBuilt ? 'yes' : 'no'} | web=${builds.webBuilt ? 'yes' : 'no'}`);
+  console.log(`  Gemini Free AI:  ${geminiLine}`);
+  console.log(`  Discord Bot:     ${discordLine}`);
+  console.log(`  SEC EDGAR UA:    ${secLine}`);
   console.log(divider);
   console.log('');
 }
 
 async function main() {
-  const { openBrowser, noBackfill, showHelp } = parseArgs(process.argv.slice(2));
+  const {
+    checkOnly,
+    openBrowser,
+    noBackfill,
+    forceBackfill,
+    mode,
+    showHelp,
+  } = parseArgs(process.argv.slice(2));
+
   if (showHelp) {
     printUsage();
     return;
   }
 
-  console.log('[quickstart] Preparing Meridian workspace...');
+  const nodeVersion = verifyNodeVersion();
   const { created: envCreated, envPath } = ensureEnvFile();
   if (envCreated) {
-    console.log(`[quickstart] Created ${path.relative(REPO_ROOT, envPath)} from .env.example.`);
-  } else {
-    console.log('[quickstart] Using existing .env (preserved).');
+    console.log(`[quickstart] Created ${path.relative(REPO_ROOT, envPath)} from template.`);
   }
 
   const envMap = parseEnvFile(envPath);
-  const rawPort = Number(getConfigValue(envMap, 'PORT') || DEFAULT_BACKEND_PORT);
+  const host = getConfigValue(envMap, 'HOST', DEFAULT_HOST);
+  const isLegacyV1EnvTemplate =
+    !process.env.PORT &&
+    envMap.PORT === '4000' &&
+    ('VAPID_PUBLIC_KEY' in envMap || 'JWT_SECRET' in envMap) &&
+    !('SERVE_STATIC_WEB' in envMap);
+  const rawPort = isLegacyV1EnvTemplate
+    ? DEFAULT_BACKEND_PORT
+    : Number(getConfigValue(envMap, 'PORT', String(DEFAULT_BACKEND_PORT)));
   const backendPort =
     Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535
       ? rawPort
       : DEFAULT_BACKEND_PORT;
-  const databaseUrl = getConfigValue(envMap, 'DATABASE_URL');
-  const rawSqlitePath = getConfigValue(envMap, 'SQLITE_PATH') || './data/meridian.db';
+
+  const rawSqlitePath = getConfigValue(envMap, 'SQLITE_PATH', './data/meridian.db');
   const sqlitePath = path.isAbsolute(rawSqlitePath)
     ? rawSqlitePath
     : path.resolve(REPO_ROOT, rawSqlitePath);
-  const hasGeminiKey = getConfigValue(envMap, 'GEMINI_API_KEY').length > 0;
 
-  if (!isSharedBuiltAndFresh()) {
-    console.log('[quickstart] Building @meridian/shared contracts...');
-    await runShellCommand('npm run build -w @meridian/shared');
-  } else {
-    console.log('[quickstart] @meridian/shared build is up to date.');
+  const envReadiness = checkV2EnvReadiness(envMap);
+  const sqliteCheck = checkSqliteBackfill(sqlitePath);
+  const builds = checkBuildArtifacts();
+
+  printDiagnosticReport({
+    nodeVersion,
+    host,
+    backendPort,
+    sqlitePath,
+    sqliteCheck,
+    envReadiness,
+    builds,
+    mode,
+  });
+
+  if (checkOnly) {
+    console.log('[quickstart] --check complete (all V2 runtime prerequisites verified).');
+    return;
   }
 
-  let backfillNote = 'Skipped (--no-backfill)';
-  if (!noBackfill) {
-    if (databaseUrl) {
-      backfillNote = 'Using DATABASE_URL (PostgreSQL/TimescaleDB)';
-      console.log('[quickstart] DATABASE_URL set; skipping local SQLite check.');
-    } else {
-      const check = checkSqliteBackfill(sqlitePath);
-      if (check.needed) {
-        console.log(`[quickstart] Backfill needed (${check.reason}); running 5Y backfill...`);
-        await runShellCommand('npm run backfill');
-        const verified = checkSqliteBackfill(sqlitePath);
-        backfillNote = `${verified.rows.toLocaleString()} OHLCV rows ready (${path.relative(REPO_ROOT, sqlitePath)})`;
-      } else {
-        backfillNote = `${check.rows.toLocaleString()} OHLCV rows ready (${path.relative(REPO_ROOT, sqlitePath)})`;
-        console.log(`[quickstart] SQLite history ready (${check.rows.toLocaleString()} OHLCV rows).`);
-      }
+  // Ensure @meridian/shared is compiled first
+  if (!builds.sharedBuilt) {
+    console.log('[quickstart] Building @meridian/shared contracts...');
+    await runShellCommand('npm run build -w @meridian/shared');
+  }
+
+  if (mode === 'prod') {
+    const currentBuilds = checkBuildArtifacts();
+    if (!currentBuilds.backendBuilt) {
+      console.log('[quickstart] Building @meridian/backend...');
+      await runShellCommand('npm run build -w @meridian/backend');
+    }
+    if (!currentBuilds.webBuilt) {
+      console.log('[quickstart] Building @meridian/web PWA...');
+      await runShellCommand('npm run build -w @meridian/web');
     }
   }
 
+  if (forceBackfill) {
+    console.log('[quickstart] Running forced 5-year real Yahoo Finance OHLCV backfill...');
+    await runBackfill({ force: true });
+  } else if (!noBackfill && sqliteCheck.needed) {
+    const shouldForce = sqliteCheck.syntheticRows > 0;
+    console.log(`[quickstart] Backfill needed (${sqliteCheck.reason}); running 5Y Yahoo backfill...`);
+    await runBackfill({ force: shouldForce });
+  }
+
+  if (mode === 'prod') {
+    const busy = await isPortInUse(backendPort, host);
+    if (busy) {
+      throw new Error(
+        `Port ${host}:${backendPort} is already in use. Stop the existing process before starting Meridian.`,
+      );
+    }
+
+    const appUrl = `http://${host}:${backendPort}`;
+    const healthUrl = `${appUrl}/api/health`;
+    console.log(`[quickstart] Starting single-process Meridian V2 server on ${appUrl}...`);
+
+    const child = spawn(
+      process.execPath,
+      ['--max-old-space-size=256', path.join(REPO_ROOT, 'apps', 'backend', 'dist', 'index.js')],
+      {
+        cwd: REPO_ROOT,
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          HOST: host,
+          PORT: String(backendPort),
+          SERVE_STATIC_WEB: 'true',
+        },
+      },
+    );
+
+    let childExited = false;
+    const childExitPromise = new Promise((resolve) => {
+      child.on('exit', (code, signal) => {
+        childExited = true;
+        resolve(code ?? (signal ? 0 : 1));
+      });
+    });
+
+    let shuttingDown = false;
+    const handleSignal = (signal) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      try {
+        child.kill(signal);
+      } catch {
+        // ignore
+      }
+    };
+    process.on('SIGINT', () => handleSignal('SIGINT'));
+    process.on('SIGTERM', () => handleSignal('SIGTERM'));
+
+    const ready = await pollHttpReady(healthUrl, {
+      timeoutMs: 30_000,
+      isAborted: () => childExited || shuttingDown,
+    });
+
+    if (ready && openBrowser && !childExited && !shuttingDown) {
+      launchBrowser(appUrl);
+    }
+
+    const exitCode = await childExitPromise;
+    process.exit(exitCode);
+  }
+
+  // Development mode (--dev)
   const [backendBusy, webBusy] = await Promise.all([
-    isPortInUse(backendPort),
-    isPortInUse(WEB_PORT),
+    isPortInUse(backendPort, host),
+    isPortInUse(WEB_DEV_PORT, '127.0.0.1'),
   ]);
   if (backendBusy || webBusy) {
     const busyList = [
       backendBusy ? `backend:${backendPort}` : null,
-      webBusy ? `web:${WEB_PORT}` : null,
+      webBusy ? `web:${WEB_DEV_PORT}` : null,
     ].filter(Boolean);
     throw new Error(
       `Port already in use (${busyList.join(', ')}). Stop the existing process before running quickstart.`,
     );
   }
 
-  console.log(`[quickstart] Starting backend (:${backendPort}) and web (:${WEB_PORT})...`);
-  const concurrentlyBin = path.join(
-    REPO_ROOT,
-    'node_modules',
-    'concurrently',
-    'dist',
-    'bin',
-    'concurrently.js',
-  );
-  const child = fs.existsSync(concurrentlyBin)
-    ? spawn(
-        process.execPath,
-        [
-          concurrentlyBin,
-          '-k',
-          '-n',
-          'backend,web',
-          '-c',
-          'cyan,green',
-          'npm run dev -w @meridian/backend',
-          'npm run dev -w @meridian/web',
-        ],
-        {
-          cwd: REPO_ROOT,
-          stdio: 'inherit',
-          env: process.env,
-        },
-      )
-    : spawn(
-        'npx concurrently -k -n backend,web -c cyan,green "npm run dev -w @meridian/backend" "npm run dev -w @meridian/web"',
-        {
-          cwd: REPO_ROOT,
-          shell: true,
-          stdio: 'inherit',
-          env: process.env,
-        },
-      );
+  console.log(`[quickstart] Starting dev backend (:${backendPort}) and Vite web (:${WEB_DEV_PORT})...`);
+  const child = spawn('npm run dev', {
+    cwd: REPO_ROOT,
+    shell: true,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      HOST: host,
+      PORT: String(backendPort),
+    },
+  });
 
   let childExited = false;
-  let exitCode = 0;
-
   const childExitPromise = new Promise((resolve) => {
-    child.on('error', (err) => {
-      console.error('[quickstart] Failed to start dev servers:', err);
-      childExited = true;
-      exitCode = 1;
-      resolve(1);
-    });
     child.on('exit', (code, signal) => {
       childExited = true;
-      exitCode = code ?? (signal ? 0 : 1);
-      resolve(exitCode);
+      resolve(code ?? (signal ? 0 : 1));
     });
   });
 
@@ -423,57 +681,23 @@ async function main() {
   const handleSignal = (signal) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`\n[quickstart] Received ${signal}, stopping servers...`);
     try {
       child.kill(signal);
     } catch {
-      // ignore if already exited
+      // ignore
     }
-    setTimeout(() => {
-      if (!childExited) {
-        process.exit(1);
-      }
-    }, 5000).unref();
   };
-
   process.on('SIGINT', () => handleSignal('SIGINT'));
   process.on('SIGTERM', () => handleSignal('SIGTERM'));
 
-  const webLocalUrl = `http://127.0.0.1:${WEB_PORT}`;
-  const healthLocalUrl = `http://127.0.0.1:${backendPort}/api/health`;
-  const webReady = await pollHttpReady(webLocalUrl, {
+  const webUrl = `http://localhost:${WEB_DEV_PORT}`;
+  const webReady = await pollHttpReady(`http://127.0.0.1:${WEB_DEV_PORT}`, {
     timeoutMs: 60_000,
     isAborted: () => childExited || shuttingDown,
   });
 
-  if (!webReady) {
-    if (!shuttingDown && !childExited) {
-      console.error('[quickstart] Timed out waiting for Vite dev server on :5173.');
-      child.kill('SIGTERM');
-    }
-    const code = await childExitPromise;
-    process.exit(code || 1);
-  }
-
-  // Give backend a brief window to finish opening its port so initial page load succeeds immediately
-  await pollHttpReady(healthLocalUrl, {
-    timeoutMs: 8_000,
-    isAborted: () => childExited || shuttingDown,
-  });
-
-  if (!childExited && !shuttingDown) {
-    const publicWebUrl = `http://localhost:${WEB_PORT}`;
-    const publicHealthUrl = `http://localhost:${backendPort}/api/health`;
-    printBanner({
-      webUrl: publicWebUrl,
-      healthUrl: publicHealthUrl,
-      hasGeminiKey,
-      backfillNote,
-    });
-    if (openBrowser) {
-      console.log(`[quickstart] Opening ${publicWebUrl} in default browser...`);
-      launchBrowser(publicWebUrl);
-    }
+  if (webReady && openBrowser && !childExited && !shuttingDown) {
+    launchBrowser(webUrl);
   }
 
   const finalCode = await childExitPromise;

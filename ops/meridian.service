@@ -1,0 +1,83 @@
+# ==============================================================================
+# Meridian V2 — Ubuntu systemd Service Unit (Broken-Laptop Coexistence Edition)
+# ==============================================================================
+# Designed to run 24/7 as a single lean Node.js 22+ process serving:
+#   - REST API (/api/*) + WebSocket (/ws) + SSE (/api/stream)
+#   - Built PWA static bundle (apps/web/dist) on one local port (127.0.0.1:4100)
+#   - Event-driven Critical News Sentinel + Two-Way Discord Bot
+#   - Single-file SQLite WAL database (./data/meridian.db)
+#
+# Coexistence Guardrails:
+#   - Bound strictly to loopback 127.0.0.1:4100 (expose via Tailscale Serve :8443)
+#   - Capped at MemoryMax=350M, CPUQuota=40%, Nice=10, V8 heap <=256 MB so sibling
+#     Ubuntu projects on the same repurposed laptop are never starved.
+#
+# Installation:
+#   Recommended: run `./ops/deploy-ubuntu.sh` which auto-substitutes User, Group,
+#   WorkingDirectory, EnvironmentFile, and detected `node` path.
+#
+#   Manual system install:
+#     1. Adjust User=, Group=, WorkingDirectory=, and EnvironmentFile= below
+#        (e.g. /home/<your-user>/meridian or /opt/meridian).
+#     2. sudo cp ops/meridian.service /etc/systemd/system/meridian.service
+#     3. sudo systemctl daemon-reload
+#     4. sudo systemctl enable --now meridian.service
+#     5. journalctl -u meridian -f
+#
+#   Tailscale HTTPS PWA exposure (no port-forwarding, no collision on :443):
+#     tailscale serve --bg --https=8443 http://127.0.0.1:4100
+# ==============================================================================
+
+[Unit]
+Description=Meridian V2 — Personal Market Intelligence Server & Discord Sentinel
+Documentation=file://%h/meridian/README.md
+After=network-online.target tailscaled.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+
+# Replace with your Ubuntu user or install via ops/deploy-ubuntu.sh.
+# If deploying under /opt/meridian, update WorkingDirectory and EnvironmentFile
+# to /opt/meridian and -/opt/meridian/.env respectively.
+User=meridian
+Group=meridian
+WorkingDirectory=%h/meridian
+
+# Production single-process defaults (override safely in .env)
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4100
+Environment=NODE_OPTIONS=--max-old-space-size=256
+Environment=SERVE_STATIC_WEB=true
+EnvironmentFile=-%h/meridian/.env
+
+ExecStart=/usr/bin/node apps/backend/dist/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillSignal=SIGINT
+
+# Ubuntu Coexistence Resource Caps (never starve sibling laptop services)
+MemoryHigh=300M
+MemoryMax=350M
+CPUQuota=40%
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+OOMScoreAdjust=300
+
+# Lightweight Sandboxing (keeps ./data SQLite WAL writes under /home or /opt)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+# Structured Journald Logging (`journalctl -u meridian -f`)
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=meridian
+
+[Install]
+WantedBy=multi-user.target

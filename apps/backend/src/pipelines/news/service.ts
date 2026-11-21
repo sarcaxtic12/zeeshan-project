@@ -1,45 +1,39 @@
 import crypto from 'node:crypto';
 import {
+  TOP_12_BELLWETHERS,
   getTickerProfile,
-  type AnalystConsensus,
+  normalizeTickerSymbol,
+  type CustomWatchTopic,
+  type ImpactTag,
   type NewsArticle,
   type NewsCluster,
+  type OhlcvBar,
+  type PortfolioPosition,
   type SentimentLabel,
   type SentimentResponse,
-  type SocialSentimentBreakdown,
-  type ImpactTag,
+  type WatchlistItem,
+  type WsServerMessage,
 } from '@meridian/shared';
-import type { AppConfig } from '../../config.js';
-import type {
-  CacheAdapter,
-  NewsService,
-  RealtimeHub,
-  StorageAdapter,
-} from '../../types/container.js';
 import {
   createNewsAggregator,
-  getCuratedFallbackEventReactions,
+  type FeedEtagCacheProvider,
+  type NewsAdapterConfigLike,
   type NewsSourceAggregator,
   type RawNewsItem,
 } from '../../adapters/news/index.js';
-import {
-  LiveSocialSentimentAdapter,
-  buildFallbackSocialBreakdowns,
-} from '../../adapters/news/social.js';
+import { LiveSocialSentimentAdapter } from '../../adapters/news/social.js';
 import type { SocialSentimentAdapter } from '../../adapters/news/types.js';
 import { clusterArticles } from './dedup.js';
 import {
   buildSentimentResponse,
   classifyImpactTag,
-  clampScore,
-  round4,
   scoreFinancialSentiment,
-  scoreToLabel,
 } from './sentiment.js';
 import {
   createGeminiTickerDisambiguator,
   tagArticle,
   type GeminiDisambiguator,
+  type TaggerConfigLike,
 } from './tagger.js';
 
 export class TickerNotFoundError extends Error {
@@ -50,11 +44,49 @@ export class TickerNotFoundError extends Error {
   }
 }
 
+export interface NewsStorageLike extends Partial<FeedEtagCacheProvider> {
+  upsertNewsArticles(articles: readonly NewsArticle[]): Promise<number>;
+  getNewsArticles(filters?: {
+    symbol?: string;
+    source?: string;
+    sentiment?: SentimentLabel;
+    impactTag?: ImpactTag;
+    isInvestorNews?: boolean;
+    sinceIso?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ articles: NewsArticle[]; total: number }>;
+  getOhlcvBars(
+    symbol: string,
+    fromDate?: string,
+    toDate?: string,
+  ): Promise<OhlcvBar[]>;
+  saveSentimentSnapshot(snapshot: SentimentResponse): Promise<void>;
+  getSentimentSnapshot(symbol: string): Promise<SentimentResponse | null>;
+  getWatchlist?: () => Promise<WatchlistItem[]> | WatchlistItem[];
+  getPortfolioPositions?: () =>
+    | Promise<PortfolioPosition[]>
+    | PortfolioPosition[];
+  getCustomWatchTopics?: () =>
+    | Promise<CustomWatchTopic[]>
+    | CustomWatchTopic[];
+}
+
+export interface NewsCacheLike {
+  get<T>(key: string): Promise<T | null>;
+  set<T>(key: string, value: T, ttlSeconds?: number): Promise<void>;
+  del(key: string): Promise<void>;
+}
+
+export interface NewsRealtimeLike {
+  broadcast(message: WsServerMessage): void;
+}
+
 export interface NewsServiceDeps {
-  storage: StorageAdapter;
-  cache: CacheAdapter;
-  realtime: RealtimeHub;
-  config: AppConfig;
+  storage: NewsStorageLike;
+  cache: NewsCacheLike;
+  realtime: NewsRealtimeLike;
+  config: NewsAdapterConfigLike & TaggerConfigLike;
   onNewArticles?: (articles: NewsArticle[]) => Promise<void>;
   aggregator?: NewsSourceAggregator;
   socialAdapter?: SocialSentimentAdapter;
@@ -62,7 +94,29 @@ export interface NewsServiceDeps {
   autoSeed?: boolean;
 }
 
-export interface NewsServiceExtended extends NewsService {
+export interface NewsServiceExtended {
+  getGlobalFeed(filters?: {
+    ticker?: string;
+    source?: string;
+    sentiment?: SentimentLabel;
+    impactTag?: ImpactTag;
+    sinceIso?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ clusters: NewsCluster[]; total: number; updatedAt: string }>;
+  getTickerNews(
+    symbol: string,
+    limit?: number,
+  ): Promise<{ clusters: NewsCluster[]; updatedAt: string }>;
+  getInvestorNews(symbol?: string, limit?: number): Promise<NewsArticle[]>;
+  getSentiment(symbol: string): Promise<SentimentResponse>;
+  pollNewsSources(options?: {
+    tier?: 'tier1_tracked' | 'tier2_broad' | 'all';
+  }): Promise<{
+    fetched: number;
+    inserted: number;
+    newClusters: NewsCluster[];
+  }>;
   getNewCount(sinceIso?: string, ticker?: string): Promise<number>;
   getArticleById(
     id: string,
@@ -71,59 +125,41 @@ export interface NewsServiceExtended extends NewsService {
 
 function normalizeTickerInput(symbol?: string): string | undefined {
   if (!symbol) return undefined;
-  const trimmed = symbol.trim().toUpperCase();
+  const trimmed = symbol.trim();
   if (!trimmed) return undefined;
-  if (trimmed === 'BRK-B') return 'BRK.B';
-  if (trimmed === 'SPX' || trimmed === 'SP500' || trimmed === 'SPY') return '^GSPC';
-  return trimmed;
+  const normalized = normalizeTickerSymbol(trimmed);
+  if (normalized === 'SPX' || normalized === 'SP500') return '^GSPC';
+  return normalized;
 }
 
-function generateArticleId(item: Pick<RawNewsItem, 'url' | 'source' | 'title'>): string {
-  const basis = item.url.trim().toLowerCase() || `${item.source}|${item.title}`.toLowerCase();
-  const digest = crypto.createHash('sha256').update(basis).digest('hex').slice(0, 20);
+function generateArticleId(
+  item: Pick<RawNewsItem, 'url' | 'source' | 'title'>,
+): string {
+  const basis =
+    item.url.trim().toLowerCase() ||
+    `${item.source}|${item.title}`.toLowerCase();
+  const digest = crypto
+    .createHash('sha256')
+    .update(basis)
+    .digest('hex')
+    .slice(0, 20);
   return `art_${digest}`;
 }
 
-function consensusToAnalystBreakdown(
-  consensus: AnalystConsensus,
-  now: Date,
-): SocialSentimentBreakdown {
-  const buy = consensus.buyCount;
-  const hold = consensus.holdCount;
-  const sell = consensus.sellCount;
-  const total = buy + hold + sell;
-  if (total <= 0) {
-    return {
-      source: 'Analyst',
-      score: 0,
-      label: 'neutral',
-      bullishPct: 34,
-      neutralPct: 33,
-      bearishPct: 33,
-      mentionCount: consensus.totalAnalysts,
-      updatedAt: consensus.updatedAt || now.toISOString(),
-    };
-  }
-  const weighted = (buy * 0.75 + hold * 0 + sell * -0.75) / total;
-  const score = round4(clampScore(weighted));
-  const bullishPct = Math.round((buy / total) * 100);
-  const bearishPct = Math.round((sell / total) * 100);
-  const neutralPct = Math.max(0, 100 - bullishPct - bearishPct);
-
-  return {
-    source: 'Analyst',
-    score,
-    label: scoreToLabel(score),
-    bullishPct,
-    neutralPct,
-    bearishPct,
-    mentionCount: Math.max(total, consensus.totalAnalysts),
-    updatedAt: consensus.updatedAt || now.toISOString(),
-  };
-}
-
 export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
-  const aggregator = deps.aggregator ?? createNewsAggregator(deps.config);
+  const etagCache: FeedEtagCacheProvider | undefined =
+    deps.storage.getFeedEtag && deps.storage.upsertFeedEtag
+      ? {
+          getFeedEtag: (url) => deps.storage.getFeedEtag!(url),
+          upsertFeedEtag: (rec) => deps.storage.upsertFeedEtag!(rec),
+        }
+      : undefined;
+
+  const aggregator =
+    deps.aggregator ??
+    createNewsAggregator(deps.config, {
+      etagCache,
+    });
   const socialAdapter =
     deps.socialAdapter ?? new LiveSocialSentimentAdapter(deps.config);
   const geminiDisambiguator =
@@ -139,6 +175,36 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
     newClusters: NewsCluster[];
   }> | null = null;
 
+  async function resolveActiveUniverse(): Promise<{
+    symbols: string[];
+    customTopics: CustomWatchTopic[];
+  }> {
+    const [watchlist, portfolio, topics] = await Promise.all([
+      Promise.resolve(deps.storage.getWatchlist?.()).catch(() => []),
+      Promise.resolve(deps.storage.getPortfolioPositions?.()).catch(() => []),
+      Promise.resolve(deps.storage.getCustomWatchTopics?.()).catch(() => []),
+    ]);
+
+    const symbols = Array.from(
+      new Set([
+        ...TOP_12_BELLWETHERS,
+        ...(Array.isArray(watchlist)
+          ? watchlist.map((w) => normalizeTickerSymbol(w.symbol))
+          : []),
+        ...(Array.isArray(portfolio)
+          ? portfolio
+              .filter((p) => p.shares > 0)
+              .map((p) => normalizeTickerSymbol(p.symbol))
+          : []),
+      ]),
+    );
+
+    return {
+      symbols,
+      customTopics: Array.isArray(topics) ? topics : [],
+    };
+  }
+
   async function ensureSeeded(): Promise<void> {
     if (!autoSeed) return;
     if (seedPromise) {
@@ -146,7 +212,10 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
       return;
     }
 
-    const existing = await deps.storage.getNewsArticles({ limit: 1, offset: 0 });
+    const existing = await deps.storage.getNewsArticles({
+      limit: 1,
+      offset: 0,
+    });
     if (existing.total > 0) return;
 
     seedPromise = (async () => {
@@ -160,7 +229,10 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
     await seedPromise;
   }
 
-  async function enrichRawItems(items: readonly RawNewsItem[]): Promise<NewsArticle[]> {
+  async function enrichRawItems(
+    items: readonly RawNewsItem[],
+    universe: { symbols: string[]; customTopics: CustomWatchTopic[] },
+  ): Promise<NewsArticle[]> {
     const byId = new Map<string, RawNewsItem>();
     for (const item of items) {
       if (!item.title || !item.url) continue;
@@ -171,11 +243,14 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
       }
     }
 
+    const nowIso = new Date().toISOString();
     const articles: NewsArticle[] = [];
     for (const [id, item] of byId.entries()) {
       const tagResult = await tagArticle(item, {
         config: deps.config,
         geminiDisambiguator,
+        customTopics: universe.customTopics,
+        customSymbols: universe.symbols,
       });
 
       const sentimentResult = scoreFinancialSentiment(
@@ -190,6 +265,9 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
         isInvestorNews: tagResult.isInvestorNews,
         isFiling: item.isFiling,
         tickers: tagResult.tickers,
+        matchedExecutives: tagResult.matchedExecutives,
+        matchedSupplyChain: tagResult.matchedSupplyChain,
+        matchedRegulatoryMacro: tagResult.matchedRegulatoryMacro,
       });
 
       articles.push({
@@ -200,19 +278,27 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
         source: item.source,
         publishedAt: item.publishedAt,
         tickers: tagResult.tickers,
+        matchedEntities:
+          tagResult.matchedEntities.length > 0
+            ? tagResult.matchedEntities
+            : undefined,
         sentiment: sentimentResult.sentiment,
         sentimentScore: sentimentResult.sentimentScore,
         sentimentConfidence: sentimentResult.sentimentConfidence,
         impactTag,
         isInvestorNews: tagResult.isInvestorNews,
         imageUrl: item.imageUrl ?? null,
+        provenance: 'live',
+        asOf: nowIso,
       });
     }
 
     return articles;
   }
 
-  async function pollNewsSources(): Promise<{
+  async function pollNewsSources(options?: {
+    tier?: 'tier1_tracked' | 'tier2_broad' | 'all';
+  }): Promise<{
     fetched: number;
     inserted: number;
     newClusters: NewsCluster[];
@@ -223,13 +309,18 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
 
     activePollPromise = (async () => {
       try {
-        const aggregated = await aggregator.fetchAll();
+        const universe = await resolveActiveUniverse();
+        const aggregated = await aggregator.fetchAll({
+          symbols: universe.symbols,
+          customTopics: universe.customTopics,
+          tier: options?.tier ?? 'all',
+        });
         const fetched = aggregated.items.length;
         if (fetched === 0) {
           return { fetched: 0, inserted: 0, newClusters: [] };
         }
 
-        const enriched = await enrichRawItems(aggregated.items);
+        const enriched = await enrichRawItems(aggregated.items, universe);
         if (enriched.length === 0) {
           return { fetched, inserted: 0, newClusters: [] };
         }
@@ -238,11 +329,12 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
           limit: 600,
           offset: 0,
         });
-        const existingIds = new Set(existingSnapshot.articles.map((a) => a.id));
+        const existingIds = new Set(
+          existingSnapshot.articles.map((a) => a.id),
+        );
 
         const newlyFound = enriched.filter((a) => !existingIds.has(a.id));
 
-        // Cluster combined articles so clusterIds remain consistent across outlets
         const mergedForClustering = [
           ...enriched,
           ...existingSnapshot.articles.filter(
@@ -262,7 +354,8 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
           clusterId: clusterIdByArticleId.get(a.id),
         }));
 
-        const inserted = await deps.storage.upsertNewsArticles(enrichedWithCluster);
+        const inserted =
+          await deps.storage.upsertNewsArticles(enrichedWithCluster);
         const newArticles =
           newlyFound.length > 0
             ? newlyFound.map((a) => ({
@@ -291,12 +384,12 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
             try {
               await deps.onNewArticles(newArticles);
             } catch {
-              // Alert hooks should never fail news ingestion
+              // Triage / alert hooks should never fail news ingestion
             }
           }
 
           deps.realtime.broadcast({
-            type: 'news_available',
+            type: 'news',
             timestamp: new Date().toISOString(),
             count: newClusters.length > 0 ? newClusters.length : inserted,
             tickers: affectedTickers,
@@ -382,7 +475,10 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
     return res.articles;
   }
 
-  async function getNewCount(sinceIso?: string, ticker?: string): Promise<number> {
+  async function getNewCount(
+    sinceIso?: string,
+    ticker?: string,
+  ): Promise<number> {
     await ensureSeeded();
     const normalizedTicker = normalizeTickerInput(ticker);
     const effectiveSince =
@@ -422,9 +518,6 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
       throw new TickerNotFoundError(symbol);
     }
     const profile = getTickerProfile(normalized);
-    if (!profile) {
-      throw new TickerNotFoundError(normalized);
-    }
 
     const cacheKey = `news:sentiment:${normalized}`;
     const cached = await deps.cache.get<SentimentResponse>(cacheKey);
@@ -438,7 +531,7 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
       .toISOString()
       .slice(0, 10);
 
-    const [articlesRes, bars, liveSocial, analystConsensus] = await Promise.all([
+    const [articlesRes, bars, liveSocial] = await Promise.all([
       deps.storage.getNewsArticles({
         symbol: normalized,
         limit: 150,
@@ -446,64 +539,15 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
       }),
       deps.storage.getOhlcvBars(normalized, fromDate).catch(() => []),
       socialAdapter
-        .fetchSocialSentiment(normalized, profile.name)
+        .fetchSocialSentiment(normalized, profile?.name)
         .catch(() => []),
-      deps.storage.getAnalystConsensus(normalized).catch(() => null),
     ]);
-
-    const fallbackSocial = buildFallbackSocialBreakdowns(
-      normalized,
-      articlesRes.articles,
-      now,
-    );
-
-    const socialBySource = new Map<string, SocialSentimentBreakdown>();
-    for (const fb of fallbackSocial) {
-      socialBySource.set(fb.source, {
-        source: fb.source,
-        score: fb.score,
-        label: fb.label,
-        bullishPct: fb.bullishPct,
-        neutralPct: fb.neutralPct,
-        bearishPct: fb.bearishPct,
-        mentionCount: fb.mentionCount,
-        updatedAt: fb.updatedAt,
-      });
-    }
-    for (const live of liveSocial) {
-      socialBySource.set(live.source, {
-        source: live.source,
-        score: live.score,
-        label: live.label,
-        bullishPct: live.bullishPct,
-        neutralPct: live.neutralPct,
-        bearishPct: live.bearishPct,
-        mentionCount: live.mentionCount,
-        updatedAt: live.updatedAt,
-      });
-    }
-
-    const socialSources = [
-      socialBySource.get('Reddit')!,
-      socialBySource.get('StockTwits')!,
-    ].filter(Boolean);
-
-    const analystBreakdown = analystConsensus
-      ? consensusToAnalystBreakdown(analystConsensus, now)
-      : undefined;
 
     const response = buildSentimentResponse({
       symbol: normalized,
       articles: articlesRes.articles,
-      socialSources,
-      analystBreakdown,
+      socialSources: liveSocial,
       bars,
-      baselinePrice: profile.baselinePrice,
-      fallbackEventReactions: getCuratedFallbackEventReactions(
-        normalized,
-        profile.baselinePrice,
-        now,
-      ),
       now,
     });
 

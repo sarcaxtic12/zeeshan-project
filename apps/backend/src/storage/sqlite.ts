@@ -1,32 +1,67 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type {
-  AlertChannel,
-  AlertEvent,
-  AlertRule,
-  AlertRuleType,
-  AnalystConsensus,
-  AuthUser,
-  CompanyProfile,
-  CongressTrade,
-  FundProfile,
-  FxRate,
-  ImpactTag,
-  InsiderTrade,
-  InstitutionalHolding,
-  NewsArticle,
-  OhlcvBar,
-  Quote,
-  SentimentLabel,
-  SentimentResponse,
-  UserSettings,
-  WatchlistItem,
+import {
+  DEFAULT_APP_SETTINGS,
+  MACRO_CALENDAR_EVENTS,
+  TOP_12_BELLWETHERS,
+  normalizeTickerSymbol,
+  type AlertEvent,
+  type AlertEventSeverity,
+  type AlertRule,
+  type AlertRuleType,
+  type AnalysisStatus,
+  type AppSettings,
+  type CalendarEvent,
+  type CalendarEventKind,
+  type CalendarImportance,
+  type CalendarSource,
+  type CatalystType,
+  type ChartRange,
+  type CompanyProfile,
+  type CriticalSeverity,
+  type CurrencyCode,
+  type CustomWatchTopic,
+  type DataProvenance,
+  type DiscordAlertProfile,
+  type DiscordCategoryToggles,
+  type FundProfile,
+  type FxRate,
+  type GeminiQuotaBucket,
+  type GlassQualityTier,
+  type ImpactDirection,
+  type ImpactTag,
+  type InsiderTrade,
+  type InstitutionalHolding,
+  type MacroCategory,
+  type MacroQuote,
+  type MacroUnit,
+  type NewsArticle,
+  type NewsTriageRecord,
+  type NoiseBlocklistEntry,
+  type NoiseBlocklistKind,
+  type OhlcvBar,
+  type PortfolioPosition,
+  type Quote,
+  type Sec8kFilingEvent,
+  type SentimentLabel,
+  type SentimentResponse,
+  type SurpriseFactor,
+  type ThemeMode,
+  type TimeHorizon,
+  type TriagePriceContext,
+  type TriageUserFeedback,
+  type WatchlistAlertSensitivity,
+  type WatchlistItem,
 } from '@meridian/shared';
 import type {
-  PushSubscriptionRecord,
+  AlertCooldownRecord,
+  FeedEtagRecord,
+  GeminiQuotaUsageRecord,
+  HotBackupResult,
+  NightlyMaintenanceResult,
   StorageAdapter,
-  StoredUserRecord,
+  StorageHealthResult,
 } from '../types/container.js';
 
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -65,9 +100,73 @@ function asBool(val: unknown): boolean {
   return val === 1 || val === true || val === '1';
 }
 
+const DEFAULT_NOISE_BLOCKLIST: ReadonlyArray<{
+  id: string;
+  kind: NoiseBlocklistKind;
+  pattern: string;
+  reason: string;
+}> = [
+  {
+    id: 'nb-domain-fool',
+    kind: 'domain',
+    pattern: 'fool.com',
+    reason: 'Motley Fool promotional listicle domain',
+  },
+  {
+    id: 'nb-domain-zacks',
+    kind: 'domain',
+    pattern: 'zacks.com',
+    reason: 'Zacks automated rank spam domain',
+  },
+  {
+    id: 'nb-domain-investorplace',
+    kind: 'domain',
+    pattern: 'investorplace.com',
+    reason: 'InvestorPlace clickbait listicle domain',
+  },
+  {
+    id: 'nb-domain-tipranks',
+    kind: 'domain',
+    pattern: 'tipranks.com',
+    reason: 'TipRanks aggregator noise domain',
+  },
+  {
+    id: 'nb-domain-benzinga-opinion',
+    kind: 'domain',
+    pattern: 'benzinga.com/opinion',
+    reason: 'Benzinga opinion clickbait path',
+  },
+  {
+    id: 'nb-regex-listicle',
+    kind: 'title_regex',
+    pattern: '^\\d+\\s+(stocks|reasons|things|etfs)\\b',
+    reason: 'Numbered stock listicle headline',
+  },
+  {
+    id: 'nb-regex-should-you-buy',
+    kind: 'title_regex',
+    pattern: 'should you buy|is it too late to buy',
+    reason: 'Retail clickbait question headline',
+  },
+  {
+    id: 'nb-regex-invested-1000',
+    kind: 'title_regex',
+    pattern: 'if you invested\\s*\\$[\\d,]+',
+    reason: 'Hindsight clickbait article',
+  },
+  {
+    id: 'nb-regex-cramer',
+    kind: 'title_regex',
+    pattern: 'jim cramer says|price prediction 2030',
+    reason: 'Pundit / long-term speculation noise',
+  },
+];
+
 export class SqliteStorage implements StorageAdapter {
   private db: DatabaseSync | null = null;
   private readonly sqlitePath: string;
+  private lastBackupAt: string | null = null;
+  private lastBackupFile: string | null = null;
 
   constructor(sqlitePath: string) {
     this.sqlitePath = sqlitePath;
@@ -97,6 +196,17 @@ export class SqliteStorage implements StorageAdapter {
     }
   }
 
+  private tableHasColumn(
+    db: DatabaseSync,
+    tableName: string,
+    columnName: string,
+  ): boolean {
+    const rows = db.prepare(`PRAGMA table_info(${tableName})`).all();
+    return rows.some(
+      (r) => asString(r.name).toLowerCase() === columnName.toLowerCase(),
+    );
+  }
+
   async init(): Promise<void> {
     if (this.db) {
       return;
@@ -112,8 +222,29 @@ export class SqliteStorage implements StorageAdapter {
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
       PRAGMA temp_store = MEMORY;
+      PRAGMA busy_timeout = 5000;
+      PRAGMA cache_size = -16000;
     `);
 
+    // 1. Drop deprecated V1 multi-user / fake-data tables
+    db.exec(`
+      DROP TABLE IF EXISTS push_subscriptions;
+      DROP TABLE IF EXISTS watchlists;
+      DROP TABLE IF EXISTS user_settings;
+      DROP TABLE IF EXISTS congress_trades;
+      DROP TABLE IF EXISTS analyst_consensus;
+    `);
+
+    // If legacy V1 alert_rules / alert_events had user_id column, drop & recreate cleanly for single-owner V2
+    if (this.tableHasColumn(db, 'alert_rules', 'user_id')) {
+      db.exec('DROP TABLE IF EXISTS alert_rules;');
+    }
+    if (this.tableHasColumn(db, 'alert_events', 'user_id')) {
+      db.exec('DROP TABLE IF EXISTS alert_events;');
+    }
+    db.exec('DROP TABLE IF EXISTS users;');
+
+    // 2. Create / retain core market & smart-money tables
     db.exec(`
       CREATE TABLE IF NOT EXISTS companies (
         symbol TEXT PRIMARY KEY,
@@ -123,13 +254,16 @@ export class SqliteStorage implements StorageAdapter {
         cik TEXT NOT NULL,
         description TEXT NOT NULL,
         aliases TEXT NOT NULL DEFAULT '[]',
-        baseline_price REAL NOT NULL,
-        market_cap_billions REAL NOT NULL,
+        baseline_price REAL NOT NULL DEFAULT 0,
+        market_cap_billions REAL NOT NULL DEFAULT 0,
         pe_ratio REAL,
         dividend_yield REAL NOT NULL DEFAULT 0,
-        fifty_two_week_low REAL NOT NULL,
-        fifty_two_week_high REAL NOT NULL,
+        fifty_two_week_low REAL NOT NULL DEFAULT 0,
+        fifty_two_week_high REAL NOT NULL DEFAULT 0,
         next_earnings_date TEXT,
+        exchange TEXT,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        is_custom INTEGER NOT NULL DEFAULT 0,
         logo_url TEXT,
         is_benchmark INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
@@ -144,6 +278,7 @@ export class SqliteStorage implements StorageAdapter {
         low REAL NOT NULL,
         close REAL NOT NULL,
         volume INTEGER NOT NULL,
+        data_source TEXT NOT NULL DEFAULT 'yahoo',
         PRIMARY KEY (symbol, date)
       );
       CREATE INDEX IF NOT EXISTS idx_ohlcv_daily_symbol_date_desc
@@ -165,6 +300,9 @@ export class SqliteStorage implements StorageAdapter {
         avg_volume INTEGER,
         market_cap_billions REAL,
         fx_rate REAL NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        native_price REAL,
+        provenance TEXT NOT NULL DEFAULT 'live',
         is_stale INTEGER NOT NULL DEFAULT 0,
         source TEXT NOT NULL,
         sparkline TEXT,
@@ -178,6 +316,7 @@ export class SqliteStorage implements StorageAdapter {
         quote TEXT NOT NULL DEFAULT 'CAD',
         rate REAL NOT NULL,
         source TEXT NOT NULL,
+        provenance TEXT NOT NULL DEFAULT 'live',
         is_stale INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
       );
@@ -192,6 +331,7 @@ export class SqliteStorage implements StorageAdapter {
         source TEXT NOT NULL,
         published_at TEXT NOT NULL,
         tickers TEXT NOT NULL DEFAULT '[]',
+        matched_entities TEXT NOT NULL DEFAULT '[]',
         sentiment TEXT NOT NULL,
         sentiment_score REAL NOT NULL,
         sentiment_confidence REAL NOT NULL,
@@ -265,103 +405,341 @@ export class SqliteStorage implements StorageAdapter {
       );
       CREATE INDEX IF NOT EXISTS idx_insider_symbol_date
         ON insider_trades (symbol, transaction_date DESC);
+    `);
 
-      CREATE TABLE IF NOT EXISTS congress_trades (
-        id TEXT PRIMARY KEY,
-        politician TEXT NOT NULL,
-        chamber TEXT NOT NULL,
-        party TEXT NOT NULL,
-        state TEXT,
-        symbol TEXT NOT NULL,
-        asset_description TEXT,
-        transaction_type TEXT NOT NULL,
-        amount_range TEXT NOT NULL,
-        amount_min_usd REAL NOT NULL,
-        amount_max_usd REAL NOT NULL,
-        trade_date TEXT NOT NULL,
-        disclosure_date TEXT NOT NULL,
-        is_notable INTEGER NOT NULL DEFAULT 0,
-        source_url TEXT
+    // 3. Ensure new columns exist on pre-existing tables if upgrading a V1 meridian.db file
+    if (!this.tableHasColumn(db, 'companies', 'exchange')) {
+      db.exec('ALTER TABLE companies ADD COLUMN exchange TEXT;');
+    }
+    if (!this.tableHasColumn(db, 'companies', 'currency')) {
+      db.exec(
+        "ALTER TABLE companies ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';",
       );
-      CREATE INDEX IF NOT EXISTS idx_congress_symbol_date
-        ON congress_trades (symbol, disclosure_date DESC);
+    }
+    if (!this.tableHasColumn(db, 'companies', 'is_custom')) {
+      db.exec(
+        'ALTER TABLE companies ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+    if (!this.tableHasColumn(db, 'ohlcv_daily', 'data_source')) {
+      // Legacy V1 ohlcv_daily rows had no data_source column and were seeded with synthetic GBM bars!
+      db.exec(
+        "ALTER TABLE ohlcv_daily ADD COLUMN data_source TEXT NOT NULL DEFAULT 'legacy_unverified';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'quotes', 'currency')) {
+      db.exec(
+        "ALTER TABLE quotes ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'quotes', 'native_price')) {
+      db.exec('ALTER TABLE quotes ADD COLUMN native_price REAL;');
+    }
+    if (!this.tableHasColumn(db, 'quotes', 'provenance')) {
+      db.exec(
+        "ALTER TABLE quotes ADD COLUMN provenance TEXT NOT NULL DEFAULT 'live';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'fx_rates', 'provenance')) {
+      db.exec(
+        "ALTER TABLE fx_rates ADD COLUMN provenance TEXT NOT NULL DEFAULT 'live';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'news_articles', 'matched_entities')) {
+      db.exec(
+        "ALTER TABLE news_articles ADD COLUMN matched_entities TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
 
-      CREATE TABLE IF NOT EXISTS analyst_consensus (
-        symbol TEXT PRIMARY KEY,
-        payload TEXT NOT NULL,
+    // 4. Create all 13 V2 tables per Section 3.4
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        theme TEXT NOT NULL DEFAULT 'daylight',
+        glass_quality TEXT NOT NULL DEFAULT 'auto',
+        primary_currency TEXT NOT NULL DEFAULT 'CAD',
+        default_chart_range TEXT NOT NULL DEFAULT '1Y',
+        show_moving_averages INTEGER NOT NULL DEFAULT 1,
+        show_drawdowns INTEGER NOT NULL DEFAULT 0,
+        show_catalyst_markers INTEGER NOT NULL DEFAULT 1,
+        discord_alert_profile TEXT NOT NULL DEFAULT 'high_signal',
+        discord_categories_json TEXT NOT NULL DEFAULT '{"executive":true,"sec_8k":true,"anomaly":true,"supply_chain":true,"macro":true,"insiders":true,"earnings":true}',
+        quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+        quiet_hours_start_et TEXT NOT NULL DEFAULT '23:00',
+        quiet_hours_end_et TEXT NOT NULL DEFAULT '07:00',
+        quiet_hours_allow_critical INTEGER NOT NULL DEFAULT 1,
+        anomaly_pct_threshold REAL NOT NULL DEFAULT 2.5,
+        anomaly_rel_vol_threshold REAL NOT NULL DEFAULT 3.0,
         updated_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS users (
+      CREATE TABLE IF NOT EXISTS watchlist (
+        symbol TEXT PRIMARY KEY,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        is_custom INTEGER NOT NULL DEFAULT 0,
+        alert_sensitivity TEXT NOT NULL DEFAULT 'normal',
+        added_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS portfolio_positions (
         id TEXT PRIMARY KEY,
-        email TEXT UNIQUE,
-        display_name TEXT NOT NULL,
-        password_hash TEXT,
-        is_guest INTEGER NOT NULL DEFAULT 1,
+        symbol TEXT NOT NULL UNIQUE,
+        shares REAL NOT NULL CHECK (shares >= 0),
+        avg_cost REAL NOT NULL CHECK (avg_cost >= 0),
+        cost_currency TEXT NOT NULL DEFAULT 'USD',
+        notes TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS custom_watch_topics (
+        id TEXT PRIMARY KEY,
+        query TEXT NOT NULL,
+        linked_tickers TEXT NOT NULL DEFAULT '[]',
+        severity_boost INTEGER NOT NULL DEFAULT 20,
+        enabled INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS user_settings (
-        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-        settings TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS watchlists (
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        symbol TEXT NOT NULL,
-        sort_order INTEGER NOT NULL,
-        added_at TEXT NOT NULL,
-        notes TEXT,
-        PRIMARY KEY (user_id, symbol)
-      );
-      CREATE INDEX IF NOT EXISTS idx_watchlists_user_order
-        ON watchlists (user_id, sort_order ASC);
-
       CREATE TABLE IF NOT EXISTS alert_rules (
         id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         symbol TEXT NOT NULL,
         type TEXT NOT NULL,
         threshold REAL,
         enabled INTEGER NOT NULL DEFAULT 1,
-        channels TEXT NOT NULL DEFAULT '["in_app"]',
+        notify_discord INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
         last_triggered_at TEXT
       );
-      CREATE INDEX IF NOT EXISTS idx_alert_rules_user
-        ON alert_rules (user_id);
 
       CREATE TABLE IF NOT EXISTS alert_events (
         id TEXT PRIMARY KEY,
-        rule_id TEXT NOT NULL,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        rule_id TEXT,
+        triage_id TEXT,
         symbol TEXT NOT NULL,
-        type TEXT NOT NULL,
+        severity TEXT NOT NULL,
         title TEXT NOT NULL,
-        message TEXT NOT NULL,
-        triggered_at TEXT NOT NULL,
-        read INTEGER NOT NULL DEFAULT 0,
-        metadata TEXT
+        body TEXT NOT NULL,
+        discord_message_id TEXT,
+        discord_channel_id TEXT,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        triggered_at TEXT NOT NULL
       );
-      CREATE INDEX IF NOT EXISTS idx_alert_events_user_time
-        ON alert_events (user_id, triggered_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_alert_events_triggered_desc
+        ON alert_events (triggered_at DESC);
 
-      CREATE TABLE IF NOT EXISTS push_subscriptions (
+      CREATE TABLE IF NOT EXISTS news_triage_log (
         id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        kind TEXT NOT NULL,
-        endpoint_or_token TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
+        cluster_key TEXT NOT NULL,
+        article_id TEXT NOT NULL,
+        headline TEXT NOT NULL,
+        source TEXT NOT NULL,
+        url TEXT NOT NULL,
+        analysis_status TEXT NOT NULL DEFAULT 'pending',
+        stage_reached INTEGER NOT NULL,
+        local_score INTEGER NOT NULL,
+        severity TEXT NOT NULL,
+        relevancy_score INTEGER NOT NULL DEFAULT 0,
+        surprise_factor TEXT NOT NULL DEFAULT 'unknown',
+        time_horizon TEXT NOT NULL DEFAULT 'unknown',
+        source_count INTEGER NOT NULL DEFAULT 1,
+        catalyst_type TEXT NOT NULL,
+        impact_direction TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        affected_tickers TEXT NOT NULL DEFAULT '[]',
+        matched_entities TEXT NOT NULL DEFAULT '[]',
+        why_it_matters TEXT,
+        price_context_json TEXT,
+        model_used TEXT,
+        dispatched_to_discord INTEGER NOT NULL DEFAULT 0,
+        user_feedback TEXT,
         created_at TEXT NOT NULL
       );
-      CREATE INDEX IF NOT EXISTS idx_push_subs_user
-        ON push_subscriptions (user_id);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_push_subs_unique
-        ON push_subscriptions (user_id, kind, endpoint_or_token);
+      CREATE INDEX IF NOT EXISTS idx_triage_severity_created
+        ON news_triage_log (severity, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_triage_cluster_key
+        ON news_triage_log (cluster_key);
+
+      CREATE TABLE IF NOT EXISTS alert_cooldowns (
+        cluster_key TEXT PRIMARY KEY,
+        last_severity TEXT NOT NULL,
+        last_sent_at TEXT NOT NULL,
+        muted_until TEXT,
+        source_count INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS noise_blocklist (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        pattern TEXT NOT NULL UNIQUE,
+        reason TEXT,
+        hit_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS gemini_quota_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date_pt TEXT NOT NULL,
+        minute_bucket TEXT NOT NULL,
+        bucket TEXT NOT NULL,
+        model TEXT NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 1,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        had_rate_limit_error INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_quota_date_model
+        ON gemini_quota_usage (date_pt, model);
+
+      CREATE TABLE IF NOT EXISTS macro_quotes (
+        symbol TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        category TEXT NOT NULL,
+        price REAL NOT NULL,
+        change REAL NOT NULL,
+        change_pct REAL NOT NULL,
+        unit TEXT NOT NULL DEFAULT 'pts',
+        provenance TEXT NOT NULL DEFAULT 'live',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sec_8k_events (
+        id TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        cik TEXT NOT NULL,
+        company_name TEXT NOT NULL,
+        item_codes TEXT NOT NULL DEFAULT '[]',
+        item_labels TEXT NOT NULL DEFAULT '[]',
+        severity TEXT NOT NULL,
+        filing_date TEXT NOT NULL,
+        accepted_at TEXT NOT NULL,
+        edgar_url TEXT NOT NULL,
+        summary TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_sec_8k_symbol_date
+        ON sec_8k_events (symbol, accepted_at DESC);
+
+      CREATE TABLE IF NOT EXISTS feed_etag_cache (
+        feed_url TEXT PRIMARY KEY,
+        etag TEXT,
+        last_modified TEXT,
+        last_checked_at TEXT NOT NULL,
+        consecutive_errors INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS calendar_events (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        symbol TEXT,
+        title TEXT NOT NULL,
+        event_date TEXT NOT NULL,
+        event_time_et TEXT,
+        importance TEXT NOT NULL DEFAULT 'HIGH',
+        source TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_calendar_event_date
+        ON calendar_events (event_date ASC);
     `);
 
     this.db = db;
+
+    // 5. Purge any legacy synthetic / non-Yahoo OHLCV rows and any fake fallback quotes/articles
+    await this.purgeNonYahooOhlcvBars();
+    db.exec(`
+      DELETE FROM quotes WHERE LOWER(source) LIKE '%fallback%' OR LOWER(source) LIKE '%synthetic%';
+      DELETE FROM fx_rates WHERE LOWER(source) LIKE '%fallback%';
+    `);
+
+    // 6. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
+    this.seedInitialDefaults();
+  }
+
+  private seedInitialDefaults(): void {
+    const now = new Date().toISOString();
+    this.withTransaction((db) => {
+      // Seed app_settings singleton row
+      db.prepare(`
+        INSERT INTO app_settings (
+          id, theme, glass_quality, primary_currency, default_chart_range,
+          show_moving_averages, show_drawdowns, show_catalyst_markers,
+          discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+          quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+          anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO NOTHING
+      `).run(
+        DEFAULT_APP_SETTINGS.theme,
+        DEFAULT_APP_SETTINGS.glassQuality,
+        DEFAULT_APP_SETTINGS.primaryCurrency,
+        DEFAULT_APP_SETTINGS.defaultChartRange,
+        DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
+        DEFAULT_APP_SETTINGS.showDrawdowns ? 1 : 0,
+        DEFAULT_APP_SETTINGS.showCatalystMarkers ? 1 : 0,
+        DEFAULT_APP_SETTINGS.discordAlertProfile,
+        JSON.stringify(DEFAULT_APP_SETTINGS.discordCategories),
+        DEFAULT_APP_SETTINGS.quietHoursEnabled ? 1 : 0,
+        DEFAULT_APP_SETTINGS.quietHoursStartEt,
+        DEFAULT_APP_SETTINGS.quietHoursEndEt,
+        DEFAULT_APP_SETTINGS.quietHoursAllowCritical ? 1 : 0,
+        DEFAULT_APP_SETTINGS.anomalyPctThreshold,
+        DEFAULT_APP_SETTINGS.anomalyRelVolThreshold,
+        now,
+      );
+
+      // Seed watchlist with TOP_12_BELLWETHERS if empty
+      const wlCountRow = db
+        .prepare('SELECT COUNT(*) AS cnt FROM watchlist')
+        .get();
+      if (asNumber(wlCountRow?.cnt, 0) === 0) {
+        const wlStmt = db.prepare(`
+          INSERT INTO watchlist (symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+          VALUES (?, ?, NULL, 0, 'normal', ?)
+          ON CONFLICT(symbol) DO NOTHING
+        `);
+        TOP_12_BELLWETHERS.forEach((sym, idx) => {
+          wlStmt.run(sym, idx, now);
+        });
+      }
+
+      // Seed default noise blocklist patterns
+      const nbStmt = db.prepare(`
+        INSERT INTO noise_blocklist (id, kind, pattern, reason, hit_count, created_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+        ON CONFLICT(pattern) DO NOTHING
+      `);
+      for (const item of DEFAULT_NOISE_BLOCKLIST) {
+        nbStmt.run(item.id, item.kind, item.pattern, item.reason, now);
+      }
+
+      // Seed official 2026-2027 macro calendar events
+      const calStmt = db.prepare(`
+        INSERT INTO calendar_events (
+          id, kind, symbol, title, event_date, event_time_et, importance, source, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          event_date = excluded.event_date,
+          event_time_et = excluded.event_time_et,
+          importance = excluded.importance,
+          source = excluded.source,
+          updated_at = excluded.updated_at
+      `);
+      for (const ev of MACRO_CALENDAR_EVENTS) {
+        calStmt.run(
+          ev.id,
+          ev.kind,
+          ev.symbol ?? null,
+          ev.title,
+          ev.eventDate,
+          ev.eventTimeEt ?? null,
+          ev.importance,
+          ev.source,
+          ev.updatedAt || now,
+        );
+      }
+    });
   }
 
   async close(): Promise<void> {
@@ -371,11 +749,19 @@ export class SqliteStorage implements StorageAdapter {
     }
   }
 
-  async healthCheck(): Promise<{
-    ok: boolean;
-    engine: 'postgres' | 'sqlite';
-    latencyMs: number;
-  }> {
+  private getDatabaseFileSizeBytes(): number {
+    if (this.sqlitePath === ':memory:') {
+      return 0;
+    }
+    try {
+      const stat = fs.statSync(this.sqlitePath);
+      return stat.size;
+    } catch {
+      return 0;
+    }
+  }
+
+  async healthCheck(): Promise<StorageHealthResult> {
     const start = performance.now();
     try {
       const db = this.getDb();
@@ -384,76 +770,160 @@ export class SqliteStorage implements StorageAdapter {
         ok: true,
         engine: 'sqlite',
         latencyMs: Math.round((performance.now() - start) * 100) / 100,
+        dbSizeBytes: this.getDatabaseFileSizeBytes(),
+        lastBackupAt: this.lastBackupAt,
+        lastBackupFile: this.lastBackupFile,
       };
     } catch {
       return {
         ok: false,
         engine: 'sqlite',
         latencyMs: Math.round((performance.now() - start) * 100) / 100,
+        dbSizeBytes: this.getDatabaseFileSizeBytes(),
+        lastBackupAt: this.lastBackupAt,
+        lastBackupFile: this.lastBackupFile,
       };
     }
   }
 
-  async upsertTickers(tickers: readonly CompanyProfile[]): Promise<void> {
-    if (tickers.length === 0) return;
-    this.withTransaction((db) => {
-      const stmt = db.prepare(`
-        INSERT INTO companies (
-          symbol, name, sector, industry, cik, description, aliases,
-          baseline_price, market_cap_billions, pe_ratio, dividend_yield,
-          fifty_two_week_low, fifty_two_week_high, next_earnings_date,
-          logo_url, is_benchmark, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(symbol) DO UPDATE SET
-          name = excluded.name,
-          sector = excluded.sector,
-          industry = excluded.industry,
-          cik = excluded.cik,
-          description = excluded.description,
-          aliases = excluded.aliases,
-          baseline_price = excluded.baseline_price,
-          market_cap_billions = excluded.market_cap_billions,
-          pe_ratio = excluded.pe_ratio,
-          dividend_yield = excluded.dividend_yield,
-          fifty_two_week_low = excluded.fifty_two_week_low,
-          fifty_two_week_high = excluded.fifty_two_week_high,
-          next_earnings_date = excluded.next_earnings_date,
-          logo_url = excluded.logo_url,
-          is_benchmark = excluded.is_benchmark,
-          updated_at = excluded.updated_at
-      `);
-      const now = new Date().toISOString();
-      for (const t of tickers) {
-        stmt.run(
-          t.symbol.toUpperCase(),
-          t.name,
-          t.sector,
-          t.industry,
-          t.cik,
-          t.description,
-          JSON.stringify(t.aliases ?? []),
-          t.baselinePrice,
-          t.marketCapBillions,
-          t.peRatio ?? null,
-          t.dividendYield,
-          t.fiftyTwoWeekLow,
-          t.fiftyTwoWeekHigh,
-          t.nextEarningsDate ?? null,
-          t.logoUrl ?? null,
-          t.isBenchmark ? 1 : 0,
-          now,
-        );
+  async createHotBackup(customDir?: string): Promise<HotBackupResult> {
+    const db = this.getDb();
+    const now = new Date();
+    const dateStamp = now.toISOString().slice(0, 10);
+    const createdAt = now.toISOString();
+
+    const baseDir =
+      customDir ??
+      (this.sqlitePath === ':memory:'
+        ? path.resolve(process.cwd(), 'data', 'backups')
+        : path.join(path.dirname(this.sqlitePath), 'backups'));
+
+    fs.mkdirSync(baseDir, { recursive: true });
+    const targetFile = path.join(baseDir, `meridian-${dateStamp}.db`);
+    if (fs.existsSync(targetFile)) {
+      fs.unlinkSync(targetFile);
+    }
+
+    const escapedPath = targetFile.replace(/'/g, "''");
+    db.exec(`VACUUM INTO '${escapedPath}'`);
+
+    // Retain last 7 daily backups, pruning older ones
+    try {
+      const files = fs
+        .readdirSync(baseDir)
+        .filter((f) => /^meridian-\d{4}-\d{2}-\d{2}\.db$/.test(f))
+        .sort()
+        .reverse();
+      for (const oldFile of files.slice(7)) {
+        try {
+          fs.unlinkSync(path.join(baseDir, oldFile));
+        } catch {
+          // Ignore individual unlink failure
+        }
       }
-    });
+    } catch {
+      // Ignore directory cleanup error
+    }
+
+    let sizeBytes = 0;
+    try {
+      sizeBytes = fs.statSync(targetFile).size;
+    } catch {
+      sizeBytes = 0;
+    }
+
+    this.lastBackupAt = createdAt;
+    this.lastBackupFile = targetFile;
+
+    return {
+      filePath: targetFile,
+      sizeBytes,
+      createdAt,
+    };
   }
 
-  async getTickers(): Promise<CompanyProfile[]> {
+  async runNightlyMaintenance(): Promise<NightlyMaintenanceResult> {
     const db = this.getDb();
-    const rows = db
-      .prepare('SELECT * FROM companies ORDER BY is_benchmark ASC, market_cap_billions DESC')
-      .all();
-    return rows.map((r) => ({
-      symbol: asString(r.symbol),
+    const nowMs = Date.now();
+    const cutoff14d = new Date(nowMs - 14 * 86_400_000).toISOString();
+    const cutoff30d = new Date(nowMs - 30 * 86_400_000).toISOString();
+    const cutoff60d = new Date(nowMs - 60 * 86_400_000).toISOString();
+    const cutoff90d = new Date(nowMs - 90 * 86_400_000).toISOString();
+    const cutoff365d = new Date(nowMs - 365 * 86_400_000).toISOString();
+
+    const counts = this.withTransaction((txDb) => {
+      // Delete news_articles older than 60d unless linked to a CRITICAL triage record kept for 1 year
+      const resArticles = txDb
+        .prepare(`
+          DELETE FROM news_articles
+          WHERE published_at < ?
+            AND NOT EXISTS (
+              SELECT 1 FROM news_triage_log
+              WHERE news_triage_log.article_id = news_articles.id
+                AND news_triage_log.severity = 'CRITICAL'
+                AND news_triage_log.created_at >= ?
+            )
+        `)
+        .run(cutoff60d, cutoff365d);
+
+      const resAlerts = txDb
+        .prepare('DELETE FROM alert_events WHERE triggered_at < ?')
+        .run(cutoff90d);
+
+      const resNoise = txDb
+        .prepare(
+          "DELETE FROM news_triage_log WHERE severity IN ('NOISE', 'LOW') AND created_at < ?",
+        )
+        .run(cutoff14d);
+
+      const resFx = txDb
+        .prepare('DELETE FROM fx_rates WHERE updated_at < ?')
+        .run(cutoff365d);
+
+      const resQuota = txDb
+        .prepare('DELETE FROM gemini_quota_usage WHERE created_at < ?')
+        .run(cutoff30d);
+
+      return {
+        prunedArticles: Number(resArticles.changes ?? 0),
+        prunedAlerts: Number(resAlerts.changes ?? 0),
+        prunedTriageNoise: Number(resNoise.changes ?? 0),
+        prunedFxRates: Number(resFx.changes ?? 0),
+        prunedQuotaRows: Number(resQuota.changes ?? 0),
+      };
+    });
+
+    try {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      db.exec('PRAGMA optimize;');
+    } catch {
+      // Ignore pragma errors on in-memory DB
+    }
+
+    let backupFile: string | null = null;
+    if (this.sqlitePath !== ':memory:') {
+      try {
+        const backup = await this.createHotBackup();
+        backupFile = backup.filePath;
+      } catch {
+        backupFile = null;
+      }
+    }
+
+    return {
+      ...counts,
+      backupFile,
+    };
+  }
+
+  // ==========================================================================
+  // Tickers & Market Data
+  // ==========================================================================
+
+  private mapCompanyRow(r: Record<string, unknown>): CompanyProfile {
+    const symbol = normalizeTickerSymbol(asString(r.symbol));
+    return {
+      symbol,
       name: asString(r.name),
       sector: asString(r.sector),
       industry: asString(r.industry),
@@ -467,20 +937,113 @@ export class SqliteStorage implements StorageAdapter {
       fiftyTwoWeekLow: asNumber(r.fifty_two_week_low),
       fiftyTwoWeekHigh: asNumber(r.fifty_two_week_high),
       nextEarningsDate: asNullableString(r.next_earnings_date),
+      ...(r.exchange ? { exchange: asString(r.exchange) } : {}),
+      currency: (asString(r.currency, 'USD') === 'CAD' ? 'CAD' : 'USD') as
+        | 'USD'
+        | 'CAD',
+      isCustom: asBool(r.is_custom),
+      isTop12: (TOP_12_BELLWETHERS as readonly string[]).includes(symbol),
       ...(r.logo_url ? { logoUrl: asString(r.logo_url) } : {}),
       ...(asBool(r.is_benchmark) ? { isBenchmark: true } : {}),
-    }));
+    };
   }
 
-  async upsertQuotes(quotes: readonly Quote[]): Promise<void> {
-    if (quotes.length === 0) return;
+  async upsertTickers(tickers: readonly CompanyProfile[]): Promise<void> {
+    if (tickers.length === 0) return;
     this.withTransaction((db) => {
+      const stmt = db.prepare(`
+        INSERT INTO companies (
+          symbol, name, sector, industry, cik, description, aliases,
+          baseline_price, market_cap_billions, pe_ratio, dividend_yield,
+          fifty_two_week_low, fifty_two_week_high, next_earnings_date,
+          exchange, currency, is_custom, logo_url, is_benchmark, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(symbol) DO UPDATE SET
+          name = excluded.name,
+          sector = excluded.sector,
+          industry = excluded.industry,
+          cik = excluded.cik,
+          description = excluded.description,
+          aliases = excluded.aliases,
+          baseline_price = excluded.baseline_price,
+          market_cap_billions = excluded.market_cap_billions,
+          pe_ratio = excluded.pe_ratio,
+          dividend_yield = excluded.dividend_yield,
+          fifty_two_week_low = excluded.fifty_two_week_low,
+          fifty_two_week_high = excluded.fifty_two_week_high,
+          next_earnings_date = COALESCE(excluded.next_earnings_date, companies.next_earnings_date),
+          exchange = COALESCE(excluded.exchange, companies.exchange),
+          currency = excluded.currency,
+          is_custom = excluded.is_custom,
+          logo_url = COALESCE(excluded.logo_url, companies.logo_url),
+          is_benchmark = excluded.is_benchmark,
+          updated_at = excluded.updated_at
+      `);
+      const now = new Date().toISOString();
+      for (const t of tickers) {
+        const canonical = normalizeTickerSymbol(t.symbol);
+        stmt.run(
+          canonical,
+          t.name,
+          t.sector,
+          t.industry,
+          t.cik ?? '',
+          t.description ?? '',
+          JSON.stringify(t.aliases ?? []),
+          t.baselinePrice ?? 0,
+          t.marketCapBillions ?? 0,
+          t.peRatio ?? null,
+          t.dividendYield ?? 0,
+          t.fiftyTwoWeekLow ?? 0,
+          t.fiftyTwoWeekHigh ?? 0,
+          t.nextEarningsDate ?? null,
+          t.exchange ?? null,
+          t.currency ?? (canonical.endsWith('.TO') ? 'CAD' : 'USD'),
+          t.isCustom ? 1 : 0,
+          t.logoUrl ?? null,
+          t.isBenchmark ? 1 : 0,
+          now,
+        );
+      }
+    });
+  }
+
+  async getTicker(symbol: string): Promise<CompanyProfile | null> {
+    const db = this.getDb();
+    const canonical = normalizeTickerSymbol(symbol);
+    const row = db
+      .prepare('SELECT * FROM companies WHERE symbol = ?')
+      .get(canonical);
+    return row ? this.mapCompanyRow(row) : null;
+  }
+
+  async getTickers(): Promise<CompanyProfile[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare(
+        'SELECT * FROM companies ORDER BY is_benchmark ASC, market_cap_billions DESC',
+      )
+      .all();
+    return rows.map((r) => this.mapCompanyRow(r));
+  }
+
+  /**
+   * Batch UPSERT quotes inside a single transaction, writing ONLY rows whose
+   * price, volume, or staleness actually changed to minimize SSD/flash wear on the broken laptop.
+   */
+  async upsertQuotes(quotes: readonly Quote[]): Promise<number> {
+    if (quotes.length === 0) return 0;
+    return this.withTransaction((db) => {
+      const selectExisting = db.prepare(
+        'SELECT price_usd, volume, updated_at, is_stale FROM quotes WHERE symbol = ?',
+      );
       const stmt = db.prepare(`
         INSERT INTO quotes (
           symbol, name, price_usd, price_cad, change_usd, change_cad, change_pct,
           previous_close_usd, open_usd, high_usd, low_usd, volume, avg_volume,
-          market_cap_billions, fx_rate, is_stale, source, sparkline, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          market_cap_billions, fx_rate, currency, native_price, provenance,
+          is_stale, source, sparkline, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(symbol) DO UPDATE SET
           name = COALESCE(excluded.name, quotes.name),
           price_usd = excluded.price_usd,
@@ -496,15 +1059,32 @@ export class SqliteStorage implements StorageAdapter {
           avg_volume = COALESCE(excluded.avg_volume, quotes.avg_volume),
           market_cap_billions = COALESCE(excluded.market_cap_billions, quotes.market_cap_billions),
           fx_rate = excluded.fx_rate,
+          currency = excluded.currency,
+          native_price = COALESCE(excluded.native_price, quotes.native_price),
+          provenance = excluded.provenance,
           is_stale = excluded.is_stale,
           source = excluded.source,
           sparkline = COALESCE(excluded.sparkline, quotes.sparkline),
           updated_at = excluded.updated_at
       `);
 
+      let changedCount = 0;
       for (const q of quotes) {
+        const canonical = normalizeTickerSymbol(q.symbol);
+        const existing = selectExisting.get(canonical);
+        if (existing) {
+          const samePrice =
+            Math.abs(asNumber(existing.price_usd) - q.priceUsd) < 1e-6;
+          const sameVol = asNumber(existing.volume) === Math.round(q.volume);
+          const sameStale = asBool(existing.is_stale) === Boolean(q.isStale);
+          const sameTime = asString(existing.updated_at) === q.updatedAt;
+          if (samePrice && sameVol && sameStale && sameTime) {
+            continue;
+          }
+        }
+
         stmt.run(
-          q.symbol.toUpperCase(),
+          canonical,
           q.name ?? null,
           q.priceUsd,
           q.priceCad,
@@ -519,18 +1099,33 @@ export class SqliteStorage implements StorageAdapter {
           q.avgVolume != null ? Math.round(q.avgVolume) : null,
           q.marketCapBillions ?? null,
           q.fxRate,
+          q.currency ?? 'USD',
+          q.nativePrice ?? null,
+          q.provenance ?? (q.isStale ? 'cached' : 'live'),
           q.isStale ? 1 : 0,
           q.source,
           q.sparkline ? JSON.stringify(q.sparkline) : null,
           q.updatedAt,
         );
+        changedCount += 1;
       }
+      return changedCount;
     });
   }
 
   private mapQuoteRow(r: Record<string, unknown>): Quote {
+    const updatedAt = asString(r.updated_at);
+    const isStale = asBool(r.is_stale);
+    const rawProv = asString(r.provenance, isStale ? 'cached' : 'live');
+    const provenance: DataProvenance =
+      rawProv === 'live' || rawProv === 'cached' || rawProv === 'unavailable'
+        ? rawProv
+        : isStale
+          ? 'cached'
+          : 'live';
+
     return {
-      symbol: asString(r.symbol),
+      symbol: normalizeTickerSymbol(asString(r.symbol)),
       ...(r.name ? { name: asString(r.name) } : {}),
       priceUsd: asNumber(r.price_usd),
       priceCad: asNumber(r.price_cad),
@@ -547,18 +1142,27 @@ export class SqliteStorage implements StorageAdapter {
         ? { marketCapBillions: asNumber(r.market_cap_billions) }
         : {}),
       fxRate: asNumber(r.fx_rate),
-      updatedAt: asString(r.updated_at),
-      isStale: asBool(r.is_stale),
+      currency: asString(r.currency, 'USD') === 'CAD' ? 'CAD' : 'USD',
+      ...(r.native_price != null
+        ? { nativePrice: asNumber(r.native_price) }
+        : {}),
+      updatedAt,
+      asOf: updatedAt,
+      provenance,
+      isStale,
       source: asString(r.source),
-      ...(r.sparkline ? { sparkline: parseJson<number[]>(r.sparkline, []) } : {}),
+      ...(r.sparkline
+        ? { sparkline: parseJson<number[]>(r.sparkline, []) }
+        : {}),
     };
   }
 
   async getQuote(symbol: string): Promise<Quote | null> {
     const db = this.getDb();
+    const canonical = normalizeTickerSymbol(symbol);
     const row = db
       .prepare('SELECT * FROM quotes WHERE symbol = ?')
-      .get(symbol.trim().toUpperCase());
+      .get(canonical);
     return row ? this.mapQuoteRow(row) : null;
   }
 
@@ -570,15 +1174,25 @@ export class SqliteStorage implements StorageAdapter {
 
   async upsertFxRate(fx: FxRate): Promise<void> {
     const db = this.getDb();
+    const latest = await this.getLatestFxRate();
+    if (
+      latest &&
+      Math.abs(latest.rate - fx.rate) < 1e-6 &&
+      latest.isStale === fx.isStale &&
+      latest.source === fx.source
+    ) {
+      return;
+    }
     db.prepare(
-      `INSERT INTO fx_rates (pair, base, quote, rate, source, is_stale, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO fx_rates (pair, base, quote, rate, source, provenance, is_stale, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       fx.pair,
       fx.base,
       fx.quote,
       fx.rate,
       fx.source,
+      fx.provenance ?? (fx.isStale ? 'cached' : 'live'),
       fx.isStale ? 1 : 0,
       fx.updatedAt,
     );
@@ -587,41 +1201,56 @@ export class SqliteStorage implements StorageAdapter {
   async getLatestFxRate(): Promise<FxRate | null> {
     const db = this.getDb();
     const row = db
-      .prepare('SELECT * FROM fx_rates ORDER BY updated_at DESC, id DESC LIMIT 1')
+      .prepare(
+        'SELECT * FROM fx_rates ORDER BY updated_at DESC, id DESC LIMIT 1',
+      )
       .get();
     if (!row) return null;
+    const updatedAt = asString(row.updated_at);
+    const isStale = asBool(row.is_stale);
+    const rawProv = asString(row.provenance, isStale ? 'cached' : 'live');
+    const provenance: DataProvenance =
+      rawProv === 'live' || rawProv === 'cached' || rawProv === 'unavailable'
+        ? rawProv
+        : isStale
+          ? 'cached'
+          : 'live';
     return {
       pair: asString(row.pair, 'USD/CAD'),
       base: 'USD',
       quote: 'CAD',
       rate: asNumber(row.rate),
-      updatedAt: asString(row.updated_at),
+      updatedAt,
+      asOf: updatedAt,
+      provenance,
       source: asString(row.source),
-      isStale: asBool(row.is_stale),
+      isStale,
     };
   }
 
   async upsertOhlcvBars(
     symbol: string,
     bars: readonly OhlcvBar[],
+    dataSource = 'yahoo',
   ): Promise<void> {
     if (bars.length === 0) return;
-    const upper = symbol.trim().toUpperCase();
+    const canonical = normalizeTickerSymbol(symbol);
     this.withTransaction((db) => {
       const stmt = db.prepare(`
-        INSERT INTO ohlcv_daily (symbol, date, timestamp, open, high, low, close, volume)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO ohlcv_daily (symbol, date, timestamp, open, high, low, close, volume, data_source)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(symbol, date) DO UPDATE SET
           timestamp = excluded.timestamp,
           open = excluded.open,
           high = excluded.high,
           low = excluded.low,
           close = excluded.close,
-          volume = excluded.volume
+          volume = excluded.volume,
+          data_source = excluded.data_source
       `);
       for (const b of bars) {
         stmt.run(
-          upper,
+          canonical,
           b.date,
           Math.round(b.timestamp),
           b.open,
@@ -629,6 +1258,7 @@ export class SqliteStorage implements StorageAdapter {
           b.low,
           b.close,
           Math.round(b.volume),
+          b.dataSource ?? dataSource,
         );
       }
     });
@@ -640,8 +1270,9 @@ export class SqliteStorage implements StorageAdapter {
     toDate?: string,
   ): Promise<OhlcvBar[]> {
     const db = this.getDb();
+    const canonical = normalizeTickerSymbol(symbol);
     const clauses: string[] = ['symbol = ?'];
-    const params: SQLInputValue[] = [symbol.trim().toUpperCase()];
+    const params: SQLInputValue[] = [canonical];
     if (fromDate) {
       clauses.push('date >= ?');
       params.push(fromDate);
@@ -652,7 +1283,7 @@ export class SqliteStorage implements StorageAdapter {
     }
     const rows = db
       .prepare(
-        `SELECT date, timestamp, open, high, low, close, volume
+        `SELECT date, timestamp, open, high, low, close, volume, data_source
          FROM ohlcv_daily
          WHERE ${clauses.join(' AND ')}
          ORDER BY date ASC`,
@@ -666,8 +1297,76 @@ export class SqliteStorage implements StorageAdapter {
       low: asNumber(r.low),
       close: asNumber(r.close),
       volume: asNumber(r.volume),
+      dataSource: asString(r.data_source, 'yahoo'),
     }));
   }
+
+  async purgeNonYahooOhlcvBars(): Promise<number> {
+    const db = this.getDb();
+    const res = db
+      .prepare(
+        "DELETE FROM ohlcv_daily WHERE data_source NOT IN ('yahoo', 'finnhub')",
+      )
+      .run();
+    return Number(res.changes ?? 0);
+  }
+
+  async upsertMacroQuotes(quotes: readonly MacroQuote[]): Promise<void> {
+    if (quotes.length === 0) return;
+    this.withTransaction((db) => {
+      const stmt = db.prepare(`
+        INSERT INTO macro_quotes (
+          symbol, label, category, price, change, change_pct, unit, provenance, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(symbol) DO UPDATE SET
+          label = excluded.label,
+          category = excluded.category,
+          price = excluded.price,
+          change = excluded.change,
+          change_pct = excluded.change_pct,
+          unit = excluded.unit,
+          provenance = excluded.provenance,
+          updated_at = excluded.updated_at
+      `);
+      for (const q of quotes) {
+        stmt.run(
+          q.symbol.trim().toUpperCase(),
+          q.label,
+          q.category,
+          q.price,
+          q.change,
+          q.changePct,
+          q.unit,
+          q.provenance,
+          q.updatedAt,
+        );
+      }
+    });
+  }
+
+  async getMacroQuotes(): Promise<MacroQuote[]> {
+    const db = this.getDb();
+    const rows = db.prepare('SELECT * FROM macro_quotes').all();
+    return rows.map((r) => {
+      const updatedAt = asString(r.updated_at);
+      return {
+        symbol: asString(r.symbol),
+        label: asString(r.label),
+        category: asString(r.category, 'index') as MacroCategory,
+        price: asNumber(r.price),
+        change: asNumber(r.change),
+        changePct: asNumber(r.change_pct),
+        unit: asString(r.unit, 'pts') as MacroUnit,
+        provenance: asString(r.provenance, 'live') as DataProvenance,
+        asOf: updatedAt,
+        updatedAt,
+      };
+    });
+  }
+
+  // ==========================================================================
+  // News, Sentiment, Triage & ETag Cache
+  // ==========================================================================
 
   async upsertNewsArticles(articles: readonly NewsArticle[]): Promise<number> {
     if (articles.length === 0) return 0;
@@ -675,13 +1374,14 @@ export class SqliteStorage implements StorageAdapter {
       const checkStmt = db.prepare('SELECT 1 FROM news_articles WHERE id = ?');
       const upsertStmt = db.prepare(`
         INSERT INTO news_articles (
-          id, title, snippet, url, source, published_at, tickers,
+          id, title, snippet, url, source, published_at, tickers, matched_entities,
           sentiment, sentiment_score, sentiment_confidence, impact_tag,
           cluster_id, is_investor_news, image_url, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           cluster_id = COALESCE(excluded.cluster_id, news_articles.cluster_id),
           tickers = excluded.tickers,
+          matched_entities = excluded.matched_entities,
           sentiment = excluded.sentiment,
           sentiment_score = excluded.sentiment_score,
           sentiment_confidence = excluded.sentiment_confidence,
@@ -704,7 +1404,8 @@ export class SqliteStorage implements StorageAdapter {
           a.url,
           a.source,
           a.publishedAt,
-          JSON.stringify(a.tickers.map((t) => t.toUpperCase())),
+          JSON.stringify(a.tickers.map((t) => normalizeTickerSymbol(t))),
+          JSON.stringify(a.matchedEntities ?? []),
           a.sentiment,
           a.sentimentScore,
           a.sentimentConfidence,
@@ -738,7 +1439,7 @@ export class SqliteStorage implements StorageAdapter {
       clauses.push(
         `EXISTS (SELECT 1 FROM json_each(news_articles.tickers) WHERE UPPER(json_each.value) = ?)`,
       );
-      params.push(filters.symbol.trim().toUpperCase());
+      params.push(normalizeTickerSymbol(filters.symbol));
     }
     if (filters?.source) {
       clauses.push('LOWER(source) = LOWER(?)');
@@ -779,22 +1480,28 @@ export class SqliteStorage implements StorageAdapter {
       )
       .all(...params, limit, offset);
 
-    const articles: NewsArticle[] = rows.map((r) => ({
-      id: asString(r.id),
-      title: asString(r.title),
-      snippet: asString(r.snippet),
-      url: asString(r.url),
-      source: asString(r.source),
-      publishedAt: asString(r.published_at),
-      tickers: parseJson<string[]>(r.tickers, []),
-      sentiment: asString(r.sentiment, 'neutral') as SentimentLabel,
-      sentimentScore: asNumber(r.sentiment_score),
-      sentimentConfidence: asNumber(r.sentiment_confidence),
-      impactTag: asString(r.impact_tag, 'Macro') as ImpactTag,
-      ...(r.cluster_id ? { clusterId: asString(r.cluster_id) } : {}),
-      isInvestorNews: asBool(r.is_investor_news),
-      imageUrl: asNullableString(r.image_url),
-    }));
+    const articles: NewsArticle[] = rows.map((r) => {
+      const publishedAt = asString(r.published_at);
+      return {
+        id: asString(r.id),
+        title: asString(r.title),
+        snippet: asString(r.snippet),
+        url: asString(r.url),
+        source: asString(r.source),
+        publishedAt,
+        tickers: parseJson<string[]>(r.tickers, []),
+        matchedEntities: parseJson<string[]>(r.matched_entities, []),
+        sentiment: asString(r.sentiment, 'neutral') as SentimentLabel,
+        sentimentScore: asNumber(r.sentiment_score),
+        sentimentConfidence: asNumber(r.sentiment_confidence),
+        impactTag: asString(r.impact_tag, 'Macro') as ImpactTag,
+        ...(r.cluster_id ? { clusterId: asString(r.cluster_id) } : {}),
+        isInvestorNews: asBool(r.is_investor_news),
+        imageUrl: asNullableString(r.image_url),
+        provenance: 'live',
+        asOf: publishedAt,
+      };
+    });
 
     return { articles, total };
   }
@@ -808,20 +1515,295 @@ export class SqliteStorage implements StorageAdapter {
          payload = excluded.payload,
          updated_at = excluded.updated_at`,
     ).run(
-      snapshot.symbol.trim().toUpperCase(),
+      normalizeTickerSymbol(snapshot.symbol),
       JSON.stringify(snapshot),
       snapshot.updatedAt,
     );
   }
 
-  async getSentimentSnapshot(symbol: string): Promise<SentimentResponse | null> {
+  async getSentimentSnapshot(
+    symbol: string,
+  ): Promise<SentimentResponse | null> {
     const db = this.getDb();
     const row = db
       .prepare('SELECT payload FROM sentiment_snapshots WHERE symbol = ?')
-      .get(symbol.trim().toUpperCase());
+      .get(normalizeTickerSymbol(symbol));
     if (!row) return null;
     return parseJson<SentimentResponse | null>(row.payload, null);
   }
+
+  private mapTriageRow(r: Record<string, unknown>): NewsTriageRecord {
+    const stageNum = asNumber(r.stage_reached, 1);
+    const stageReached: 0 | 1 | 2 | 3 =
+      stageNum === 0 || stageNum === 1 || stageNum === 2 || stageNum === 3
+        ? stageNum
+        : 1;
+    const rawFeedback = asNullableString(r.user_feedback);
+    const userFeedback: TriageUserFeedback | null =
+      rawFeedback === 'useful' ||
+      rawFeedback === 'false_alarm' ||
+      rawFeedback === 'muted'
+        ? rawFeedback
+        : null;
+
+    return {
+      id: asString(r.id),
+      clusterKey: asString(r.cluster_key),
+      articleId: asString(r.article_id),
+      headline: asString(r.headline),
+      source: asString(r.source),
+      url: asString(r.url),
+      analysisStatus: asString(
+        r.analysis_status,
+        'complete',
+      ) as AnalysisStatus,
+      stageReached,
+      localScore: asNumber(r.local_score),
+      severity: asString(r.severity, 'LOW') as CriticalSeverity,
+      relevancyScore: asNumber(r.relevancy_score),
+      surpriseFactor: asString(
+        r.surprise_factor,
+        'unknown',
+      ) as SurpriseFactor,
+      timeHorizon: asString(r.time_horizon, 'unknown') as TimeHorizon,
+      sourceCount: asNumber(r.source_count, 1),
+      catalystType: asString(
+        r.catalyst_type,
+        'general_news',
+      ) as CatalystType,
+      impactDirection: asString(
+        r.impact_direction,
+        'uncertain',
+      ) as ImpactDirection,
+      confidence: asNumber(r.confidence, 0.5),
+      affectedTickers: parseJson<string[]>(r.affected_tickers, []),
+      matchedEntities: parseJson<string[]>(r.matched_entities, []),
+      whyItMatters: asNullableString(r.why_it_matters),
+      priceContext: parseJson<TriagePriceContext | null>(
+        r.price_context_json,
+        null,
+      ),
+      modelUsed: asNullableString(r.model_used),
+      dispatchedToDiscord: asBool(r.dispatched_to_discord),
+      userFeedback,
+      createdAt: asString(r.created_at),
+    };
+  }
+
+  async upsertTriageRecord(record: NewsTriageRecord): Promise<void> {
+    const db = this.getDb();
+    db.prepare(`
+      INSERT INTO news_triage_log (
+        id, cluster_key, article_id, headline, source, url,
+        analysis_status, stage_reached, local_score, severity,
+        relevancy_score, surprise_factor, time_horizon, source_count,
+        catalyst_type, impact_direction, confidence, affected_tickers,
+        matched_entities, why_it_matters, price_context_json, model_used,
+        dispatched_to_discord, user_feedback, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        analysis_status = excluded.analysis_status,
+        stage_reached = excluded.stage_reached,
+        local_score = excluded.local_score,
+        severity = excluded.severity,
+        relevancy_score = excluded.relevancy_score,
+        surprise_factor = excluded.surprise_factor,
+        time_horizon = excluded.time_horizon,
+        source_count = excluded.source_count,
+        catalyst_type = excluded.catalyst_type,
+        impact_direction = excluded.impact_direction,
+        confidence = excluded.confidence,
+        affected_tickers = excluded.affected_tickers,
+        matched_entities = excluded.matched_entities,
+        why_it_matters = COALESCE(excluded.why_it_matters, news_triage_log.why_it_matters),
+        price_context_json = COALESCE(excluded.price_context_json, news_triage_log.price_context_json),
+        model_used = COALESCE(excluded.model_used, news_triage_log.model_used),
+        dispatched_to_discord = MAX(news_triage_log.dispatched_to_discord, excluded.dispatched_to_discord),
+        user_feedback = COALESCE(excluded.user_feedback, news_triage_log.user_feedback)
+    `).run(
+      record.id,
+      record.clusterKey,
+      record.articleId,
+      record.headline,
+      record.source,
+      record.url,
+      record.analysisStatus,
+      record.stageReached,
+      Math.round(record.localScore),
+      record.severity,
+      Math.round(record.relevancyScore),
+      record.surpriseFactor,
+      record.timeHorizon,
+      Math.max(1, Math.round(record.sourceCount)),
+      record.catalystType,
+      record.impactDirection,
+      record.confidence,
+      JSON.stringify(record.affectedTickers.map((t) => normalizeTickerSymbol(t))),
+      JSON.stringify(record.matchedEntities),
+      record.whyItMatters ?? null,
+      record.priceContext ? JSON.stringify(record.priceContext) : null,
+      record.modelUsed ?? null,
+      record.dispatchedToDiscord ? 1 : 0,
+      record.userFeedback ?? null,
+      record.createdAt,
+    );
+  }
+
+  async getTriageRecordById(id: string): Promise<NewsTriageRecord | null> {
+    const db = this.getDb();
+    const row = db
+      .prepare('SELECT * FROM news_triage_log WHERE id = ?')
+      .get(id);
+    return row ? this.mapTriageRow(row) : null;
+  }
+
+  async getTriageFeed(filters?: {
+    severity?: CriticalSeverity | CriticalSeverity[];
+    symbol?: string;
+    symbols?: string[];
+    catalystType?: CatalystType;
+    analysisStatus?: AnalysisStatus;
+    sinceIso?: string;
+    limit?: number;
+  }): Promise<NewsTriageRecord[]> {
+    const db = this.getDb();
+    const clauses: string[] = [];
+    const params: SQLInputValue[] = [];
+
+    if (filters?.severity) {
+      const list = Array.isArray(filters.severity)
+        ? filters.severity
+        : [filters.severity];
+      if (list.length > 0) {
+        clauses.push(`severity IN (${list.map(() => '?').join(', ')})`);
+        params.push(...list);
+      }
+    }
+    if (filters?.symbol) {
+      clauses.push(
+        `EXISTS (SELECT 1 FROM json_each(news_triage_log.affected_tickers) WHERE UPPER(json_each.value) = ?)`,
+      );
+      params.push(normalizeTickerSymbol(filters.symbol));
+    }
+    if (filters?.symbols && filters.symbols.length > 0) {
+      const cleanSyms = filters.symbols.map((s) => normalizeTickerSymbol(s));
+      clauses.push(
+        `EXISTS (SELECT 1 FROM json_each(news_triage_log.affected_tickers) WHERE UPPER(json_each.value) IN (${cleanSyms.map(() => '?').join(', ')}))`,
+      );
+      params.push(...cleanSyms);
+    }
+    if (filters?.catalystType) {
+      clauses.push('catalyst_type = ?');
+      params.push(filters.catalystType);
+    }
+    if (filters?.analysisStatus) {
+      clauses.push('analysis_status = ?');
+      params.push(filters.analysisStatus);
+    }
+    if (filters?.sinceIso) {
+      clauses.push('created_at >= ?');
+      params.push(filters.sinceIso);
+    }
+
+    const whereClause =
+      clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = Math.max(1, Math.min(filters?.limit ?? 100, 500));
+
+    const rows = db
+      .prepare(
+        `SELECT * FROM news_triage_log ${whereClause}
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+      .all(...params, limit);
+
+    return rows.map((r) => this.mapTriageRow(r));
+  }
+
+  async updateTriageFeedback(
+    id: string,
+    feedback: TriageUserFeedback | null,
+  ): Promise<NewsTriageRecord | null> {
+    const db = this.getDb();
+    db.prepare(
+      'UPDATE news_triage_log SET user_feedback = ? WHERE id = ?',
+    ).run(feedback, id);
+    return this.getTriageRecordById(id);
+  }
+
+  async getAlertCooldown(
+    clusterKey: string,
+  ): Promise<AlertCooldownRecord | null> {
+    const db = this.getDb();
+    const row = db
+      .prepare('SELECT * FROM alert_cooldowns WHERE cluster_key = ?')
+      .get(clusterKey);
+    if (!row) return null;
+    return {
+      clusterKey: asString(row.cluster_key),
+      lastSeverity: asString(row.last_severity, 'HIGH') as CriticalSeverity,
+      lastSentAt: asString(row.last_sent_at),
+      mutedUntil: asNullableString(row.muted_until),
+      sourceCount: asNumber(row.source_count, 1),
+    };
+  }
+
+  async upsertAlertCooldown(record: AlertCooldownRecord): Promise<void> {
+    const db = this.getDb();
+    db.prepare(`
+      INSERT INTO alert_cooldowns (cluster_key, last_severity, last_sent_at, muted_until, source_count)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(cluster_key) DO UPDATE SET
+        last_severity = excluded.last_severity,
+        last_sent_at = excluded.last_sent_at,
+        muted_until = COALESCE(excluded.muted_until, alert_cooldowns.muted_until),
+        source_count = excluded.source_count
+    `).run(
+      record.clusterKey,
+      record.lastSeverity,
+      record.lastSentAt,
+      record.mutedUntil ?? null,
+      Math.max(1, Math.round(record.sourceCount)),
+    );
+  }
+
+  async getFeedEtag(feedUrl: string): Promise<FeedEtagRecord | null> {
+    const db = this.getDb();
+    const row = db
+      .prepare('SELECT * FROM feed_etag_cache WHERE feed_url = ?')
+      .get(feedUrl);
+    if (!row) return null;
+    return {
+      feedUrl: asString(row.feed_url),
+      etag: asNullableString(row.etag),
+      lastModified: asNullableString(row.last_modified),
+      lastCheckedAt: asString(row.last_checked_at),
+      consecutiveErrors: asNumber(row.consecutive_errors, 0),
+    };
+  }
+
+  async upsertFeedEtag(record: FeedEtagRecord): Promise<void> {
+    const db = this.getDb();
+    db.prepare(`
+      INSERT INTO feed_etag_cache (feed_url, etag, last_modified, last_checked_at, consecutive_errors)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(feed_url) DO UPDATE SET
+        etag = COALESCE(excluded.etag, feed_etag_cache.etag),
+        last_modified = COALESCE(excluded.last_modified, feed_etag_cache.last_modified),
+        last_checked_at = excluded.last_checked_at,
+        consecutive_errors = excluded.consecutive_errors
+    `).run(
+      record.feedUrl,
+      record.etag ?? null,
+      record.lastModified ?? null,
+      record.lastCheckedAt,
+      Math.max(0, Math.round(record.consecutiveErrors)),
+    );
+  }
+
+  // ==========================================================================
+  // Smart Money (SEC 8-K, Form 4, 13F — Zero Congress)
+  // ==========================================================================
 
   async upsertFunds(funds: readonly FundProfile[]): Promise<void> {
     if (funds.length === 0) return;
@@ -897,7 +1879,7 @@ export class SqliteStorage implements StorageAdapter {
           h.fundId,
           h.fundName,
           h.fundCik,
-          h.symbol.toUpperCase(),
+          normalizeTickerSymbol(h.symbol),
           h.companyName ?? null,
           h.action,
           Math.round(h.shares),
@@ -916,12 +1898,13 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   private mapHoldingRow(r: Record<string, unknown>): InstitutionalHolding {
+    const filingDate = asString(r.filing_date);
     return {
       id: asString(r.id),
       fundId: asString(r.fund_id),
       fundName: asString(r.fund_name),
       fundCik: asString(r.fund_cik),
-      symbol: asString(r.symbol),
+      symbol: normalizeTickerSymbol(asString(r.symbol)),
       ...(r.company_name ? { companyName: asString(r.company_name) } : {}),
       action: asString(r.action) as InstitutionalHolding['action'],
       shares: asNumber(r.shares),
@@ -931,11 +1914,13 @@ export class SqliteStorage implements StorageAdapter {
       valueUsd: asNumber(r.value_usd),
       portfolioPct: asNumber(r.portfolio_pct),
       reportPeriod: asString(r.report_period),
-      filingDate: asString(r.filing_date),
+      filingDate,
       filingType: asString(
         r.filing_type,
       ) as InstitutionalHolding['filingType'],
       ...(r.edgar_url ? { edgarUrl: asString(r.edgar_url) } : {}),
+      provenance: 'live',
+      asOf: filingDate,
     };
   }
 
@@ -947,7 +1932,7 @@ export class SqliteStorage implements StorageAdapter {
       .prepare(
         'SELECT * FROM institutional_holdings WHERE symbol = ? ORDER BY value_usd DESC',
       )
-      .all(symbol.trim().toUpperCase());
+      .all(normalizeTickerSymbol(symbol));
     return rows.map((r) => this.mapHoldingRow(r));
   }
 
@@ -980,7 +1965,7 @@ export class SqliteStorage implements StorageAdapter {
       for (const t of trades) {
         stmt.run(
           t.id,
-          t.symbol.toUpperCase(),
+          normalizeTickerSymbol(t.symbol),
           t.insiderName,
           t.role,
           t.transactionType,
@@ -1009,7 +1994,7 @@ export class SqliteStorage implements StorageAdapter {
     const params: SQLInputValue[] = [];
     if (filters?.symbol) {
       clauses.push('symbol = ?');
-      params.push(filters.symbol.trim().toUpperCase());
+      params.push(normalizeTickerSymbol(filters.symbol));
     }
     if (filters?.notableOnly) {
       clauses.push('is_notable = 1');
@@ -1024,425 +2009,755 @@ export class SqliteStorage implements StorageAdapter {
          LIMIT ?`,
       )
       .all(...params, limit);
-    return rows.map((r) => ({
-      id: asString(r.id),
-      symbol: asString(r.symbol),
-      insiderName: asString(r.insider_name),
-      role: asString(r.role),
-      transactionType: asString(
-        r.transaction_type,
-      ) as InsiderTrade['transactionType'],
-      shares: asNumber(r.shares),
-      priceUsd: asNumber(r.price_usd),
-      totalValueUsd: asNumber(r.total_value_usd),
-      ...(r.shares_owned_after != null
-        ? { sharesOwnedAfter: asNumber(r.shares_owned_after) }
-        : {}),
-      transactionDate: asString(r.transaction_date),
-      filingDate: asString(r.filing_date),
-      formType: 'Form 4',
-      isNotable: asBool(r.is_notable),
-      ...(r.notable_reason ? { notableReason: asString(r.notable_reason) } : {}),
-      ...(r.edgar_url ? { edgarUrl: asString(r.edgar_url) } : {}),
-    }));
-  }
-
-  async upsertCongressTrades(trades: readonly CongressTrade[]): Promise<void> {
-    if (trades.length === 0) return;
-    this.withTransaction((db) => {
-      const stmt = db.prepare(`
-        INSERT INTO congress_trades (
-          id, politician, chamber, party, state, symbol, asset_description,
-          transaction_type, amount_range, amount_min_usd, amount_max_usd,
-          trade_date, disclosure_date, is_notable, source_url
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          is_notable = excluded.is_notable,
-          source_url = COALESCE(excluded.source_url, congress_trades.source_url)
-      `);
-      for (const c of trades) {
-        stmt.run(
-          c.id,
-          c.politician,
-          c.chamber,
-          c.party,
-          c.state ?? null,
-          c.symbol.toUpperCase(),
-          c.assetDescription ?? null,
-          c.transactionType,
-          c.amountRange,
-          c.amountMinUsd,
-          c.amountMaxUsd,
-          c.tradeDate,
-          c.disclosureDate,
-          c.isNotable ? 1 : 0,
-          c.sourceUrl ?? null,
-        );
-      }
+    return rows.map((r) => {
+      const filingDate = asString(r.filing_date);
+      return {
+        id: asString(r.id),
+        symbol: normalizeTickerSymbol(asString(r.symbol)),
+        insiderName: asString(r.insider_name),
+        role: asString(r.role),
+        transactionType: asString(
+          r.transaction_type,
+        ) as InsiderTrade['transactionType'],
+        shares: asNumber(r.shares),
+        priceUsd: asNumber(r.price_usd),
+        totalValueUsd: asNumber(r.total_value_usd),
+        ...(r.shares_owned_after != null
+          ? { sharesOwnedAfter: asNumber(r.shares_owned_after) }
+          : {}),
+        transactionDate: asString(r.transaction_date),
+        filingDate,
+        formType: 'Form 4',
+        isNotable: asBool(r.is_notable),
+        ...(r.notable_reason
+          ? { notableReason: asString(r.notable_reason) }
+          : {}),
+        ...(r.edgar_url ? { edgarUrl: asString(r.edgar_url) } : {}),
+        provenance: 'live',
+        asOf: filingDate,
+      };
     });
   }
 
-  async getCongressTrades(filters?: {
+  async upsertSec8kEvents(
+    events: readonly Sec8kFilingEvent[],
+  ): Promise<number> {
+    if (events.length === 0) return 0;
+    return this.withTransaction((db) => {
+      const checkStmt = db.prepare('SELECT 1 FROM sec_8k_events WHERE id = ?');
+      const stmt = db.prepare(`
+        INSERT INTO sec_8k_events (
+          id, symbol, cik, company_name, item_codes, item_labels,
+          severity, filing_date, accepted_at, edgar_url, summary
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          item_codes = excluded.item_codes,
+          item_labels = excluded.item_labels,
+          severity = excluded.severity,
+          summary = COALESCE(excluded.summary, sec_8k_events.summary)
+      `);
+      let inserted = 0;
+      for (const e of events) {
+        const exists = checkStmt.get(e.id);
+        if (!exists) {
+          inserted += 1;
+        }
+        stmt.run(
+          e.id,
+          normalizeTickerSymbol(e.symbol),
+          e.cik,
+          e.companyName,
+          JSON.stringify(e.itemCodes),
+          JSON.stringify(e.itemLabels),
+          e.severity,
+          e.filingDate,
+          e.acceptedAt,
+          e.edgarUrl,
+          e.summary ?? null,
+        );
+      }
+      return inserted;
+    });
+  }
+
+  async getSec8kEvents(filters?: {
     symbol?: string;
-    chamber?: 'House' | 'Senate';
-    politician?: string;
+    severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM';
     limit?: number;
-  }): Promise<CongressTrade[]> {
+  }): Promise<Sec8kFilingEvent[]> {
     const db = this.getDb();
     const clauses: string[] = [];
     const params: SQLInputValue[] = [];
     if (filters?.symbol) {
       clauses.push('symbol = ?');
-      params.push(filters.symbol.trim().toUpperCase());
+      params.push(normalizeTickerSymbol(filters.symbol));
     }
-    if (filters?.chamber) {
-      clauses.push('chamber = ?');
-      params.push(filters.chamber);
-    }
-    if (filters?.politician) {
-      clauses.push('LOWER(politician) LIKE LOWER(?)');
-      params.push(`%${filters.politician.trim()}%`);
+    if (filters?.severity) {
+      clauses.push('severity = ?');
+      params.push(filters.severity);
     }
     const whereClause =
       clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const limit = Math.max(1, Math.min(filters?.limit ?? 100, 1000));
+    const limit = Math.max(1, Math.min(filters?.limit ?? 100, 500));
     const rows = db
       .prepare(
-        `SELECT * FROM congress_trades ${whereClause}
-         ORDER BY disclosure_date DESC, trade_date DESC
+        `SELECT * FROM sec_8k_events ${whereClause}
+         ORDER BY accepted_at DESC, filing_date DESC
          LIMIT ?`,
       )
       .all(...params, limit);
-    return rows.map((r) => ({
-      id: asString(r.id),
-      politician: asString(r.politician),
-      chamber: asString(r.chamber) as CongressTrade['chamber'],
-      party: asString(r.party) as CongressTrade['party'],
-      ...(r.state ? { state: asString(r.state) } : {}),
-      symbol: asString(r.symbol),
-      ...(r.asset_description
-        ? { assetDescription: asString(r.asset_description) }
-        : {}),
-      transactionType: asString(
-        r.transaction_type,
-      ) as CongressTrade['transactionType'],
-      amountRange: asString(r.amount_range),
-      amountMinUsd: asNumber(r.amount_min_usd),
-      amountMaxUsd: asNumber(r.amount_max_usd),
-      tradeDate: asString(r.trade_date),
-      disclosureDate: asString(r.disclosure_date),
-      isNotable: asBool(r.is_notable),
-      ...(r.source_url ? { sourceUrl: asString(r.source_url) } : {}),
-    }));
-  }
-
-  async upsertAnalystConsensus(consensus: AnalystConsensus): Promise<void> {
-    const db = this.getDb();
-    db.prepare(
-      `INSERT INTO analyst_consensus (symbol, payload, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT(symbol) DO UPDATE SET
-         payload = excluded.payload,
-         updated_at = excluded.updated_at`,
-    ).run(
-      consensus.symbol.trim().toUpperCase(),
-      JSON.stringify(consensus),
-      consensus.updatedAt,
-    );
-  }
-
-  async getAnalystConsensus(symbol: string): Promise<AnalystConsensus | null> {
-    const db = this.getDb();
-    const row = db
-      .prepare('SELECT payload FROM analyst_consensus WHERE symbol = ?')
-      .get(symbol.trim().toUpperCase());
-    if (!row) return null;
-    return parseJson<AnalystConsensus | null>(row.payload, null);
-  }
-
-  private mapUserRow(r: Record<string, unknown>): StoredUserRecord {
-    return {
-      id: asString(r.id),
-      email: asNullableString(r.email),
-      displayName: asString(r.display_name),
-      isGuest: asBool(r.is_guest),
-      createdAt: asString(r.created_at),
-      passwordHash: asNullableString(r.password_hash),
-    };
-  }
-
-  async getOrCreateGuestUser(guestId: string): Promise<AuthUser> {
-    const existing = await this.getUserById(guestId);
-    if (existing) {
-      const { passwordHash: _omit, ...authUser } = existing;
-      return authUser;
-    }
-    const db = this.getDb();
-    const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO users (id, email, display_name, password_hash, is_guest, created_at)
-       VALUES (?, NULL, 'Guest', NULL, 1, ?)
-       ON CONFLICT(id) DO NOTHING`,
-    ).run(guestId, now);
-    const created = await this.getUserById(guestId);
-    if (!created) {
+    return rows.map((r) => {
+      const acceptedAt = asString(r.accepted_at);
       return {
-        id: guestId,
-        email: null,
-        displayName: 'Guest',
-        isGuest: true,
-        createdAt: now,
+        id: asString(r.id),
+        symbol: normalizeTickerSymbol(asString(r.symbol)),
+        cik: asString(r.cik),
+        companyName: asString(r.company_name),
+        itemCodes: parseJson<string[]>(r.item_codes, []),
+        itemLabels: parseJson<string[]>(r.item_labels, []),
+        severity: asString(r.severity, 'MEDIUM') as
+          | 'CRITICAL'
+          | 'HIGH'
+          | 'MEDIUM',
+        filingDate: asString(r.filing_date),
+        acceptedAt,
+        edgarUrl: asString(r.edgar_url),
+        summary: asNullableString(r.summary),
+        provenance: 'live',
+        asOf: acceptedAt,
       };
-    }
-    const { passwordHash: _omit, ...authUser } = created;
-    return authUser;
-  }
-
-  async getUserById(userId: string): Promise<StoredUserRecord | null> {
-    const db = this.getDb();
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-    return row ? this.mapUserRow(row) : null;
-  }
-
-  async getUserByEmail(email: string): Promise<StoredUserRecord | null> {
-    const db = this.getDb();
-    const row = db
-      .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
-      .get(email.trim().toLowerCase());
-    return row ? this.mapUserRow(row) : null;
-  }
-
-  async createUser(input: {
-    id: string;
-    email: string;
-    displayName: string;
-    passwordHash: string;
-  }): Promise<AuthUser> {
-    const db = this.getDb();
-    const now = new Date().toISOString();
-    const normalizedEmail = input.email.trim().toLowerCase();
-    db.prepare(
-      `INSERT INTO users (id, email, display_name, password_hash, is_guest, created_at)
-       VALUES (?, ?, ?, ?, 0, ?)`,
-    ).run(input.id, normalizedEmail, input.displayName, input.passwordHash, now);
-    return {
-      id: input.id,
-      email: normalizedEmail,
-      displayName: input.displayName,
-      isGuest: false,
-      createdAt: now,
-    };
-  }
-
-  async getUserSettings(userId: string): Promise<UserSettings | null> {
-    const db = this.getDb();
-    const row = db
-      .prepare('SELECT settings FROM user_settings WHERE user_id = ?')
-      .get(userId);
-    if (!row) return null;
-    return parseJson<UserSettings | null>(row.settings, null);
-  }
-
-  async upsertUserSettings(
-    userId: string,
-    settings: UserSettings,
-  ): Promise<void> {
-    const db = this.getDb();
-    const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO user_settings (user_id, settings, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
-         settings = excluded.settings,
-         updated_at = excluded.updated_at`,
-    ).run(userId, JSON.stringify(settings), now);
-  }
-
-  async getWatchlist(userId: string): Promise<WatchlistItem[]> {
-    const db = this.getDb();
-    const rows = db
-      .prepare(
-        'SELECT * FROM watchlists WHERE user_id = ? ORDER BY sort_order ASC, added_at ASC',
-      )
-      .all(userId);
-    return rows.map((r) => ({
-      symbol: asString(r.symbol),
-      sortOrder: asNumber(r.sort_order),
-      addedAt: asString(r.added_at),
-      ...(r.notes ? { notes: asString(r.notes) } : {}),
-    }));
-  }
-
-  async replaceWatchlist(
-    userId: string,
-    items: readonly WatchlistItem[],
-  ): Promise<void> {
-    this.withTransaction((db) => {
-      db.prepare('DELETE FROM watchlists WHERE user_id = ?').run(userId);
-      const stmt = db.prepare(`
-        INSERT INTO watchlists (user_id, symbol, sort_order, added_at, notes)
-        VALUES (?, ?, ?, ?, ?)
-      `);
-      for (const item of items) {
-        stmt.run(
-          userId,
-          item.symbol.trim().toUpperCase(),
-          item.sortOrder,
-          item.addedAt,
-          item.notes ?? null,
-        );
-      }
     });
   }
 
-  async getAlertRules(userId?: string): Promise<AlertRule[]> {
+  // ==========================================================================
+  // Single-Owner State (AppSettings, Watchlist, Portfolio, Topics, Blocklist, Alerts)
+  // ==========================================================================
+
+  private mapAppSettingsRow(r: Record<string, unknown>): AppSettings {
+    const rawCats = parseJson<Partial<DiscordCategoryToggles>>(
+      r.discord_categories_json,
+      {},
+    );
+    return {
+      theme: asString(
+        r.theme,
+        DEFAULT_APP_SETTINGS.theme,
+      ) as ThemeMode,
+      glassQuality: asString(
+        r.glass_quality,
+        DEFAULT_APP_SETTINGS.glassQuality,
+      ) as GlassQualityTier,
+      primaryCurrency: asString(
+        r.primary_currency,
+        DEFAULT_APP_SETTINGS.primaryCurrency,
+      ) as CurrencyCode,
+      defaultChartRange: asString(
+        r.default_chart_range,
+        DEFAULT_APP_SETTINGS.defaultChartRange,
+      ) as ChartRange,
+      showMovingAverages: asBool(r.show_moving_averages),
+      showDrawdowns: asBool(r.show_drawdowns),
+      showCatalystMarkers: asBool(r.show_catalyst_markers),
+      discordAlertProfile: asString(
+        r.discord_alert_profile,
+        DEFAULT_APP_SETTINGS.discordAlertProfile,
+      ) as DiscordAlertProfile,
+      discordCategories: {
+        ...DEFAULT_APP_SETTINGS.discordCategories,
+        ...rawCats,
+      },
+      quietHoursEnabled: asBool(r.quiet_hours_enabled),
+      quietHoursStartEt: asString(
+        r.quiet_hours_start_et,
+        DEFAULT_APP_SETTINGS.quietHoursStartEt,
+      ),
+      quietHoursEndEt: asString(
+        r.quiet_hours_end_et,
+        DEFAULT_APP_SETTINGS.quietHoursEndEt,
+      ),
+      quietHoursAllowCritical: asBool(r.quiet_hours_allow_critical),
+      anomalyPctThreshold: asNumber(
+        r.anomaly_pct_threshold,
+        DEFAULT_APP_SETTINGS.anomalyPctThreshold,
+      ),
+      anomalyRelVolThreshold: asNumber(
+        r.anomaly_rel_vol_threshold,
+        DEFAULT_APP_SETTINGS.anomalyRelVolThreshold,
+      ),
+      updatedAt: asString(r.updated_at, new Date().toISOString()),
+    };
+  }
+
+  async getAppSettings(): Promise<AppSettings> {
     const db = this.getDb();
-    const rows = userId
+    const row = db.prepare('SELECT * FROM app_settings WHERE id = 1').get();
+    if (!row) {
+      return {
+        ...DEFAULT_APP_SETTINGS,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return this.mapAppSettingsRow(row);
+  }
+
+  async updateAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+    const current = await this.getAppSettings();
+    const merged: AppSettings = {
+      ...current,
+      ...patch,
+      discordCategories: {
+        ...current.discordCategories,
+        ...(patch.discordCategories ?? {}),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+
+    const db = this.getDb();
+    db.prepare(`
+      INSERT INTO app_settings (
+        id, theme, glass_quality, primary_currency, default_chart_range,
+        show_moving_averages, show_drawdowns, show_catalyst_markers,
+        discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+        quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+        anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        theme = excluded.theme,
+        glass_quality = excluded.glass_quality,
+        primary_currency = excluded.primary_currency,
+        default_chart_range = excluded.default_chart_range,
+        show_moving_averages = excluded.show_moving_averages,
+        show_drawdowns = excluded.show_drawdowns,
+        show_catalyst_markers = excluded.show_catalyst_markers,
+        discord_alert_profile = excluded.discord_alert_profile,
+        discord_categories_json = excluded.discord_categories_json,
+        quiet_hours_enabled = excluded.quiet_hours_enabled,
+        quiet_hours_start_et = excluded.quiet_hours_start_et,
+        quiet_hours_end_et = excluded.quiet_hours_end_et,
+        quiet_hours_allow_critical = excluded.quiet_hours_allow_critical,
+        anomaly_pct_threshold = excluded.anomaly_pct_threshold,
+        anomaly_rel_vol_threshold = excluded.anomaly_rel_vol_threshold,
+        updated_at = excluded.updated_at
+    `).run(
+      merged.theme,
+      merged.glassQuality,
+      merged.primaryCurrency,
+      merged.defaultChartRange,
+      merged.showMovingAverages ? 1 : 0,
+      merged.showDrawdowns ? 1 : 0,
+      merged.showCatalystMarkers ? 1 : 0,
+      merged.discordAlertProfile,
+      JSON.stringify(merged.discordCategories),
+      merged.quietHoursEnabled ? 1 : 0,
+      merged.quietHoursStartEt,
+      merged.quietHoursEndEt,
+      merged.quietHoursAllowCritical ? 1 : 0,
+      merged.anomalyPctThreshold,
+      merged.anomalyRelVolThreshold,
+      merged.updatedAt,
+    );
+
+    return merged;
+  }
+
+  private mapWatchlistRow(r: Record<string, unknown>): WatchlistItem {
+    const rawSens = asString(r.alert_sensitivity, 'normal');
+    const alertSensitivity: WatchlistAlertSensitivity =
+      rawSens === 'siren' || rawSens === 'normal' || rawSens === 'silent'
+        ? rawSens
+        : 'normal';
+    return {
+      symbol: normalizeTickerSymbol(asString(r.symbol)),
+      sortOrder: asNumber(r.sort_order),
+      notes: asNullableString(r.notes),
+      isCustom: asBool(r.is_custom),
+      alertSensitivity,
+      addedAt: asString(r.added_at),
+    };
+  }
+
+  async getWatchlist(): Promise<WatchlistItem[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare('SELECT * FROM watchlist ORDER BY sort_order ASC, added_at ASC')
+      .all();
+    return rows.map((r) => this.mapWatchlistRow(r));
+  }
+
+  async replaceWatchlist(
+    items: readonly WatchlistItem[],
+  ): Promise<WatchlistItem[]> {
+    this.withTransaction((db) => {
+      db.prepare('DELETE FROM watchlist').run();
+      const stmt = db.prepare(`
+        INSERT INTO watchlist (symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      items.forEach((item, idx) => {
+        const canonical = normalizeTickerSymbol(item.symbol);
+        stmt.run(
+          canonical,
+          item.sortOrder ?? idx,
+          item.notes ?? null,
+          item.isCustom ? 1 : 0,
+          item.alertSensitivity ?? 'normal',
+          item.addedAt || new Date().toISOString(),
+        );
+      });
+    });
+    return this.getWatchlist();
+  }
+
+  async upsertWatchlistItem(item: WatchlistItem): Promise<WatchlistItem> {
+    const db = this.getDb();
+    const canonical = normalizeTickerSymbol(item.symbol);
+    db.prepare(`
+      INSERT INTO watchlist (symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(symbol) DO UPDATE SET
+        sort_order = excluded.sort_order,
+        notes = COALESCE(excluded.notes, watchlist.notes),
+        is_custom = excluded.is_custom,
+        alert_sensitivity = excluded.alert_sensitivity
+    `).run(
+      canonical,
+      item.sortOrder,
+      item.notes ?? null,
+      item.isCustom ? 1 : 0,
+      item.alertSensitivity ?? 'normal',
+      item.addedAt || new Date().toISOString(),
+    );
+    const row = db
+      .prepare('SELECT * FROM watchlist WHERE symbol = ?')
+      .get(canonical);
+    return row ? this.mapWatchlistRow(row) : { ...item, symbol: canonical };
+  }
+
+  async removeWatchlistItem(symbol: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare('DELETE FROM watchlist WHERE symbol = ?').run(
+      normalizeTickerSymbol(symbol),
+    );
+  }
+
+  private mapPortfolioRow(r: Record<string, unknown>): PortfolioPosition {
+    return {
+      id: asString(r.id),
+      symbol: normalizeTickerSymbol(asString(r.symbol)),
+      shares: asNumber(r.shares),
+      avgCost: asNumber(r.avg_cost),
+      costCurrency: asString(r.cost_currency, 'USD') === 'CAD' ? 'CAD' : 'USD',
+      notes: asNullableString(r.notes),
+      updatedAt: asString(r.updated_at),
+    };
+  }
+
+  async getPortfolioPositions(): Promise<PortfolioPosition[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare('SELECT * FROM portfolio_positions ORDER BY symbol ASC')
+      .all();
+    return rows.map((r) => this.mapPortfolioRow(r));
+  }
+
+  async upsertPortfolioPosition(
+    position: PortfolioPosition,
+  ): Promise<PortfolioPosition> {
+    const db = this.getDb();
+    const canonical = normalizeTickerSymbol(position.symbol);
+    db.prepare(`
+      INSERT INTO portfolio_positions (id, symbol, shares, avg_cost, cost_currency, notes, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(symbol) DO UPDATE SET
+        shares = excluded.shares,
+        avg_cost = excluded.avg_cost,
+        cost_currency = excluded.cost_currency,
+        notes = excluded.notes,
+        updated_at = excluded.updated_at
+    `).run(
+      position.id,
+      canonical,
+      Math.max(0, position.shares),
+      Math.max(0, position.avgCost),
+      position.costCurrency === 'CAD' ? 'CAD' : 'USD',
+      position.notes ?? null,
+      position.updatedAt,
+    );
+    const row = db
+      .prepare('SELECT * FROM portfolio_positions WHERE symbol = ?')
+      .get(canonical);
+    return row
+      ? this.mapPortfolioRow(row)
+      : { ...position, symbol: canonical };
+  }
+
+  async deletePortfolioPosition(symbol: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare('DELETE FROM portfolio_positions WHERE symbol = ?').run(
+      normalizeTickerSymbol(symbol),
+    );
+  }
+
+  async getCustomWatchTopics(): Promise<CustomWatchTopic[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare('SELECT * FROM custom_watch_topics ORDER BY created_at DESC')
+      .all();
+    return rows.map((r) => ({
+      id: asString(r.id),
+      query: asString(r.query),
+      linkedTickers: parseJson<string[]>(r.linked_tickers, []),
+      severityBoost: asNumber(r.severity_boost, 20),
+      enabled: asBool(r.enabled),
+      createdAt: asString(r.created_at),
+    }));
+  }
+
+  async upsertCustomWatchTopic(
+    topic: CustomWatchTopic,
+  ): Promise<CustomWatchTopic> {
+    const db = this.getDb();
+    const cleanTickers = topic.linkedTickers.map((t) =>
+      normalizeTickerSymbol(t),
+    );
+    db.prepare(`
+      INSERT INTO custom_watch_topics (id, query, linked_tickers, severity_boost, enabled, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        query = excluded.query,
+        linked_tickers = excluded.linked_tickers,
+        severity_boost = excluded.severity_boost,
+        enabled = excluded.enabled
+    `).run(
+      topic.id,
+      topic.query.trim(),
+      JSON.stringify(cleanTickers),
+      Math.round(topic.severityBoost),
+      topic.enabled ? 1 : 0,
+      topic.createdAt,
+    );
+    return {
+      ...topic,
+      query: topic.query.trim(),
+      linkedTickers: cleanTickers,
+    };
+  }
+
+  async deleteCustomWatchTopic(id: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare('DELETE FROM custom_watch_topics WHERE id = ?').run(id);
+  }
+
+  async getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare(
+        'SELECT * FROM noise_blocklist ORDER BY hit_count DESC, created_at DESC',
+      )
+      .all();
+    return rows.map((r) => ({
+      id: asString(r.id),
+      kind: asString(r.kind, 'domain') as NoiseBlocklistKind,
+      pattern: asString(r.pattern),
+      reason: asNullableString(r.reason),
+      hitCount: asNumber(r.hit_count, 0),
+      createdAt: asString(r.created_at),
+    }));
+  }
+
+  async upsertNoiseBlocklistEntry(
+    entry: NoiseBlocklistEntry,
+  ): Promise<NoiseBlocklistEntry> {
+    const db = this.getDb();
+    db.prepare(`
+      INSERT INTO noise_blocklist (id, kind, pattern, reason, hit_count, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(pattern) DO UPDATE SET
+        kind = excluded.kind,
+        reason = COALESCE(excluded.reason, noise_blocklist.reason)
+    `).run(
+      entry.id,
+      entry.kind,
+      entry.pattern.trim(),
+      entry.reason ?? null,
+      Math.max(0, Math.round(entry.hitCount)),
+      entry.createdAt,
+    );
+    const row = db
+      .prepare('SELECT * FROM noise_blocklist WHERE pattern = ?')
+      .get(entry.pattern.trim());
+    if (!row) return entry;
+    return {
+      id: asString(row.id),
+      kind: asString(row.kind, 'domain') as NoiseBlocklistKind,
+      pattern: asString(row.pattern),
+      reason: asNullableString(row.reason),
+      hitCount: asNumber(row.hit_count, 0),
+      createdAt: asString(row.created_at),
+    };
+  }
+
+  async incrementNoiseBlocklistHit(id: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare(
+      'UPDATE noise_blocklist SET hit_count = hit_count + 1 WHERE id = ?',
+    ).run(id);
+  }
+
+  async deleteNoiseBlocklistEntry(id: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare('DELETE FROM noise_blocklist WHERE id = ?').run(id);
+  }
+
+  async getAlertRules(symbol?: string): Promise<AlertRule[]> {
+    const db = this.getDb();
+    const rows = symbol
       ? db
           .prepare(
-            'SELECT * FROM alert_rules WHERE user_id = ? ORDER BY created_at DESC',
+            'SELECT * FROM alert_rules WHERE symbol = ? ORDER BY created_at DESC',
           )
-          .all(userId)
+          .all(normalizeTickerSymbol(symbol))
       : db
           .prepare('SELECT * FROM alert_rules ORDER BY created_at DESC')
           .all();
     return rows.map((r) => ({
       id: asString(r.id),
-      userId: asString(r.user_id),
-      symbol: asString(r.symbol),
+      symbol: normalizeTickerSymbol(asString(r.symbol)),
       type: asString(r.type) as AlertRuleType,
       threshold: asNullableNumber(r.threshold),
       enabled: asBool(r.enabled),
-      channels: parseJson<AlertChannel[]>(r.channels, ['in_app']),
+      notifyDiscord: asBool(r.notify_discord),
       createdAt: asString(r.created_at),
       lastTriggeredAt: asNullableString(r.last_triggered_at),
     }));
   }
 
-  async upsertAlertRule(rule: AlertRule): Promise<void> {
+  async upsertAlertRule(rule: AlertRule): Promise<AlertRule> {
     const db = this.getDb();
-    db.prepare(
-      `INSERT INTO alert_rules (
-        id, user_id, symbol, type, threshold, enabled, channels, created_at, last_triggered_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    const canonical = normalizeTickerSymbol(rule.symbol);
+    db.prepare(`
+      INSERT INTO alert_rules (
+        id, symbol, type, threshold, enabled, notify_discord, created_at, last_triggered_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         symbol = excluded.symbol,
         type = excluded.type,
         threshold = excluded.threshold,
         enabled = excluded.enabled,
-        channels = excluded.channels,
-        last_triggered_at = excluded.last_triggered_at`,
-    ).run(
+        notify_discord = excluded.notify_discord,
+        last_triggered_at = COALESCE(excluded.last_triggered_at, alert_rules.last_triggered_at)
+    `).run(
       rule.id,
-      rule.userId,
-      rule.symbol.trim().toUpperCase(),
+      canonical,
       rule.type,
       rule.threshold ?? null,
       rule.enabled ? 1 : 0,
-      JSON.stringify(rule.channels),
+      rule.notifyDiscord ? 1 : 0,
       rule.createdAt,
       rule.lastTriggeredAt ?? null,
     );
+    return { ...rule, symbol: canonical };
   }
 
-  async deleteAlertRule(userId: string, ruleId: string): Promise<void> {
+  async deleteAlertRule(ruleId: string): Promise<void> {
     const db = this.getDb();
-    db.prepare('DELETE FROM alert_rules WHERE id = ? AND user_id = ?').run(
-      ruleId,
-      userId,
-    );
+    db.prepare('DELETE FROM alert_rules WHERE id = ?').run(ruleId);
   }
 
   async saveAlertEvent(event: AlertEvent): Promise<void> {
     const db = this.getDb();
-    db.prepare(
-      `INSERT INTO alert_events (
-        id, rule_id, user_id, symbol, type, title, message, triggered_at, read, metadata
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    db.prepare(`
+      INSERT INTO alert_events (
+        id, rule_id, triage_id, symbol, severity, title, body,
+        discord_message_id, discord_channel_id, is_read, triggered_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
-        read = excluded.read,
-        metadata = excluded.metadata`,
-    ).run(
+        is_read = excluded.is_read,
+        discord_message_id = COALESCE(excluded.discord_message_id, alert_events.discord_message_id),
+        discord_channel_id = COALESCE(excluded.discord_channel_id, alert_events.discord_channel_id)
+    `).run(
       event.id,
-      event.ruleId,
-      event.userId,
-      event.symbol.trim().toUpperCase(),
-      event.type,
+      event.ruleId ?? null,
+      event.triageId ?? null,
+      normalizeTickerSymbol(event.symbol),
+      event.severity,
       event.title,
-      event.message,
+      event.body,
+      event.discordMessageId ?? null,
+      event.discordChannelId ?? null,
+      event.isRead ? 1 : 0,
       event.triggeredAt,
-      event.read ? 1 : 0,
-      event.metadata ? JSON.stringify(event.metadata) : null,
     );
   }
 
-  async getAlertEvents(userId: string, limit = 100): Promise<AlertEvent[]> {
+  async getAlertEvents(limit = 100): Promise<AlertEvent[]> {
     const db = this.getDb();
     const safeLimit = Math.max(1, Math.min(limit, 500));
     const rows = db
       .prepare(
-        'SELECT * FROM alert_events WHERE user_id = ? ORDER BY triggered_at DESC LIMIT ?',
+        'SELECT * FROM alert_events ORDER BY triggered_at DESC LIMIT ?',
       )
-      .all(userId, safeLimit);
+      .all(safeLimit);
     return rows.map((r) => ({
       id: asString(r.id),
-      ruleId: asString(r.rule_id),
-      userId: asString(r.user_id),
-      symbol: asString(r.symbol),
-      type: asString(r.type) as AlertRuleType,
+      ruleId: asNullableString(r.rule_id),
+      triageId: asNullableString(r.triage_id),
+      symbol: normalizeTickerSymbol(asString(r.symbol)),
+      severity: asString(r.severity, 'INFO') as AlertEventSeverity,
       title: asString(r.title),
-      message: asString(r.message),
+      body: asString(r.body),
+      discordMessageId: asNullableString(r.discord_message_id),
+      discordChannelId: asNullableString(r.discord_channel_id),
+      isRead: asBool(r.is_read),
       triggeredAt: asString(r.triggered_at),
-      read: asBool(r.read),
-      ...(r.metadata
-        ? { metadata: parseJson<Record<string, unknown>>(r.metadata, {}) }
-        : {}),
     }));
   }
 
-  async markAlertRead(userId: string, eventId: string): Promise<void> {
+  async markAlertRead(eventId: string): Promise<void> {
     const db = this.getDb();
-    db.prepare(
-      'UPDATE alert_events SET read = 1 WHERE id = ? AND user_id = ?',
-    ).run(eventId, userId);
-  }
-
-  async savePushSubscription(record: PushSubscriptionRecord): Promise<void> {
-    const db = this.getDb();
-    db.prepare(
-      `INSERT INTO push_subscriptions (
-        id, user_id, kind, endpoint_or_token, payload_json, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id, kind, endpoint_or_token) DO UPDATE SET
-        id = excluded.id,
-        payload_json = excluded.payload_json,
-        created_at = excluded.created_at`,
-    ).run(
-      record.id,
-      record.userId,
-      record.kind,
-      record.endpointOrToken,
-      record.payloadJson,
-      record.createdAt,
+    db.prepare('UPDATE alert_events SET is_read = 1 WHERE id = ?').run(
+      eventId,
     );
   }
 
-  async getPushSubscriptions(
-    userId: string,
-  ): Promise<PushSubscriptionRecord[]> {
+  // ==========================================================================
+  // Calendar & Gemini Quota Ledger
+  // ==========================================================================
+
+  async upsertCalendarEvents(events: readonly CalendarEvent[]): Promise<void> {
+    if (events.length === 0) return;
+    this.withTransaction((db) => {
+      const stmt = db.prepare(`
+        INSERT INTO calendar_events (
+          id, kind, symbol, title, event_date, event_time_et, importance, source, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          kind = excluded.kind,
+          symbol = excluded.symbol,
+          title = excluded.title,
+          event_date = excluded.event_date,
+          event_time_et = excluded.event_time_et,
+          importance = excluded.importance,
+          source = excluded.source,
+          updated_at = excluded.updated_at
+      `);
+      for (const ev of events) {
+        stmt.run(
+          ev.id,
+          ev.kind,
+          ev.symbol ? normalizeTickerSymbol(ev.symbol) : null,
+          ev.title,
+          ev.eventDate,
+          ev.eventTimeEt ?? null,
+          ev.importance,
+          ev.source,
+          ev.updatedAt,
+        );
+      }
+    });
+  }
+
+  async getCalendarEvents(filters?: {
+    fromDate?: string;
+    toDate?: string;
+    symbol?: string;
+    kind?: CalendarEvent['kind'];
+    limit?: number;
+  }): Promise<CalendarEvent[]> {
+    const db = this.getDb();
+    const clauses: string[] = [];
+    const params: SQLInputValue[] = [];
+    if (filters?.fromDate) {
+      clauses.push('event_date >= ?');
+      params.push(filters.fromDate);
+    }
+    if (filters?.toDate) {
+      clauses.push('event_date <= ?');
+      params.push(filters.toDate);
+    }
+    if (filters?.symbol) {
+      clauses.push('(symbol = ? OR symbol IS NULL)');
+      params.push(normalizeTickerSymbol(filters.symbol));
+    }
+    if (filters?.kind) {
+      clauses.push('kind = ?');
+      params.push(filters.kind);
+    }
+    const whereClause =
+      clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = Math.max(1, Math.min(filters?.limit ?? 100, 500));
+    const rows = db
+      .prepare(
+        `SELECT * FROM calendar_events ${whereClause}
+         ORDER BY event_date ASC, importance ASC
+         LIMIT ?`,
+      )
+      .all(...params, limit);
+    return rows.map((r) => ({
+      id: asString(r.id),
+      kind: asString(r.kind) as CalendarEventKind,
+      symbol: r.symbol ? normalizeTickerSymbol(asString(r.symbol)) : null,
+      title: asString(r.title),
+      eventDate: asString(r.event_date),
+      eventTimeEt: asNullableString(r.event_time_et),
+      importance: asString(r.importance, 'HIGH') as CalendarImportance,
+      source: asString(r.source, 'yahoo') as CalendarSource,
+      updatedAt: asString(r.updated_at),
+    }));
+  }
+
+  async recordGeminiQuotaUsage(
+    entry: Omit<GeminiQuotaUsageRecord, 'id'>,
+  ): Promise<void> {
+    const db = this.getDb();
+    db.prepare(`
+      INSERT INTO gemini_quota_usage (
+        date_pt, minute_bucket, bucket, model, requests,
+        prompt_tokens, output_tokens, had_rate_limit_error, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      entry.datePt,
+      entry.minuteBucket,
+      entry.bucket,
+      entry.model,
+      Math.max(0, Math.round(entry.requests)),
+      Math.max(0, Math.round(entry.promptTokens)),
+      Math.max(0, Math.round(entry.outputTokens)),
+      entry.hadRateLimitError ? 1 : 0,
+      entry.createdAt,
+    );
+  }
+
+  async getGeminiQuotaUsageForDate(
+    datePt: string,
+  ): Promise<GeminiQuotaUsageRecord[]> {
     const db = this.getDb();
     const rows = db
       .prepare(
-        'SELECT * FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC',
+        'SELECT * FROM gemini_quota_usage WHERE date_pt = ? ORDER BY id ASC',
       )
-      .all(userId);
+      .all(datePt);
     return rows.map((r) => ({
-      id: asString(r.id),
-      userId: asString(r.user_id),
-      kind: asString(r.kind) as PushSubscriptionRecord['kind'],
-      endpointOrToken: asString(r.endpoint_or_token),
-      payloadJson: asString(r.payload_json),
+      id: asNumber(r.id),
+      datePt: asString(r.date_pt),
+      minuteBucket: asString(r.minute_bucket),
+      bucket: asString(r.bucket, 'triage') as GeminiQuotaBucket,
+      model: asString(r.model),
+      requests: asNumber(r.requests, 1),
+      promptTokens: asNumber(r.prompt_tokens, 0),
+      outputTokens: asNumber(r.output_tokens, 0),
+      hadRateLimitError: asBool(r.had_rate_limit_error),
       createdAt: asString(r.created_at),
     }));
+  }
+
+  async getGeminiQuotaRequestsSince(sinceIsoUtc: string): Promise<number> {
+    const db = this.getDb();
+    const row = db
+      .prepare(
+        'SELECT COALESCE(SUM(requests), 0) AS total FROM gemini_quota_usage WHERE created_at >= ?',
+      )
+      .get(sinceIsoUtc);
+    return asNumber(row?.total, 0);
   }
 }

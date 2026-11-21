@@ -33,15 +33,18 @@ export class OpenErFxProvider {
       throw new Error('Open ER returned invalid CAD rate');
     }
 
+    const updatedAt =
+      typeof data.time_last_update_unix === 'number'
+        ? new Date(data.time_last_update_unix * 1000).toISOString()
+        : new Date().toISOString();
     return {
       pair: 'USD/CAD',
       base: 'USD',
       quote: 'CAD',
       rate: Math.round(rate * 10_000) / 10_000,
-      updatedAt:
-        typeof data.time_last_update_unix === 'number'
-          ? new Date(data.time_last_update_unix * 1000).toISOString()
-          : new Date().toISOString(),
+      updatedAt,
+      asOf: updatedAt,
+      provenance: 'live',
       source: 'Open Exchange Rates',
       isStale: false,
       isDelayed: false,

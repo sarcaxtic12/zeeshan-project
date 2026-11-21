@@ -46,15 +46,18 @@ export class YahooFxProvider {
       throw new Error('Yahoo FX returned invalid USDCAD=X price');
     }
 
+    const updatedAt =
+      typeof meta?.regularMarketTime === 'number'
+        ? new Date(meta.regularMarketTime * 1000).toISOString()
+        : new Date().toISOString();
     return {
       pair: 'USD/CAD',
       base: 'USD',
       quote: 'CAD',
       rate: Math.round(rate * 10_000) / 10_000,
-      updatedAt:
-        typeof meta?.regularMarketTime === 'number'
-          ? new Date(meta.regularMarketTime * 1000).toISOString()
-          : new Date().toISOString(),
+      updatedAt,
+      asOf: updatedAt,
+      provenance: 'live',
       source: 'Yahoo FX (USDCAD=X)',
       isStale: false,
       isDelayed: false,

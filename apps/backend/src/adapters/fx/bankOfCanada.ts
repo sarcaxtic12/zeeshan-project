@@ -36,12 +36,15 @@ export class BankOfCanadaFxProvider {
       throw new Error('Bank of Canada Valet returned invalid FXUSDCAD rate');
     }
 
+    const nowIso = new Date().toISOString();
     return {
       pair: 'USD/CAD',
       base: 'USD',
       quote: 'CAD',
       rate: Math.round(rate * 10_000) / 10_000,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
+      asOf: nowIso,
+      provenance: 'live',
       source: 'Bank of Canada Valet',
       isStale: false,
       isDelayed: false,

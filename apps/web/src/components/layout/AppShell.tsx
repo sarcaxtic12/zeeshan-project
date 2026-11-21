@@ -1,28 +1,34 @@
-import React, { useEffect, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Bookmark,
+  Briefcase,
   Landmark,
   MessageSquare,
-  Monitor,
   Moon,
-  Newspaper,
+  Radio,
   Search,
   Settings,
   Sun,
 } from 'lucide-react';
-import type { ThemeMode } from '@meridian/shared';
+import {
+  AmbientMistCanvas,
+  GlassFilterDefs,
+} from '../../engine/liquidGlass';
+import {
+  GlassButton,
+  GlassOrb,
+  GlassPillDock,
+  type GlassDockItem,
+} from '../glass';
 import { useAlerts } from '../../hooks/useAlerts';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
 import { useTheme } from '../../hooks/useTheme';
-import { useWatchlist } from '../../hooks/useWatchlist';
 import { useScreenContext } from '../../lib/contextBus';
 import {
   formatCountdown,
-  formatCurrency,
   formatLocalTimeShort,
-  formatSignedPercent,
 } from '../../lib/format';
 import { CommandPalette } from './CommandPalette';
 import { OfflineBanner } from './OfflineBanner';
@@ -31,19 +37,22 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Markets', icon: Activity, end: true },
-  { to: '/news', label: 'News', icon: Newspaper, end: false },
-  { to: '/smart-money', label: 'Smart Money', icon: Landmark, end: false },
-  { to: '/watchlist', label: 'Watchlist', icon: Bookmark, end: false },
-  { to: '/settings', label: 'Settings', icon: Settings, end: false },
-] as const;
+function resolveActiveDockId(pathname: string): string {
+  if (pathname.startsWith('/news')) return 'news';
+  if (pathname.startsWith('/portfolio')) return 'portfolio';
+  if (pathname.startsWith('/smart-money') || pathname.startsWith('/funds')) {
+    return 'smart-money';
+  }
+  if (pathname.startsWith('/watchlist')) return 'watchlist';
+  if (pathname.startsWith('/settings')) return 'settings';
+  return 'overview';
+}
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const {
-    theme,
+    resolvedTheme,
     setTheme,
     primaryCurrency,
     setPrimaryCurrency,
@@ -52,13 +61,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     quotesBySymbol,
     fx,
     marketStatus,
-    secondsSinceUpdate,
+    quotaStatus,
+    serverHealthSummary,
     isConnected,
     isStale,
     pendingNewsCount,
     refreshNow,
   } = useLiveQuotes();
-  const { items: watchlistItems } = useWatchlist();
   const { unreadCount } = useAlerts();
   const { chatOpen, setChatOpen, updateScreenContext } = useScreenContext();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -75,391 +84,378 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Keep screenContext primaryCurrency & route synced
+  // Keep screenContext primaryCurrency, route & quota synced
   useEffect(() => {
     updateScreenContext({
       route: location.pathname,
       primaryCurrency,
+      ...(quotaStatus
+        ? {
+            quotaRemaining: {
+              chatRemaining: Math.max(
+                0,
+                quotaStatus.chatCapDaily - quotaStatus.chatUsedToday,
+              ),
+              chatCapDaily: quotaStatus.chatCapDaily,
+              triageRemaining: Math.max(
+                0,
+                quotaStatus.triageCapDaily - quotaStatus.triageUsedToday,
+              ),
+              triageCapDaily: quotaStatus.triageCapDaily,
+              chatPaused: quotaStatus.chatPausedForTriageProtection,
+            },
+          }
+        : {}),
     });
-  }, [location.pathname, primaryCurrency, updateScreenContext]);
+  }, [location.pathname, primaryCurrency, quotaStatus, updateScreenContext]);
 
-  const sessionDotClass =
+  const dockItems = useMemo<GlassDockItem[]>(
+    () => [
+      {
+        id: 'overview',
+        label: 'Overview',
+        shortLabel: 'Overview',
+        href: '/',
+        icon: <Activity className="h-4 w-4" aria-hidden="true" />,
+      },
+      {
+        id: 'news',
+        label: 'Radar',
+        shortLabel: 'Radar',
+        href: '/news',
+        icon: <Radio className="h-4 w-4" aria-hidden="true" />,
+        badgeCount: pendingNewsCount,
+        badgeTone: 'accent',
+      },
+      {
+        id: 'portfolio',
+        label: 'Portfolio',
+        shortLabel: 'Portfolio',
+        href: '/portfolio',
+        icon: <Briefcase className="h-4 w-4" aria-hidden="true" />,
+      },
+      {
+        id: 'smart-money',
+        label: 'Smart Money',
+        shortLabel: 'Filings',
+        href: '/smart-money',
+        icon: <Landmark className="h-4 w-4" aria-hidden="true" />,
+      },
+      {
+        id: 'watchlist',
+        label: 'Watchlist',
+        shortLabel: 'Watchlist',
+        href: '/watchlist',
+        icon: <Bookmark className="h-4 w-4" aria-hidden="true" />,
+        badgeCount: unreadCount,
+        badgeTone: 'loss',
+      },
+      {
+        id: 'settings',
+        label: 'Settings',
+        shortLabel: 'Settings',
+        href: '/settings',
+        icon: <Settings className="h-4 w-4" aria-hidden="true" />,
+      },
+    ],
+    [pendingNewsCount, unreadCount],
+  );
+
+  const activeDockId = resolveActiveDockId(location.pathname);
+
+  // Market session radial progress estimate
+  const sessionProgress =
     marketStatus.session === 'open'
-      ? 'bg-gain'
+      ? Math.max(
+          10,
+          Math.min(
+            98,
+            Math.round(((23400 - marketStatus.countdownSec) / 23400) * 100),
+          ),
+        )
       : marketStatus.session === 'pre' || marketStatus.session === 'after'
-        ? 'bg-warn'
-        : 'bg-muted';
+        ? 45
+        : 100;
 
+  const sessionTone =
+    marketStatus.session === 'open'
+      ? 'gain'
+      : marketStatus.session === 'pre' || marketStatus.session === 'after'
+        ? 'warn'
+        : 'neutral';
+
+  const quotaRemainingPct = quotaStatus
+    ? Math.round(
+        Math.min(
+          quotaStatus.triageRemainingPct,
+          quotaStatus.chatRemainingPct,
+        ),
+      )
+    : 94;
+  const quotaTone =
+    quotaRemainingPct < 20
+      ? 'warn'
+      : quotaRemainingPct < 50
+        ? 'accent'
+        : 'gain';
+
+  const serverHealthy =
+    (serverHealthSummary?.ok ?? true) && (isConnected || !isStale);
+  const fxTimeLocal = formatLocalTimeShort(fx.updatedAt);
   const nextTransitionLocal = formatLocalTimeShort(
     marketStatus.nextTransitionIso,
   );
-  const fxTimeLocal = formatLocalTimeShort(fx.updatedAt);
 
-  const themeOptions: Array<{
-    mode: ThemeMode;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { mode: 'system', label: 'System', icon: Monitor },
-    { mode: 'dark', label: 'Dark', icon: Moon },
-    { mode: 'light', label: 'Light', icon: Sun },
-  ];
-
-  return (
-    <div className="min-h-screen bg-canvas text-primary">
-      {/* Top Bar (100% opaque, single-row on desktop) */}
-      <header
-        className="sticky top-0 z-40 border-b border-subtle bg-surface"
-        style={{ paddingTop: 'var(--safe-top)' }}
+  const brandAndSearchSlot = (
+    <div className="flex items-center gap-2.5">
+      <button
+        type="button"
+        onClick={() => navigate('/')}
+        aria-label="Meridian Home"
+        className="flex items-center gap-2 rounded-full pr-1.5 text-left transition-opacity hover:opacity-85"
       >
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-5">
-          {/* Brand + Search Trigger */}
-          <div className="flex min-w-0 shrink-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="flex min-h-[48px] shrink-0 items-center gap-2.5 whitespace-nowrap text-left lg:min-h-[40px]"
-              aria-label="Meridian Home"
-            >
-              <img
-                src="/favicon.svg"
-                alt=""
-                className="h-7 w-7 shrink-0 rounded"
-                aria-hidden="true"
-              />
-              <span className="text-sm font-bold tracking-[0.09em] text-primary">
-                MERIDIAN
-              </span>
-            </button>
+        <img
+          src="/favicon.svg"
+          alt=""
+          className="h-7 w-7 shrink-0 rounded-full shadow-orb"
+          aria-hidden="true"
+        />
+        <span className="hidden text-sm font-bold tracking-[0.06em] text-[var(--text-primary)] lg:inline">
+          MERIDIAN
+        </span>
+      </button>
 
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              aria-label="Open global search (Ctrl+K)"
-              className="hidden h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-strong bg-elevated px-2.5 text-xs text-secondary transition-colors hover:border-accent hover:text-primary md:inline-flex md:w-52 lg:w-60 xl:w-64"
-            >
-              <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-              <span className="truncate">Search tickers or funds…</span>
-              <kbd className="ml-auto shrink-0 rounded-sm border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                ⌘K
-              </kbd>
-            </button>
-          </div>
+      <button
+        type="button"
+        onClick={() => setPaletteOpen(true)}
+        aria-label="Open global search (Ctrl+K)"
+        className="lg-surface lg-surface-subtle inline-flex h-9 items-center gap-2 rounded-full px-3 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+      >
+        <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+        <span className="hidden truncate xl:inline">
+          Search tickers or funds…
+        </span>
+        <kbd className="rounded-full bg-[var(--glass-fill)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+          ⌘K
+        </kbd>
+      </button>
+    </div>
+  );
 
-          {/* Live Telemetry + Controls (single non-wrapping line) */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {/* Market Status + Countdown */}
-            <div
-              className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-subtle bg-elevated px-2.5 text-xs xl:flex"
-              title={`US Equities (${marketStatus.timezone}) · Next transition at ${nextTransitionLocal} local time`}
-              data-testid="market-status-badge"
-            >
-              <span
-                className={`h-2 w-2 shrink-0 rounded-full ${sessionDotClass}`}
-                aria-hidden="true"
-              />
-              <span className="font-medium text-primary">
-                {marketStatus.label}
-              </span>
-              <span className="text-muted">·</span>
-              <span className="text-secondary">
-                {marketStatus.nextTransitionLabel}
-              </span>
-              <span className="font-mono font-semibold tabular-nums text-primary">
-                {formatCountdown(marketStatus.countdownSec)}
-              </span>
-              <span className="hidden text-muted 2xl:inline">
-                ({nextTransitionLocal})
-              </span>
-            </div>
-
-            {/* Live FX Badge */}
-            <div
-              className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-subtle bg-elevated px-2.5 font-mono text-xs tabular-nums md:flex"
-              title={`USD/CAD spot rate (${fx.source})`}
-              data-testid="fx-rate-badge"
-            >
-              <span className="text-secondary">1 USD =</span>
-              <span className="font-semibold text-primary">
-                {fx.rate.toFixed(4)} CAD
-              </span>
-              <span className="text-muted">·</span>
-              <span className="text-muted">{fxTimeLocal}</span>
-              {fx.isStale && (
-                <span className="ml-1 rounded-sm bg-warn-soft px-1 text-[10px] font-medium text-warn-text">
-                  DELAYED
-                </span>
-              )}
-            </div>
-
-            {/* Mobile search button */}
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              aria-label="Search"
-              className="inline-flex h-12 w-12 min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded border border-strong bg-elevated text-secondary hover:text-primary md:hidden"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-
-            {/* Primary Currency Toggle */}
-            <div
-              className="inline-flex shrink-0 whitespace-nowrap rounded border border-subtle bg-elevated p-0.5 text-xs"
-              role="group"
-              aria-label="Primary display currency"
-            >
-              {(['USD', 'CAD'] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setPrimaryCurrency(code)}
-                  aria-pressed={primaryCurrency === code}
-                  className={`min-h-[44px] min-w-[42px] whitespace-nowrap rounded-sm px-2 font-mono text-[11px] font-semibold transition-colors lg:min-h-[30px] lg:min-w-0 lg:px-2 ${
-                    primaryCurrency === code
-                      ? 'bg-accent text-accent-fg'
-                      : 'text-secondary hover:text-primary'
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
-
-            {/* 3-Way Theme Toggle (System / Dark / Light) */}
-            <div
-              className="hidden shrink-0 whitespace-nowrap rounded border border-subtle bg-elevated p-0.5 sm:inline-flex"
-              role="group"
-              aria-label="Theme mode"
-            >
-              {themeOptions.map(({ mode, label, icon: Icon }) => {
-                const active = theme === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setTheme(mode)}
-                    aria-pressed={active}
-                    aria-label={`${label} theme`}
-                    title={`${label} theme`}
-                    className={`inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-sm px-2 text-xs font-medium transition-colors ${
-                      active
-                        ? 'border border-strong bg-surface text-primary'
-                        : 'border border-transparent text-muted hover:text-primary'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="hidden 2xl:inline">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* AI Research Drawer Toggle */}
-            <button
-              type="button"
-              onClick={() => setChatOpen(!chatOpen)}
-              aria-pressed={chatOpen}
-              aria-label="Toggle AI Research Assistant"
-              className={`inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 text-xs font-semibold transition-colors lg:min-h-[34px] lg:min-w-0 ${
-                chatOpen
-                  ? 'border-accent bg-accent text-accent-fg'
-                  : 'border-strong bg-elevated text-primary hover:border-accent hover:bg-hover'
-              }`}
-            >
-              <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Research AI</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Compact Mobile/Tablet Telemetry Bar (100% opaque) */}
-        <div className="flex items-center justify-between border-t border-subtle bg-elevated px-3 py-1.5 text-[11px] xl:hidden">
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${sessionDotClass}`}
-              aria-hidden="true"
-            />
-            <span className="font-medium text-primary">
-              {marketStatus.label}
-            </span>
-            <span className="font-mono tabular-nums text-secondary">
-              {formatCountdown(marketStatus.countdownSec)}
-            </span>
-          </div>
-          <div className="whitespace-nowrap font-mono tabular-nums text-secondary">
-            1 USD = <span className="text-primary">{fx.rate.toFixed(4)}</span> CAD
-            <span className="ml-1 text-muted">· {fxTimeLocal}</span>
-          </div>
-        </div>
-
-        <OfflineBanner isStaleData={isStale} onRetry={refreshNow} />
-      </header>
-
-      <div className="mx-auto flex max-w-[1600px]">
-        {/* Desktop Sidebar (100% opaque) */}
-        <aside
-          aria-label="Primary navigation"
-          className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-56 shrink-0 flex-col justify-between border-r border-subtle bg-surface p-3 lg:flex"
-        >
-          <div className="space-y-5 overflow-y-auto">
-            <nav className="space-y-1">
-              {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={end}
-                  className={({ isActive }) =>
-                    `flex min-h-[40px] items-center justify-between rounded-r border-l-2 px-3 py-2 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'border-accent bg-elevated text-primary'
-                        : 'border-transparent text-secondary hover:bg-hover hover:text-primary'
-                    }`
-                  }
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{label}</span>
-                  </span>
-                  {to === '/news' && pendingNewsCount > 0 && (
-                    <span className="rounded-sm bg-accent px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">
-                      {pendingNewsCount}
-                    </span>
-                  )}
-                  {to === '/watchlist' && unreadCount > 0 && (
-                    <span className="rounded-sm border border-loss/40 bg-loss-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-loss-text">
-                      {unreadCount}
-                    </span>
-                  )}
-                </NavLink>
-              ))}
-            </nav>
-
-            {/* Quick Watchlist Rail */}
-            <div className="border-t border-subtle pt-4">
-              <div className="mb-2 flex items-center justify-between px-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Watchlist
-                </span>
-                <button
-                  type="button"
-                  onClick={() => navigate('/watchlist')}
-                  className="text-[11px] font-medium text-accent hover:underline"
-                >
-                  Manage
-                </button>
-              </div>
-              <div className="space-y-1">
-                {watchlistItems.slice(0, 7).map((item) => {
-                  const q = quotesBySymbol[item.symbol.toUpperCase()];
-                  const price =
-                    q === undefined
-                      ? null
-                      : primaryCurrency === 'CAD'
-                        ? q.priceCad
-                        : q.priceUsd;
-                  const pct = q?.changePct;
-                  return (
-                    <button
-                      key={item.symbol}
-                      type="button"
-                      onClick={() =>
-                        navigate(`/stock/${encodeURIComponent(item.symbol)}`)
-                      }
-                      className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover"
-                    >
-                      <span className="font-mono font-semibold text-primary">
-                        {item.symbol}
-                      </span>
-                      <div className="text-right font-mono tabular-nums">
-                        <div className="text-primary">
-                          {price !== null
-                            ? formatCurrency(price, primaryCurrency)
-                            : '—'}
-                        </div>
-                        {pct !== undefined && (
-                          <div
-                            className={`text-[10px] ${
-                              pct > 0
-                                ? 'text-gain-text'
-                                : pct < 0
-                                  ? 'text-loss-text'
-                                  : 'text-muted'
-                            }`}
-                          >
-                            {formatSignedPercent(pct, { withArrow: true })}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Live Feed Footer */}
-          <div className="border-t border-subtle pt-3 text-[11px] text-muted">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    isConnected ? 'bg-gain' : 'bg-warn'
-                  }`}
-                  aria-hidden="true"
-                />
-                {isConnected ? 'Live Stream' : '60s Polling'}
-              </span>
-              <span className="font-mono tabular-nums">
-                {secondsSinceUpdate !== null
-                  ? `${secondsSinceUpdate}s ago`
-                  : 'Syncing'}
-              </span>
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Workspace */}
-        <main className="min-w-0 flex-1 px-3 py-4 pb-20 sm:px-6 lg:pb-10">
-          {children}
-        </main>
+  const telemetrySlot = (
+    <div className="flex items-center gap-1.5">
+      {/* Market Clock Orb + Countdown Pill */}
+      <div
+        data-testid="market-status-badge"
+        title={`${marketStatus.label} · ${marketStatus.nextTransitionLabel} in ${formatCountdown(
+          marketStatus.countdownSec,
+        )} (${nextTransitionLocal})`}
+        className="lg-surface lg-surface-subtle hidden items-center gap-2 rounded-full py-1 pl-1.5 pr-3 text-xs xl:inline-flex"
+      >
+        <GlassOrb
+          size="xs"
+          sizePx={26}
+          progress={sessionProgress}
+          tone={sessionTone}
+          pulseBead={marketStatus.session === 'open' ? 'gain' : undefined}
+          ariaLabel={`Market session: ${marketStatus.label}`}
+        />
+        <span className="font-medium text-[var(--text-primary)]">
+          {marketStatus.label}
+        </span>
+        <span className="tabular-nums font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
+          {formatCountdown(marketStatus.countdownSec)}
+        </span>
       </div>
 
-      {/* Mobile Bottom Navigation (100% opaque, >= 48dp touch targets) */}
-      <nav
-        aria-label="Mobile bottom navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-subtle bg-surface lg:hidden"
-        style={{ paddingBottom: 'var(--safe-bottom)' }}
+      {/* USD/CAD FX Pill + One-Tap Currency Toggle */}
+      <button
+        type="button"
+        data-testid="fx-rate-badge"
+        onClick={() =>
+          setPrimaryCurrency(primaryCurrency === 'CAD' ? 'USD' : 'CAD')
+        }
+        title={`1 USD = ${fx.rate.toFixed(4)} CAD (${fx.source} · ${fxTimeLocal}) — Click to switch primary currency`}
+        aria-label={`Primary currency ${primaryCurrency}. 1 USD equals ${fx.rate.toFixed(
+          4,
+        )} CAD. Click to switch.`}
+        className="lg-surface lg-surface-subtle inline-flex h-9 items-center gap-1.5 rounded-full px-3 font-mono text-xs tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)]"
       >
-        <div className="grid grid-cols-5">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 border-t-2 px-1 py-1.5 text-[10px] font-medium transition-colors ${
-                  isActive
-                    ? 'border-accent text-accent'
-                    : 'border-transparent text-secondary hover:text-primary'
-                }`
-              }
-            >
-              <Icon className="h-5 w-5" aria-hidden="true" />
-              <span className="truncate">{label}</span>
-              {to === '/watchlist' && unreadCount > 0 && (
-                <span className="absolute right-3 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-sm border border-loss/40 bg-loss-soft px-1 font-mono text-[9px] font-bold text-loss-text">
-                  {unreadCount}
-                </span>
-              )}
-              {to === '/news' && pendingNewsCount > 0 && (
-                <span className="absolute right-3 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-sm bg-accent px-1 font-mono text-[9px] font-bold text-accent-fg">
-                  {pendingNewsCount}
-                </span>
-              )}
-            </NavLink>
-          ))}
+        <span className="font-bold text-[var(--accent)]">
+          {primaryCurrency}
+        </span>
+        <span className="text-[var(--text-muted)]">·</span>
+        <span className="font-semibold">{fx.rate.toFixed(4)} CAD</span>
+      </button>
+
+      {/* Gemini Free-Tier Quota Circular Orb */}
+      <GlassOrb
+        size="xs"
+        sizePx={36}
+        progress={quotaRemainingPct}
+        tone={quotaTone}
+        label={`${quotaRemainingPct}%`}
+        onClick={() => navigate('/settings')}
+        ariaLabel={`Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining`}
+        title={`Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining until midnight PT`}
+        data-testid="gemini-quota-orb"
+      />
+
+      {/* Broken-Laptop Server Health & Discord Pulse Orb */}
+      <GlassOrb
+        size="xs"
+        sizePx={34}
+        tone={serverHealthy ? 'gain' : 'warn'}
+        pulseBead={serverHealthy ? 'gain' : 'warn'}
+        onClick={() => navigate('/settings')}
+        ariaLabel="Ubuntu Server & Discord Sentinel Health"
+        title={
+          serverHealthy
+            ? 'Server & realtime stream healthy'
+            : 'Feed or connection degraded — view diagnostics'
+        }
+        data-testid="server-pulse-orb"
+      >
+        <span className="font-mono text-[9px] font-semibold text-[var(--text-secondary)]">
+          SRV
+        </span>
+      </GlassOrb>
+
+      {/* Daylight Mist / Twilight Slate Theme Toggle Orb */}
+      <GlassOrb
+        size="xs"
+        sizePx={34}
+        tone="neutral"
+        onClick={() =>
+          setTheme(resolvedTheme === 'twilight' ? 'daylight' : 'twilight')
+        }
+        ariaLabel={
+          resolvedTheme === 'twilight'
+            ? 'Switch to Daylight Mist theme'
+            : 'Switch to Twilight Slate theme'
+        }
+        title={
+          resolvedTheme === 'twilight'
+            ? 'Daylight Mist (Light)'
+            : 'Twilight Slate (Soft Dark)'
+        }
+      >
+        {resolvedTheme === 'twilight' ? (
+          <Sun className="h-3.5 w-3.5 text-[var(--warn)]" />
+        ) : (
+          <Moon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+        )}
+      </GlassOrb>
+
+      {/* Gemini AI Research Sheet Toggle */}
+      <GlassButton
+        size="sm"
+        variant={chatOpen ? 'primary' : 'glass'}
+        active={chatOpen}
+        onClick={() => setChatOpen(!chatOpen)}
+        aria-pressed={chatOpen}
+        aria-label="Toggle AI Research Assistant"
+        leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
+      >
+        <span className="hidden lg:inline">Research AI</span>
+      </GlassButton>
+    </div>
+  );
+
+  return (
+    <div className="relative min-h-screen text-[var(--text-primary)]">
+      {/* Mounted once at App root: SVG refraction filters & living mist canvas */}
+      <GlassFilterDefs />
+      <AmbientMistCanvas theme={resolvedTheme} />
+
+      {/* Mobile Top Telemetry Header */}
+      <div
+        className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 pt-2.5 pb-1.5 md:hidden"
+        style={{ paddingTop: 'calc(var(--safe-top) + 0.5rem)' }}
+      >
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="lg-surface inline-flex items-center gap-2 rounded-full px-3 py-1.5"
+          aria-label="Meridian Home"
+        >
+          <img
+            src="/favicon.svg"
+            alt=""
+            className="h-5 w-5 rounded-full"
+            aria-hidden="true"
+          />
+          <span className="text-xs font-bold tracking-[0.06em]">MERIDIAN</span>
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              setPrimaryCurrency(primaryCurrency === 'CAD' ? 'USD' : 'CAD')
+            }
+            className="lg-surface rounded-full px-2.5 py-1.5 font-mono text-[11px] font-semibold tabular-nums"
+          >
+            {primaryCurrency} · {fx.rate.toFixed(3)}
+          </button>
+
+          <GlassOrb
+            size="xs"
+            sizePx={34}
+            onClick={() => setPaletteOpen(true)}
+            ariaLabel="Search tickers, executives, or funds"
+          >
+            <Search className="h-3.5 w-3.5" />
+          </GlassOrb>
+
+          <GlassOrb
+            size="xs"
+            sizePx={34}
+            onClick={() =>
+              setTheme(resolvedTheme === 'twilight' ? 'daylight' : 'twilight')
+            }
+            ariaLabel="Toggle theme"
+          >
+            {resolvedTheme === 'twilight' ? (
+              <Sun className="h-3.5 w-3.5 text-[var(--warn)]" />
+            ) : (
+              <Moon className="h-3.5 w-3.5" />
+            )}
+          </GlassOrb>
+
+          <GlassOrb
+            size="xs"
+            sizePx={34}
+            tone={chatOpen ? 'accent' : 'neutral'}
+            active={chatOpen}
+            onClick={() => setChatOpen(!chatOpen)}
+            ariaLabel="Toggle AI Research Assistant"
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+          </GlassOrb>
         </div>
-      </nav>
+      </div>
+
+      {/* Floating Desktop Top Capsule Dock + Mobile Bottom Safe-Area Thumb Pill Bar */}
+      <GlassPillDock
+        items={dockItems}
+        activeId={activeDockId}
+        onSelect={(_id, item) => {
+          if (item.href) navigate(item.href);
+        }}
+        leftSlot={brandAndSearchSlot}
+        rightSlot={telemetrySlot}
+        placement="responsive"
+      />
+
+      <div className="mx-auto max-w-6xl px-3 pt-2 sm:px-5">
+        <OfflineBanner isStaleData={isStale} onRetry={refreshNow} />
+      </div>
+
+      {/* Main Content Container */}
+      <main className="mx-auto w-full max-w-6xl px-3 py-4 pb-28 sm:px-5 md:py-6 md:pb-14">
+        {children}
+      </main>
 
       <span className="sr-only" aria-live="polite">
         {unreadCount > 0 ? `${unreadCount} unread market alerts` : ''}

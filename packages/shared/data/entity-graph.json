@@ -1,0 +1,679 @@
+{
+  "executives": [
+    {
+      "name": "Jensen Huang",
+      "aliases": ["Jen-Hsun Huang"],
+      "role": "CEO",
+      "tickers": ["NVDA"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Colette Kress",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["NVDA"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Tim Cook",
+      "aliases": ["Timothy Cook"],
+      "role": "CEO",
+      "tickers": ["AAPL"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Kevan Parekh",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["AAPL"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Johny Srouji",
+      "aliases": [],
+      "role": "SVP Hardware Technologies",
+      "tickers": ["AAPL"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Satya Nadella",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["MSFT"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Amy Hood",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["MSFT"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Andy Jassy",
+      "aliases": ["Andrew Jassy"],
+      "role": "CEO",
+      "tickers": ["AMZN"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Matt Garman",
+      "aliases": [],
+      "role": "AWS CEO",
+      "tickers": ["AMZN"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Brian Olsavsky",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["AMZN"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Sundar Pichai",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["GOOGL"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Anat Ashkenazi",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["GOOGL"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Demis Hassabis",
+      "aliases": [],
+      "role": "Google DeepMind CEO",
+      "tickers": ["GOOGL"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Mark Zuckerberg",
+      "aliases": ["Zuck"],
+      "role": "CEO",
+      "tickers": ["META"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Susan Li",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["META"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Elon Musk",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["TSLA"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Vaibhav Taneja",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["TSLA"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Hock Tan",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["AVGO"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Kirsten Spears",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["AVGO"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Warren Buffett",
+      "aliases": ["Oracle of Omaha"],
+      "role": "Chairman",
+      "tickers": ["BRK-B"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Greg Abel",
+      "aliases": ["Gregory Abel"],
+      "role": "CEO",
+      "tickers": ["BRK-B"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Ajit Jain",
+      "aliases": [],
+      "role": "Vice Chairman Insurance",
+      "tickers": ["BRK-B"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Jamie Dimon",
+      "aliases": ["James Dimon"],
+      "role": "CEO",
+      "tickers": ["JPM"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Jeremy Barnum",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["JPM"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "David Ricks",
+      "aliases": ["Dave Ricks"],
+      "role": "CEO",
+      "tickers": ["LLY"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Lucas Montarce",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["LLY"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Lisa Su",
+      "aliases": ["Dr. Lisa Su"],
+      "role": "CEO",
+      "tickers": ["AMD"],
+      "sensitivity": 1.0
+    },
+    {
+      "name": "Jean Hu",
+      "aliases": [],
+      "role": "CFO",
+      "tickers": ["AMD"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Sam Altman",
+      "aliases": ["OpenAI CEO"],
+      "role": "Partner / AI Bellwether",
+      "tickers": ["MSFT", "NVDA", "ORCL", "AMD"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Dario Amodei",
+      "aliases": ["Anthropic CEO"],
+      "role": "Partner / AI Bellwether",
+      "tickers": ["AMZN", "GOOGL", "NVDA"],
+      "sensitivity": 0.75
+    },
+    {
+      "name": "Larry Ellison",
+      "aliases": [],
+      "role": "Chairman & CTO",
+      "tickers": ["ORCL"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "Safra Catz",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["ORCL"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Marc Benioff",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["CRM"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "Lip-Bu Tan",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["INTC"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "Cristiano Amon",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["QCOM"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Sanjay Mehrotra",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["MU"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Alex Karp",
+      "aliases": ["Alexander Karp"],
+      "role": "CEO",
+      "tickers": ["PLTR"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "George Kurtz",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["CRWD"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Nikesh Arora",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["PANW"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Jayshree Ullal",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["ANET"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Ted Sarandos",
+      "aliases": [],
+      "role": "Co-CEO",
+      "tickers": ["NFLX"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Doug McMillon",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["WMT"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Brian Moynihan",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["BAC"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "David Solomon",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["GS"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Larry Fink",
+      "aliases": ["Laurence Fink"],
+      "role": "CEO",
+      "tickers": ["BLK"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Bob Iger",
+      "aliases": ["Robert Iger"],
+      "role": "CEO",
+      "tickers": ["DIS"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Kelly Ortberg",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["BA"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "Dara Khosrowshahi",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["UBER"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Darren Woods",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["XOM"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Mike Wirth",
+      "aliases": ["Michael Wirth"],
+      "role": "CEO",
+      "tickers": ["CVX"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Brian Niccol",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["SBUX"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Arvind Krishna",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["IBM"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Shantanu Narayen",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["ADBE"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Albert Bourla",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["PFE"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Joaquin Duato",
+      "aliases": [],
+      "role": "CEO",
+      "tickers": ["JNJ"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Tobi Lutke",
+      "aliases": ["Tobias Lutke", "Tobi Lütke"],
+      "role": "CEO",
+      "tickers": ["SHOP.TO"],
+      "sensitivity": 0.9
+    }
+  ],
+  "supplyChain": [
+    {
+      "entity": "TSMC",
+      "aliases": ["Taiwan Semiconductor", "CoWoS", "TSMC Arizona", "Hsinchu fab", "N2 node", "N3 node"],
+      "category": "foundry",
+      "tickers": ["NVDA", "AAPL", "AMD", "AVGO", "QCOM"],
+      "sensitivity": 0.95
+    },
+    {
+      "entity": "ASML",
+      "aliases": ["EUV lithography", "High-NA EUV", "DUV lithography", "ASML Holding"],
+      "category": "lithography",
+      "tickers": ["NVDA", "AMD", "INTC", "AVGO", "MU", "KLAC", "LRCX"],
+      "sensitivity": 0.9
+    },
+    {
+      "entity": "SK Hynix",
+      "aliases": ["HBM3E", "HBM4", "High Bandwidth Memory"],
+      "category": "memory",
+      "tickers": ["NVDA", "AMD", "MU"],
+      "sensitivity": 0.85
+    },
+    {
+      "entity": "Samsung Electronics",
+      "aliases": ["Samsung Foundry", "Samsung HBM", "Samsung Display"],
+      "category": "foundry",
+      "tickers": ["NVDA", "AAPL", "QCOM", "MU"],
+      "sensitivity": 0.8
+    },
+    {
+      "entity": "Foxconn",
+      "aliases": ["Hon Hai", "Zhengzhou factory", "GB200 server racks"],
+      "category": "assembly",
+      "tickers": ["AAPL", "NVDA"],
+      "sensitivity": 0.8
+    },
+    {
+      "entity": "Super Micro Computer",
+      "aliases": ["Supermicro", "SMCI", "liquid cooling racks"],
+      "category": "assembly",
+      "tickers": ["NVDA", "AMD", "ANET"],
+      "sensitivity": 0.75
+    },
+    {
+      "entity": "Arm Holdings",
+      "aliases": ["ARM architecture", "Arm licensing", "Arm Neoverse"],
+      "category": "architecture",
+      "tickers": ["AAPL", "NVDA", "QCOM", "AMZN", "MSFT"],
+      "sensitivity": 0.8
+    },
+    {
+      "entity": "OpenAI",
+      "aliases": ["ChatGPT", "Stargate AI", "GPT-5"],
+      "category": "ai_partner",
+      "tickers": ["MSFT", "NVDA", "ORCL", "AMD", "AVGO"],
+      "sensitivity": 0.9
+    },
+    {
+      "entity": "DeepSeek",
+      "aliases": ["DeepSeek R1", "DeepSeek V3"],
+      "category": "ai_competitor",
+      "tickers": ["NVDA", "AVGO", "AMD", "MSFT", "GOOGL", "META"],
+      "sensitivity": 0.85
+    },
+    {
+      "entity": "CATL",
+      "aliases": ["Contemporary Amperex", "LFP battery", "Panasonic Energy"],
+      "category": "battery",
+      "tickers": ["TSLA"],
+      "sensitivity": 0.8
+    },
+    {
+      "entity": "Novo Nordisk",
+      "aliases": ["semaglutide", "Wegovy supply", "Ozempic supply"],
+      "category": "pharma_peer",
+      "tickers": ["LLY"],
+      "sensitivity": 0.85
+    },
+    {
+      "entity": "Spirit AeroSystems",
+      "aliases": ["737 MAX fuselage", "Boeing supplier"],
+      "category": "aerospace",
+      "tickers": ["BA", "GE", "RTX"],
+      "sensitivity": 0.8
+    },
+    {
+      "entity": "Vertiv",
+      "aliases": ["data center power", "AI data center cooling"],
+      "category": "infrastructure",
+      "tickers": ["NVDA", "MSFT", "AMZN", "GOOGL", "META", "ETN"],
+      "sensitivity": 0.7
+    }
+  ],
+  "products": [
+    {
+      "name": "Blackwell",
+      "aliases": ["B200", "GB200", "GB300", "Blackwell Ultra"],
+      "tickers": ["NVDA", "AVGO"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "Rubin GPU",
+      "aliases": ["Vera Rubin", "Rubin Ultra"],
+      "tickers": ["NVDA"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Hopper",
+      "aliases": ["H100", "H200"],
+      "tickers": ["NVDA"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "CUDA",
+      "aliases": ["NVLink", "InfiniBand", "Spectrum-X"],
+      "tickers": ["NVDA"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "iPhone",
+      "aliases": ["Apple Intelligence", "App Store", "Vision Pro", "Apple Silicon"],
+      "tickers": ["AAPL"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Azure",
+      "aliases": ["Azure AI", "Microsoft Copilot", "Microsoft 365"],
+      "tickers": ["MSFT"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "AWS",
+      "aliases": ["Amazon Web Services", "Trainium", "Graviton", "Amazon Bedrock"],
+      "tickers": ["AMZN"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Google Search",
+      "aliases": ["Gemini AI", "Google Cloud", "YouTube", "Waymo", "Google TPU"],
+      "tickers": ["GOOGL"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Llama",
+      "aliases": ["Instagram", "WhatsApp", "Reality Labs", "Meta AI", "Threads"],
+      "tickers": ["META"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "Full Self-Driving",
+      "aliases": ["FSD", "Robotaxi", "Cybercab", "Optimus", "Megapack", "Cybertruck"],
+      "tickers": ["TSLA"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "VMware",
+      "aliases": ["Tomahawk 5", "Broadcom XPU", "custom AI ASIC"],
+      "tickers": ["AVGO"],
+      "sensitivity": 0.85
+    },
+    {
+      "name": "GEICO",
+      "aliases": ["BNSF Railway", "Berkshire Hathaway Energy"],
+      "tickers": ["BRK-B"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Chase",
+      "aliases": ["JPMorgan Chase", "JPMorgan Payments"],
+      "tickers": ["JPM"],
+      "sensitivity": 0.8
+    },
+    {
+      "name": "Ozempic",
+      "aliases": ["Wegovy", "Zepbound", "Mounjaro", "tirzepatide", "retatrutide", "orforglipron", "GLP-1"],
+      "tickers": ["LLY"],
+      "sensitivity": 0.95
+    },
+    {
+      "name": "Instinct MI325X",
+      "aliases": ["MI300X", "MI350", "MI400", "EPYC", "Ryzen", "ROCm"],
+      "tickers": ["AMD"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "CrowdStrike Falcon",
+      "aliases": ["Falcon sensor"],
+      "tickers": ["CRWD"],
+      "sensitivity": 0.9
+    },
+    {
+      "name": "Palantir AIP",
+      "aliases": ["Palantir Foundry", "Palantir Gotham"],
+      "tickers": ["PLTR"],
+      "sensitivity": 0.85
+    }
+  ],
+  "regulatoryMacro": [
+    {
+      "phrase": "export controls",
+      "aliases": ["chip export ban", "BIS restrictions", "semiconductor curbs", "China chip ban", "AI diffusion rule"],
+      "category": "trade",
+      "tickers": ["NVDA", "AMD", "AVGO", "INTC", "QCOM", "KLAC", "LRCX"],
+      "sensitivity": 0.95
+    },
+    {
+      "phrase": "DOJ antitrust",
+      "aliases": ["Department of Justice antitrust", "monopoly ruling", "forced divestiture", "antitrust remedy"],
+      "category": "legal",
+      "tickers": ["GOOGL", "AAPL", "AMZN", "META", "NVDA"],
+      "sensitivity": 0.95
+    },
+    {
+      "phrase": "FTC",
+      "aliases": ["Federal Trade Commission", "FTC blocks", "FTC lawsuit"],
+      "category": "regulatory",
+      "tickers": ["AMZN", "META", "MSFT", "NVDA"],
+      "sensitivity": 0.85
+    },
+    {
+      "phrase": "EU Digital Markets Act",
+      "aliases": ["EU DMA", "European Commission fine", "EU antitrust"],
+      "category": "regulatory",
+      "tickers": ["AAPL", "GOOGL", "META", "AMZN", "MSFT"],
+      "sensitivity": 0.85
+    },
+    {
+      "phrase": "FDA",
+      "aliases": ["Complete Response Letter", "FDA warning letter", "FDA rejection", "clinical trial halt", "FDA approval"],
+      "category": "regulatory",
+      "tickers": ["LLY", "JNJ", "ABBV", "MRK", "PFE", "AMGN", "VRTX", "GILD"],
+      "sensitivity": 0.9
+    },
+    {
+      "phrase": "NHTSA",
+      "aliases": ["NHTSA probe", "NHTSA investigation", "NHTSA recall"],
+      "category": "regulatory",
+      "tickers": ["TSLA"],
+      "sensitivity": 0.85
+    },
+    {
+      "phrase": "SEC enforcement",
+      "aliases": ["SEC subpoena", "SEC investigation", "Wells notice", "accounting probe"],
+      "category": "legal",
+      "tickers": [],
+      "sensitivity": 0.95
+    },
+    {
+      "phrase": "FOMC",
+      "aliases": ["Federal Reserve", "Fed rate decision", "Jerome Powell", "emergency rate cut", "surprise rate hike"],
+      "category": "macro",
+      "tickers": ["JPM", "BAC", "GS", "WFC", "BRK-B"],
+      "sensitivity": 0.95
+    },
+    {
+      "phrase": "Bank of Canada",
+      "aliases": ["BoC rate decision", "Tiff Macklem", "Canadian interest rate"],
+      "category": "macro",
+      "tickers": [],
+      "sensitivity": 0.8
+    },
+    {
+      "phrase": "CPI",
+      "aliases": ["Consumer Price Index", "inflation print", "Core PCE", "Non-Farm Payrolls", "jobs report"],
+      "category": "macro",
+      "tickers": [],
+      "sensitivity": 0.9
+    },
+    {
+      "phrase": "tariff",
+      "aliases": ["tariffs", "trade war", "retaliatory tariff", "import duty", "Section 301"],
+      "category": "trade",
+      "tickers": ["AAPL", "NVDA", "TSLA", "AMZN", "WMT", "NKE", "CAT"],
+      "sensitivity": 0.9
+    },
+    {
+      "phrase": "Taiwan Strait",
+      "aliases": ["Taiwan earthquake", "Taiwan blockade", "geopolitical escalation"],
+      "category": "geopolitical",
+      "tickers": ["NVDA", "AAPL", "AMD", "AVGO", "QCOM"],
+      "sensitivity": 0.95
+    }
+  ]
+}

@@ -1,11 +1,13 @@
 import {
   FUNDS,
   TICKERS,
+  normalizeTickerSymbol,
   type CompanyProfile,
   type FundProfile,
   type HoldingAction,
   type InsiderTrade,
   type InstitutionalHolding,
+  type Sec8kFilingEvent,
 } from '@meridian/shared';
 import { XMLParser } from 'fast-xml-parser';
 import {
@@ -15,15 +17,166 @@ import {
   fetchSecText,
   type SecFetchDeps,
 } from './rateLimiter.js';
+import type { Sec8kItemDefinition } from './types.js';
 
 export const SEC_13F_LAG_NOTICE =
   'SEC Form 13F filings are delayed up to 45 days after quarter-end.';
+
+export const SEC_8K_ATOM_FEED_URL =
+  'https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=40&output=atom';
+
+export const SEC_8K_ITEM_CATALOG: Record<string, Sec8kItemDefinition> = {
+  '1.01': {
+    code: '1.01',
+    label: 'Entry into a Material Definitive Agreement',
+    severity: 'HIGH',
+  },
+  '1.02': {
+    code: '1.02',
+    label: 'Termination of a Material Definitive Agreement',
+    severity: 'HIGH',
+  },
+  '1.03': {
+    code: '1.03',
+    label: 'Bankruptcy or Receivership',
+    severity: 'CRITICAL',
+  },
+  '1.05': {
+    code: '1.05',
+    label: 'Material Cybersecurity Incidents',
+    severity: 'CRITICAL',
+  },
+  '2.01': {
+    code: '2.01',
+    label: 'Completion of Acquisition or Disposition of Assets',
+    severity: 'HIGH',
+  },
+  '2.02': {
+    code: '2.02',
+    label: 'Results of Operations and Financial Condition (Earnings)',
+    severity: 'HIGH',
+  },
+  '2.04': {
+    code: '2.04',
+    label: 'Triggering Events Accelerating Direct Financial Obligation',
+    severity: 'HIGH',
+  },
+  '2.05': {
+    code: '2.05',
+    label: 'Exit or Disposal Activities (Restructuring / Workforce Reduction)',
+    severity: 'HIGH',
+  },
+  '2.06': {
+    code: '2.06',
+    label: 'Material Impairments',
+    severity: 'HIGH',
+  },
+  '3.01': {
+    code: '3.01',
+    label: 'Notice of Delisting or Listing Rule Non-Compliance',
+    severity: 'CRITICAL',
+  },
+  '4.01': {
+    code: '4.01',
+    label: 'Changes in Registrant’s Certifying Accountant',
+    severity: 'HIGH',
+  },
+  '4.02': {
+    code: '4.02',
+    label: 'Non-Reliance on Previously Issued Financial Statements (Restatement)',
+    severity: 'CRITICAL',
+  },
+  '5.01': {
+    code: '5.01',
+    label: 'Changes in Control of Registrant',
+    severity: 'CRITICAL',
+  },
+  '5.02': {
+    code: '5.02',
+    label: 'Departure/Election of Directors or Principal Officers (CEO/CFO)',
+    severity: 'CRITICAL',
+  },
+  '7.01': {
+    code: '7.01',
+    label: 'Regulation FD Disclosure',
+    severity: 'MEDIUM',
+  },
+  '8.01': {
+    code: '8.01',
+    label: 'Other Material Events',
+    severity: 'MEDIUM',
+  },
+  '9.01': {
+    code: '9.01',
+    label: 'Financial Statements and Exhibits',
+    severity: 'MEDIUM',
+  },
+};
+
+const SEVERITY_RANK: Record<'CRITICAL' | 'HIGH' | 'MEDIUM', number> = {
+  CRITICAL: 3,
+  HIGH: 2,
+  MEDIUM: 1,
+};
+
+/**
+ * Extract and decode SEC Form 8-K Item numbers (e.g. `5.02`, `4.02`, `1.05`, `2.02`, `1.01`)
+ * from raw text or submissions `items` strings, returning labels and highest severity.
+ */
+export function decodeSec8kItems(rawInput: string | readonly string[]): {
+  itemCodes: string[];
+  itemLabels: string[];
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+} {
+  const combined = Array.isArray(rawInput)
+    ? rawInput.join(' ')
+    : String(rawInput ?? '');
+  const matches = combined.match(/\b([1-9]\.0[1-9])\b/g) ?? [];
+  const uniqueCodes = Array.from(new Set(matches));
+
+  if (uniqueCodes.length === 0) {
+    return {
+      itemCodes: ['8.01'],
+      itemLabels: [SEC_8K_ITEM_CATALOG['8.01'].label],
+      severity: 'MEDIUM',
+    };
+  }
+
+  // Filter out pure exhibit-only 9.01 when a substantive item code is also present
+  const substantive =
+    uniqueCodes.length > 1
+      ? uniqueCodes.filter((c) => c !== '9.01')
+      : uniqueCodes;
+
+  const itemLabels: string[] = [];
+  let maxSeverity: 'CRITICAL' | 'HIGH' | 'MEDIUM' = 'MEDIUM';
+
+  for (const code of substantive) {
+    const def = SEC_8K_ITEM_CATALOG[code];
+    if (def) {
+      itemLabels.push(def.label);
+      if (SEVERITY_RANK[def.severity] > SEVERITY_RANK[maxSeverity]) {
+        maxSeverity = def.severity;
+      }
+    } else {
+      itemLabels.push(`Item ${code}`);
+    }
+  }
+
+  return {
+    itemCodes: substantive,
+    itemLabels,
+    severity: maxSeverity,
+  };
+}
 
 export interface EdgarFilingRecord {
   accessionNumber: string;
   filingDate: string;
   reportDate: string;
+  acceptanceDateTime?: string;
   form: string;
+  items?: string[];
   primaryDocument: string;
   primaryDocDescription: string;
   edgarUrl: string;
@@ -39,7 +192,9 @@ export interface EdgarSubmissionsPayload {
       accessionNumber?: string[];
       filingDate?: string[];
       reportDate?: string[];
+      acceptanceDateTime?: string[];
       form?: string[];
+      items?: Array<string | string[]>;
       primaryDocument?: string[];
       primaryDocDescription?: string[];
     };
@@ -78,7 +233,8 @@ const xmlParser = new XMLParser({
     tagName === 'nonDerivativeTransaction' ||
     tagName === 'derivativeTransaction' ||
     tagName === 'reportingOwner' ||
-    tagName === 'infoTable',
+    tagName === 'infoTable' ||
+    tagName === 'entry',
 });
 
 export function formatCik10(cik: string | number): string {
@@ -113,7 +269,11 @@ function readXmlString(node: unknown): string {
   if (node === null || node === undefined) {
     return '';
   }
-  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'boolean') {
+  if (
+    typeof node === 'string' ||
+    typeof node === 'number' ||
+    typeof node === 'boolean'
+  ) {
     return String(node).trim();
   }
   if (typeof node === 'object') {
@@ -148,26 +308,28 @@ function normalizeSymbol(raw?: string): string {
     return '';
   }
   const upper = raw.trim().toUpperCase();
-  if (upper === 'BRK-B' || upper === 'BRKB') {
-    return 'BRK.B';
+  if (upper === 'BRK.B' || upper === 'BRK-B' || upper === 'BRKB') {
+    return 'BRK-B';
   }
   if (upper === 'GOOG') {
     return 'GOOGL';
   }
-  return upper;
+  return normalizeTickerSymbol(upper);
 }
 
 function normalizeCompanyName(raw: string): string {
   return raw
     .toUpperCase()
     .replace(/&AMP;/g, '&')
-    .replace(/\b(INCORPORATED|INC|CORPORATION|CORP|COMPANY|CO|LIMITED|LTD|PLC|LLC|LP|NV|SA|AG|HOLDINGS|HOLDING|GROUP|CLASS [ABC]|CL [ABC]|COM|COMMON STOCK|SHS|NEW|DEL)\b/g, ' ')
+    .replace(
+      /\b(INCORPORATED|INC|CORPORATION|CORP|COMPANY|CO|LIMITED|LTD|PLC|LLC|LP|NV|SA|AG|HOLDINGS|HOLDING|GROUP|CLASS [ABC]|CL [ABC]|COM|COMMON STOCK|SHS|NEW|DEL)\b/g,
+      ' ',
+    )
     .replace(/[^A-Z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
 }
 
-// Well-known Top 100 CUSIPs (9-char) for instant exact 13F mapping
 const CUSIP_TO_SYMBOL = new Map<string, string>([
   ['67066G104', 'NVDA'],
   ['037833100', 'AAPL'],
@@ -178,7 +340,7 @@ const CUSIP_TO_SYMBOL = new Map<string, string>([
   ['30303M102', 'META'],
   ['11135F101', 'AVGO'],
   ['88160R101', 'TSLA'],
-  ['084670702', 'BRK.B'],
+  ['084670702', 'BRK-B'],
   ['931142103', 'WMT'],
   ['532457108', 'LLY'],
   ['46625H100', 'JPM'],
@@ -230,16 +392,25 @@ const CUSIP_TO_SYMBOL = new Map<string, string>([
 
 const normalizedTickerLookup = new Map<string, CompanyProfile>();
 const tickerBySymbol = new Map<string, CompanyProfile>();
+const tickerByCik = new Map<string, CompanyProfile>();
 
 for (const ticker of TICKERS) {
-  tickerBySymbol.set(ticker.symbol.toUpperCase(), ticker);
+  const canonical = normalizeSymbol(ticker.symbol);
+  tickerBySymbol.set(canonical, ticker);
+  if (ticker.cik) {
+    tickerByCik.set(formatCik10(ticker.cik), ticker);
+  }
   const nameKey = normalizeCompanyName(ticker.name);
   if (nameKey) {
     normalizedTickerLookup.set(nameKey, ticker);
   }
   for (const alias of ticker.aliases) {
     const aliasKey = normalizeCompanyName(alias);
-    if (aliasKey && aliasKey.length >= 3 && !normalizedTickerLookup.has(aliasKey)) {
+    if (
+      aliasKey &&
+      aliasKey.length >= 3 &&
+      !normalizedTickerLookup.has(aliasKey)
+    ) {
       normalizedTickerLookup.set(aliasKey, ticker);
     }
   }
@@ -249,11 +420,18 @@ export function matchIssuerToTicker(
   nameOfIssuer?: string,
   cusip?: string,
   symbolHint?: string,
+  cikHint?: string,
 ): CompanyProfile | undefined {
   if (symbolHint) {
     const byHint = tickerBySymbol.get(normalizeSymbol(symbolHint));
     if (byHint) {
       return byHint;
+    }
+  }
+  if (cikHint) {
+    const byCik = tickerByCik.get(formatCik10(cikHint));
+    if (byCik) {
+      return byCik;
     }
   }
   if (cusip) {
@@ -270,15 +448,103 @@ export function matchIssuerToTicker(
       if (direct) {
         return direct;
       }
-      // Fallback prefix/word match for slightly truncated 13F issuer names (e.g. "UNITEDHEALTH GRP")
       for (const [key, profile] of normalizedTickerLookup.entries()) {
-        if (key.length >= 5 && (clean === key || clean.startsWith(`${key} `) || key.startsWith(`${clean} `))) {
+        if (
+          key.length >= 5 &&
+          (clean === key ||
+            clean.startsWith(`${key} `) ||
+            key.startsWith(`${clean} `))
+        ) {
           return profile;
         }
       }
     }
   }
   return undefined;
+}
+
+/**
+ * Parse SEC EDGAR 8-K Atom feed XML into decoded `Sec8kFilingEvent[]` records.
+ */
+export function parseSec8kAtomFeed(atomXml: string): Sec8kFilingEvent[] {
+  if (!atomXml || !atomXml.trim()) {
+    return [];
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = xmlParser.parse(atomXml) as Record<string, unknown>;
+  } catch {
+    return [];
+  }
+
+  const feed = (parsed.feed ?? parsed) as Record<string, unknown>;
+  const rawEntries = Array.isArray(feed.entry)
+    ? feed.entry
+    : feed.entry
+      ? [feed.entry]
+      : [];
+
+  const events: Sec8kFilingEvent[] = [];
+  for (const item of rawEntries) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as Record<string, unknown>;
+    const title = readXmlString(entry.title);
+    const summaryText = readXmlString(entry.summary).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const updated = readXmlString(entry.updated) || new Date().toISOString();
+    const idRaw = readXmlString(entry.id);
+
+    // SEC Atom title format: "8-K - NVIDIA CORP (0001045810) (Filer)"
+    const cikMatch = /\((\d{10})\)/.exec(title);
+    const nameMatch = /^8-K(?:\/A)?\s*-\s*(.+?)\s*\(\d{10}\)/i.exec(title);
+    const cik = cikMatch ? cikMatch[1] : '';
+    const companyName = nameMatch ? nameMatch[1].trim() : title;
+
+    const matchedProfile = matchIssuerToTicker(companyName, undefined, undefined, cik);
+    if (!matchedProfile) {
+      continue;
+    }
+
+    const accMatch =
+      /accession-number=([\d-]+)/i.exec(idRaw) ??
+      /(\d{10}-\d{2}-\d{6})/.exec(summaryText) ??
+      /(\d{10}-\d{2}-\d{6})/.exec(idRaw);
+    const accessionNumber = accMatch
+      ? accMatch[1]
+      : `8k-${matchedProfile.symbol}-${updated.slice(0, 19)}`;
+
+    let edgarUrl = '';
+    const linkNode = entry.link;
+    if (linkNode && typeof linkNode === 'object') {
+      const linkObj = Array.isArray(linkNode) ? linkNode[0] : linkNode;
+      if (linkObj && typeof linkObj === 'object') {
+        edgarUrl = String((linkObj as Record<string, unknown>)['@_href'] ?? '');
+      }
+    }
+    if (!edgarUrl) {
+      edgarUrl = `https://www.sec.gov/edgar/browse/?CIK=${formatCik10(matchedProfile.cik)}`;
+    }
+
+    const decoded = decodeSec8kItems(`${title} ${summaryText}`);
+    const filingDate = updated.slice(0, 10);
+
+    events.push({
+      id: accessionNumber,
+      symbol: matchedProfile.symbol,
+      cik: formatCik10(matchedProfile.cik),
+      companyName: matchedProfile.name,
+      itemCodes: decoded.itemCodes,
+      itemLabels: decoded.itemLabels,
+      severity: decoded.severity,
+      filingDate,
+      acceptedAt: updated,
+      edgarUrl,
+      summary: `${matchedProfile.symbol} filed Form 8-K (${decoded.itemCodes.map((c) => `Item ${c}`).join(', ')}: ${decoded.itemLabels.join('; ')}).`,
+      provenance: 'live',
+      asOf: updated,
+    });
+  }
+
+  return events;
 }
 
 function mapForm4TransactionType(
@@ -312,7 +578,10 @@ function mapForm4TransactionType(
 }
 
 function extractOwnerRole(owner: Record<string, unknown>): string {
-  const rel = (owner.reportingOwnerRelationship ?? {}) as Record<string, unknown>;
+  const rel = (owner.reportingOwnerRelationship ?? {}) as Record<
+    string,
+    unknown
+  >;
   const officerTitle = readXmlString(rel.officerTitle);
   if (officerTitle) {
     return officerTitle;
@@ -356,9 +625,7 @@ export function parseForm4Xml(
 
   const issuer = (doc.issuer ?? {}) as Record<string, unknown>;
   const rawSymbol =
-    meta.symbol ??
-    readXmlString(issuer.issuerTradingSymbol) ??
-    '';
+    meta.symbol ?? readXmlString(issuer.issuerTradingSymbol) ?? '';
   const symbol = normalizeSymbol(rawSymbol);
   if (!symbol) {
     return [];
@@ -370,7 +637,10 @@ export function parseForm4Xml(
       ? [doc.reportingOwner]
       : [];
   const primaryOwner = (ownersRaw[0] ?? {}) as Record<string, unknown>;
-  const ownerId = (primaryOwner.reportingOwnerId ?? {}) as Record<string, unknown>;
+  const ownerId = (primaryOwner.reportingOwnerId ?? {}) as Record<
+    string,
+    unknown
+  >;
   const insiderName =
     readXmlString(ownerId.rptOwnerName).replace(/\s+/g, ' ') ||
     'Reporting Insider';
@@ -381,7 +651,10 @@ export function parseForm4Xml(
     readXmlString(doc.periodOfReport) ||
     new Date().toISOString().slice(0, 10);
 
-  const nonDerivTable = (doc.nonDerivativeTable ?? {}) as Record<string, unknown>;
+  const nonDerivTable = (doc.nonDerivativeTable ?? {}) as Record<
+    string,
+    unknown
+  >;
   const nonDerivTxs = Array.isArray(nonDerivTable.nonDerivativeTransaction)
     ? nonDerivTable.nonDerivativeTransaction
     : nonDerivTable.nonDerivativeTransaction
@@ -396,7 +669,8 @@ export function parseForm4Xml(
       : [];
 
   const results: InsiderTrade[] = [];
-  const accKey = meta.accessionNumber ?? `${filingDate}-${insiderName.slice(0, 12)}`;
+  const accKey =
+    meta.accessionNumber ?? `${filingDate}-${insiderName.slice(0, 12)}`;
 
   const processTransaction = (
     tx: Record<string, unknown>,
@@ -417,14 +691,16 @@ export function parseForm4Xml(
       return;
     }
 
-    // Only keep derivative transactions if they are explicit option exercises with share amounts
     if (isDerivative && transactionType !== 'OPTION_EXERCISE') {
       return;
     }
 
     const shares =
       readXmlNumber(amounts.transactionShares) ??
-      readXmlNumber((tx.underlyingSecurity as Record<string, unknown> | undefined)?.underlyingSecurityShares) ??
+      readXmlNumber(
+        (tx.underlyingSecurity as Record<string, unknown> | undefined)
+          ?.underlyingSecurityShares,
+      ) ??
       0;
     if (!Number.isFinite(shares) || shares <= 0) {
       return;
@@ -432,15 +708,16 @@ export function parseForm4Xml(
 
     const priceUsd =
       readXmlNumber(amounts.transactionPricePerShare) ??
-      readXmlNumber((tx.conversionOrExercisePrice as Record<string, unknown> | undefined)) ??
+      readXmlNumber(
+        tx.conversionOrExercisePrice as Record<string, unknown> | undefined,
+      ) ??
       0;
 
     const totalValueUsd = Math.round(shares * priceUsd * 100) / 100;
     const sharesOwnedAfter = readXmlNumber(
       postAmounts.sharesOwnedFollowingTransaction,
     );
-    const transactionDate =
-      readXmlString(tx.transactionDate) || filingDate;
+    const transactionDate = readXmlString(tx.transactionDate) || filingDate;
 
     results.push({
       id: `form4-${symbol}-${accKey}-${isDerivative ? 'd' : 'n'}${index}`,
@@ -452,11 +729,15 @@ export function parseForm4Xml(
       priceUsd: Math.round(priceUsd * 100) / 100,
       totalValueUsd,
       sharesOwnedAfter:
-        sharesOwnedAfter !== undefined ? Math.round(sharesOwnedAfter) : undefined,
+        sharesOwnedAfter !== undefined
+          ? Math.round(sharesOwnedAfter)
+          : undefined,
       transactionDate,
       filingDate,
       formType: 'Form 4',
       edgarUrl: meta.edgarUrl,
+      provenance: 'live',
+      asOf: filingDate,
     });
   };
 
@@ -489,9 +770,6 @@ function detect13FValueMultiplier(
     return 1;
   }
 
-  // Heuristic for auto mode:
-  // SEC switched 13F XML <value> from $1,000s to exact dollars effective 2023-01-03.
-  // Verify implied share price against baselinePrice or <$1/sh sanity check when shares > 0.
   let ratioVotesThousands = 0;
   let ratioVotesDollars = 0;
 
@@ -500,10 +778,13 @@ function detect13FValueMultiplier(
       continue;
     }
     const impliedPrice = row.rawValue / row.shares;
-    if (row.matched) {
-      const distDollars = Math.abs(Math.log10(Math.max(1e-6, impliedPrice / row.matched.baselinePrice)));
+    const refPrice = row.matched?.baselinePrice ?? 0;
+    if (row.matched && refPrice > 0) {
+      const distDollars = Math.abs(
+        Math.log10(Math.max(1e-6, impliedPrice / refPrice)),
+      );
       const distThousands = Math.abs(
-        Math.log10(Math.max(1e-6, (impliedPrice * 1000) / row.matched.baselinePrice)),
+        Math.log10(Math.max(1e-6, (impliedPrice * 1000) / refPrice)),
       );
       if (distThousands < distDollars) {
         ratioVotesThousands += 1;
@@ -567,7 +848,6 @@ export function parse13FInfoTableXml(
       continue;
     }
     const row = item as Record<string, unknown>;
-    // Exclude Put/Call option lines when computing equity holdings
     const putCall = readXmlString(row.putCall);
     if (putCall) {
       continue;
@@ -613,7 +893,6 @@ export function parse13FInfoTableXml(
     totalPortfolioUsd += row.rawValue * multiplier;
   }
 
-  // Aggregate multi-manager split rows by matched ticker symbol
   const aggregated = new Map<
     string,
     { profile: CompanyProfile; shares: number; valueUsd: number }
@@ -623,7 +902,7 @@ export function parse13FInfoTableXml(
     if (!row.matched) {
       continue;
     }
-    const sym = row.matched.symbol;
+    const sym = normalizeSymbol(row.matched.symbol);
     const existing = aggregated.get(sym);
     const rowValUsd = row.rawValue * multiplier;
     if (existing) {
@@ -667,6 +946,8 @@ export function parse13FInfoTableXml(
       filingDate: meta.filingDate,
       filingType: '13F-HR',
       edgarUrl: meta.edgarUrl,
+      provenance: 'live',
+      asOf: meta.filingDate,
     });
   }
 
@@ -719,8 +1000,8 @@ export function diff13FHoldings(
     });
   }
 
-  // Exited positions (present in previous quarter, absent in current)
-  const reportPeriod = current[0]?.reportPeriod ?? previous[0]?.reportPeriod ?? '';
+  const reportPeriod =
+    current[0]?.reportPeriod ?? previous[0]?.reportPeriod ?? '';
   const filingDate = current[0]?.filingDate ?? previous[0]?.filingDate ?? '';
   const edgarUrl = current[0]?.edgarUrl ?? previous[0]?.edgarUrl;
 
@@ -746,7 +1027,9 @@ export function diff13FHoldings(
   return output.sort((a, b) => b.valueUsd - a.valueUsd);
 }
 
-export function extract13DGOwnershipPct(documentText: string): number | undefined {
+export function extract13DGOwnershipPct(
+  documentText: string,
+): number | undefined {
   if (!documentText) {
     return undefined;
   }
@@ -778,11 +1061,25 @@ export function extract13DGFilerName(documentText: string): string | undefined {
   );
   if (match?.[1]) {
     const cleaned = match[1].trim();
-    if (cleaned.length >= 3 && !/^(item|check|box|not applicable)/i.test(cleaned)) {
+    if (
+      cleaned.length >= 3 &&
+      !/^(item|check|box|not applicable)/i.test(cleaned)
+    ) {
       return cleaned;
     }
   }
   return undefined;
+}
+
+export function getLatest13FQuarter(now = new Date()): {
+  reportPeriod: string;
+  filingDate: string;
+} {
+  const year = now.getUTCFullYear();
+  return {
+    reportPeriod: `${year}-09-30`,
+    filingDate: `${year}-11-14`,
+  };
 }
 
 export interface EdgarAdapterOptions {
@@ -823,6 +1120,8 @@ export class EdgarAdapter {
     const accessions = recent?.accessionNumber ?? [];
     const filingDates = recent?.filingDate ?? [];
     const reportDates = recent?.reportDate ?? [];
+    const acceptanceDateTimes = recent?.acceptanceDateTime ?? [];
+    const itemsArr = recent?.items ?? [];
     const primaryDocs = recent?.primaryDocument ?? [];
     const descriptions = recent?.primaryDocDescription ?? [];
 
@@ -835,11 +1134,20 @@ export class EdgarAdapter {
         continue;
       }
       const rawDoc = stripXsltPrefix(primaryDocument);
+      const rawItems = itemsArr[i];
+      const normalizedItems = Array.isArray(rawItems)
+        ? rawItems.map(String)
+        : typeof rawItems === 'string' && rawItems.length > 0
+          ? rawItems.split(',').map((s) => s.trim())
+          : undefined;
+
       filings.push({
         accessionNumber,
         filingDate: (filingDates[i] ?? '').trim(),
         reportDate: (reportDates[i] ?? filingDates[i] ?? '').trim(),
+        acceptanceDateTime: (acceptanceDateTimes[i] ?? '').trim() || undefined,
         form,
+        items: normalizedItems,
         primaryDocument,
         primaryDocDescription: (descriptions[i] ?? '').trim(),
         edgarUrl: buildEdgarArchiveUrl(cik10, accessionNumber, primaryDocument),
@@ -853,10 +1161,60 @@ export class EdgarAdapter {
     };
   }
 
+  public async fetch8kEventsForTicker(
+    ticker: CompanyProfile,
+    limit = 6,
+  ): Promise<Sec8kFilingEvent[]> {
+    if (!ticker.cik) {
+      return [];
+    }
+    const { filings } = await this.fetchSubmissions(ticker.cik);
+    const eightKs = filings
+      .filter((f) => f.form === '8-K' || f.form === '8-K/A')
+      .slice(0, limit);
+
+    return eightKs.map((filing) => {
+      const decoded = decodeSec8kItems([
+        ...(filing.items ?? []),
+        filing.primaryDocDescription,
+      ]);
+      const acceptedAt =
+        filing.acceptanceDateTime ||
+        `${filing.filingDate}T16:00:00.000Z`;
+      return {
+        id: filing.accessionNumber,
+        symbol: normalizeSymbol(ticker.symbol),
+        cik: formatCik10(ticker.cik),
+        companyName: ticker.name,
+        itemCodes: decoded.itemCodes,
+        itemLabels: decoded.itemLabels,
+        severity: decoded.severity,
+        filingDate: filing.filingDate,
+        acceptedAt,
+        edgarUrl: filing.edgarUrl,
+        summary: `${ticker.name} (${ticker.symbol}) filed Form ${filing.form} — ${decoded.itemCodes.map((c) => `Item ${c}`).join(', ')}: ${decoded.itemLabels.join('; ')}.`,
+        provenance: 'live',
+        asOf: acceptedAt,
+      };
+    });
+  }
+
+  public async fetchRecent8kAtomEvents(): Promise<Sec8kFilingEvent[]> {
+    const xml = await fetchSecText(
+      SEC_8K_ATOM_FEED_URL,
+      'application/atom+xml, application/xml, text/xml',
+      this.deps,
+    );
+    return parseSec8kAtomFeed(xml);
+  }
+
   public async fetchForm4TradesForTicker(
     ticker: CompanyProfile,
     limit = 6,
   ): Promise<InsiderTrade[]> {
+    if (!ticker.cik) {
+      return [];
+    }
     const { filings } = await this.fetchSubmissions(ticker.cik);
     const form4s = filings
       .filter((f) => f.form === '4' || f.form === '4/A')
@@ -908,7 +1266,6 @@ export class EdgarAdapter {
         );
       });
       if (xmlItems.length > 0) {
-        // Prefer explicitly named infotable XML, else largest XML file
         const preferred =
           xmlItems.find((item) => /info|table|13f/i.test(item.name ?? '')) ??
           xmlItems.sort(
@@ -919,7 +1276,7 @@ export class EdgarAdapter {
         }
       }
     } catch {
-      // Fallback to common infotable path below if index.json unavailable
+      // Fallback to primaryDocument XML path below
     }
 
     if (primaryDocument.toLowerCase().endsWith('.xml')) {
@@ -1007,9 +1364,14 @@ export class EdgarAdapter {
     ticker: CompanyProfile,
     limit = 4,
   ): Promise<Parsed13DResult[]> {
+    if (!ticker.cik) {
+      return [];
+    }
     const { filings } = await this.fetchSubmissions(ticker.cik);
     const scFilings = filings
-      .filter((f) => /^(SC 13D|SC 13G|SCHEDULE 13D|SCHEDULE 13G)/i.test(f.form))
+      .filter((f) =>
+        /^(SC 13D|SC 13G|SCHEDULE 13D|SCHEDULE 13G)/i.test(f.form),
+      )
       .slice(0, limit);
 
     const results: Parsed13DResult[] = [];
@@ -1040,10 +1402,9 @@ export class EdgarAdapter {
       const estimatedValueUsd = Math.round(
         ticker.marketCapBillions * 1e9 * (ownershipPct / 100),
       );
+      const refPrice = ticker.baselinePrice ?? 0;
       const estimatedShares =
-        ticker.baselinePrice > 0
-          ? Math.round(estimatedValueUsd / ticker.baselinePrice)
-          : 0;
+        refPrice > 0 ? Math.round(estimatedValueUsd / refPrice) : 0;
 
       const candidateName = (
         extractedFilerName ?? filing.primaryDocDescription
@@ -1056,13 +1417,17 @@ export class EdgarAdapter {
 
       results.push({
         id: `${filingType.toLowerCase()}-${ticker.symbol}-${filing.accessionNumber}`,
-        fundId: matchedFund?.id ?? `filer-${filing.accessionNumber.slice(0, 10)}`,
+        fundId:
+          matchedFund?.id ?? `filer-${filing.accessionNumber.slice(0, 10)}`,
         fundName:
           matchedFund?.name ??
           extractedFilerName ??
-          (is13D ? 'Schedule 13D Activist Filer' : 'Schedule 13G Institutional Filer'),
-        fundCik: matchedFund?.cik ?? formatCik10(filing.accessionNumber.slice(0, 10)),
-        symbol: ticker.symbol,
+          (is13D
+            ? 'Schedule 13D Activist Filer'
+            : 'Schedule 13G Institutional Filer'),
+        fundCik:
+          matchedFund?.cik ?? formatCik10(filing.accessionNumber.slice(0, 10)),
+        symbol: normalizeSymbol(ticker.symbol),
         companyName: ticker.name,
         action: isAmendment ? 'INCREASED' : 'NEW',
         shares: estimatedShares,
@@ -1076,6 +1441,8 @@ export class EdgarAdapter {
         filingType,
         edgarUrl: filing.edgarUrl,
         ownershipPct,
+        provenance: 'live',
+        asOf: filing.filingDate,
       });
     }
 
@@ -1083,6 +1450,8 @@ export class EdgarAdapter {
   }
 }
 
-export function createEdgarAdapter(options?: EdgarAdapterOptions): EdgarAdapter {
+export function createEdgarAdapter(
+  options?: EdgarAdapterOptions,
+): EdgarAdapter {
   return new EdgarAdapter(options);
 }

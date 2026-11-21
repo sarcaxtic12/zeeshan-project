@@ -1,34 +1,98 @@
-import type { FxRate, MarketStatusInfo, Quote } from './market.js';
-import type { NewsCluster } from './news.js';
-import type { AlertEvent } from './user.js';
+import type {
+  FxRate,
+  MacroQuote,
+  MarketStatusInfo,
+  PriceAnomalyEvent,
+  Quote,
+} from './market.js';
+import type {
+  NewsCluster,
+  NewsTriageRecord,
+  PendingTriageCard,
+} from './news.js';
+import type {
+  AlertEvent,
+  GeminiQuotaStatus,
+  ServerHealthMetrics,
+} from './user.js';
+
+export type StateSyncDomain =
+  | 'watchlist'
+  | 'portfolio'
+  | 'settings'
+  | 'topics'
+  | 'calendar'
+  | 'noise_blocklist';
 
 export type WsServerMessage =
   | {
-      type: 'quote_update';
+      type: 'quote';
       timestamp: string;
-      quotes: Quote[];
+      data: Quote[];
     }
   | {
-      type: 'fx_update';
+      type: 'fx';
       timestamp: string;
-      fx: FxRate;
+      data: FxRate;
     }
   | {
-      type: 'news_available';
+      type: 'macro';
+      timestamp: string;
+      data: MacroQuote[];
+    }
+  | {
+      type: 'news';
       timestamp: string;
       count: number;
       tickers: string[];
       latestClusters?: NewsCluster[];
     }
   | {
-      type: 'alert_triggered';
+      type: 'triage_pending';
       timestamp: string;
-      alert: AlertEvent;
+      data: PendingTriageCard;
+    }
+  | {
+      type: 'triage_complete';
+      timestamp: string;
+      data: NewsTriageRecord;
+    }
+  | {
+      type: 'anomaly';
+      timestamp: string;
+      data: PriceAnomalyEvent;
+    }
+  | {
+      type: 'alert';
+      timestamp: string;
+      data: AlertEvent;
+    }
+  | {
+      type: 'state_sync';
+      timestamp: string;
+      domain: StateSyncDomain;
+    }
+  | {
+      type: 'quota_update';
+      timestamp: string;
+      data: GeminiQuotaStatus;
     }
   | {
       type: 'market_status';
       timestamp: string;
-      status: MarketStatusInfo;
+      data: MarketStatusInfo;
+    }
+  | {
+      type: 'server_health';
+      timestamp: string;
+      data: Pick<
+        ServerHealthMetrics,
+        | 'ok'
+        | 'memoryRssBytes'
+        | 'discordConnected'
+        | 'uptimeSec'
+        | 'checkedAt'
+      >;
     }
   | {
       type: 'heartbeat';

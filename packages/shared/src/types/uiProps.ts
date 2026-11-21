@@ -1,29 +1,29 @@
+import type { CalendarEvent } from './calendar.js';
 import type { ChatCitation, ScreenContextSnapshot } from './chat.js';
 import type {
+  BubbleMarketStock,
+  ChartCatalystMarker,
   ChartRange,
   CompareResponse,
-  HeatmapSector,
   HistoryResponse,
 } from './market.js';
 import type {
+  CatalystType,
+  CriticalSeverity,
   ImpactTag,
   NewsCluster,
+  NewsTriageRecord,
   SentimentLabel,
   SentimentResponse,
+  TriageFeedbackAction,
 } from './news.js';
 import type {
-  AnalystConsensus,
-  CatalystMarker,
-  LongTermBandPoint,
-  ShortTermTrajectory,
-} from './projections.js';
-import type {
-  CongressTrade,
   FundProfile,
   InsiderTrade,
   InstitutionalHolding,
+  Sec8kFilingEvent,
 } from './smartMoney.js';
-import type { CurrencyCode } from './user.js';
+import type { CurrencyCode, PortfolioSummary } from './user.js';
 
 export interface HistoricalChartProps {
   symbol: string;
@@ -37,30 +37,22 @@ export interface HistoricalChartProps {
   showSma50?: boolean;
   showSma200?: boolean;
   showDrawdowns?: boolean;
+  showCatalystMarkers?: boolean;
+  catalysts?: ChartCatalystMarker[];
+  onSelectCatalyst?: (catalyst: ChartCatalystMarker) => void;
   compareData?: CompareResponse | null;
   compareSymbols?: string[];
   onToggleCompareSymbol?: (symbol: string) => void;
   isLoading?: boolean;
 }
 
-export interface ShortTermTrajectoryChartProps {
-  symbol: string;
-  trajectory?: ShortTermTrajectory | null;
+export interface BubbleMarketMapSharedProps {
+  stocks: BubbleMarketStock[];
   primaryCurrency: CurrencyCode;
   fxRate: number;
-  disclaimer: string;
-  onSelectCatalyst?: (catalyst: CatalystMarker) => void;
-  isLoading?: boolean;
-}
-
-export interface LongTermProjectionChartProps {
-  symbol: string;
-  currentPriceUsd: number;
-  bands: LongTermBandPoint[];
-  analystConsensus?: AnalystConsensus | null;
-  primaryCurrency: CurrencyCode;
-  fxRate: number;
-  disclaimer: string;
+  grouping?: 'all' | 'watchlist' | 'sector';
+  onGroupingChange?: (grouping: 'all' | 'watchlist' | 'sector') => void;
+  onSelectTicker: (symbol: string) => void;
   isLoading?: boolean;
 }
 
@@ -72,10 +64,18 @@ export interface SentimentPanelProps {
   isLoading?: boolean;
 }
 
-export interface SectorHeatmapProps {
-  sectors: HeatmapSector[];
-  primaryCurrency: CurrencyCode;
-  onSelectTicker: (symbol: string) => void;
+export interface NewsRadarProps {
+  items: NewsTriageRecord[];
+  selectedSeverity?: CriticalSeverity | 'ALL';
+  selectedCatalyst?: CatalystType | 'ALL';
+  watchlistOnly?: boolean;
+  onFilterChange?: (filters: {
+    severity?: CriticalSeverity | 'ALL';
+    catalyst?: CatalystType | 'ALL';
+    watchlistOnly?: boolean;
+  }) => void;
+  onFeedback?: (triageId: string, action: TriageFeedbackAction) => void;
+  onSelectTicker?: (symbol: string) => void;
   isLoading?: boolean;
 }
 
@@ -97,6 +97,12 @@ export interface NewsFeedProps {
   isLoading?: boolean;
 }
 
+export interface Sec8kTableProps {
+  events: Sec8kFilingEvent[];
+  onSelectTicker?: (symbol: string) => void;
+  isLoading?: boolean;
+}
+
 export interface InstitutionalTableProps {
   holdings: InstitutionalHolding[];
   lagNotice: string;
@@ -111,16 +117,22 @@ export interface InsiderTableProps {
   isLoading?: boolean;
 }
 
-export interface CongressTableProps {
-  trades: CongressTrade[];
-  onSelectTicker?: (symbol: string) => void;
-  onSelectPolitician?: (politician: string) => void;
-  isLoading?: boolean;
-}
-
 export interface FundPortfolioChartProps {
   fund: FundProfile;
   holdings: InstitutionalHolding[];
+  onSelectTicker?: (symbol: string) => void;
+  isLoading?: boolean;
+}
+
+export interface PortfolioOverviewProps {
+  summary: PortfolioSummary;
+  primaryCurrency: CurrencyCode;
+  onSelectTicker?: (symbol: string) => void;
+  isLoading?: boolean;
+}
+
+export interface CalendarCountdownProps {
+  events: CalendarEvent[];
   onSelectTicker?: (symbol: string) => void;
   isLoading?: boolean;
 }

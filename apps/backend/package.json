@@ -1,6 +1,6 @@
 {
   "name": "@meridian/backend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,20 +9,21 @@
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "backfill": "tsx src/scripts/backfill.ts"
+    "backfill": "tsx src/scripts/backfill.ts",
+    "backfill:force": "tsx src/scripts/backfill.ts --force",
+    "backup:db": "tsx src/scripts/backup.ts"
   },
   "dependencies": {
     "@google/genai": "^0.14.1",
     "@meridian/shared": "*",
+    "@resvg/resvg-js": "^2.6.2",
     "cors": "^2.8.5",
+    "discord.js": "^14.18.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "fast-xml-parser": "^4.5.1",
     "helmet": "^8.0.0",
-    "ioredis": "^5.4.2",
-    "pg": "^8.13.1",
-    "web-push": "^3.6.7",
     "ws": "^8.18.0",
     "zod": "^3.24.1"
   },
@@ -30,9 +31,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.5",
-    "@types/pg": "^8.11.10",
     "@types/supertest": "^6.0.2",
-    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.5.14",
     "supertest": "^7.0.0",
     "tsx": "^4.19.2",

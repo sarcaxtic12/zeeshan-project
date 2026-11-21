@@ -2,19 +2,22 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const apiOrigin = process.env.VITE_API_ORIGIN || 'http://127.0.0.1:4100';
+const wsOrigin = apiOrigin.replace(/^http/i, 'ws');
+
 export default defineConfig({
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'pwa-192.png', 'pwa-512.png', 'sw-push.js'],
+      includeAssets: ['favicon.svg', 'pwa-192.png', 'pwa-512.png'],
       manifest: {
-        name: 'Meridian — Market Intelligence & AI Research',
+        name: 'Meridian V2 — Personal Market Intelligence & News Sentinel',
         short_name: 'Meridian',
         description:
-          'Institutional-grade live equities, dual USD/CAD pricing, multi-source news sentiment, smart money filings, and AI research.',
-        theme_color: '#0B0C0E',
-        background_color: '#0B0C0E',
+          'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and Liquid Glass PWA.',
+        theme_color: '#F6F8FB',
+        background_color: '#F6F8FB',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
@@ -41,7 +44,6 @@ export default defineConfig({
         ],
       },
       workbox: {
-        importScripts: ['/sw-push.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
@@ -53,7 +55,7 @@ export default defineConfig({
               !url.pathname.startsWith('/api/chat/stream'),
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'meridian-api-cache',
+              cacheName: 'meridian-v2-api-cache',
               expiration: {
                 maxEntries: 160,
                 maxAgeSeconds: 60 * 60 * 24,
@@ -71,11 +73,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:4000',
+        target: apiOrigin,
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://localhost:4000',
+        target: wsOrigin,
         ws: true,
         changeOrigin: true,
       },
@@ -98,7 +100,11 @@ export default defineConfig({
             '@tanstack/react-query',
             '@tanstack/react-virtual',
           ],
-          'vendor-dnd': ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
+          'vendor-dnd': [
+            '@dnd-kit/core',
+            '@dnd-kit/sortable',
+            '@dnd-kit/utilities',
+          ],
           'vendor-markdown': ['react-markdown', 'remark-gfm'],
           'vendor-icons': ['lucide-react'],
         },

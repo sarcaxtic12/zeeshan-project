@@ -1,48 +1,54 @@
-import type { AppConfig } from '../../config.js';
-import { FallbackNewsAdapter } from './fallback.js';
 import { FinnhubNewsAdapter } from './finnhubNews.js';
-import { MarketauxNewsAdapter } from './marketaux.js';
-import { RssNewsAdapter } from './rss.js';
-import type { NewsFetchOptions, NewsSourceAdapter, RawNewsItem } from './types.js';
+import { RssNewsAdapter, type RssAdapterOptions } from './rss.js';
+import type {
+  FeedEtagCacheProvider,
+  NewsAdapterConfigLike,
+  NewsFetchOptions,
+  NewsSourceAdapter,
+  RawNewsItem,
+} from './types.js';
 
 export * from './types.js';
 export * from './rss.js';
 export * from './finnhubNews.js';
-export * from './marketaux.js';
 export * from './social.js';
-export * from './fallback.js';
 
 export interface NewsAggregatorOptions {
   adapters?: NewsSourceAdapter[];
-  fallbackAdapter?: NewsSourceAdapter;
-  supplementWithFallback?: boolean;
+  etagCache?: FeedEtagCacheProvider;
+  rssOptions?: RssAdapterOptions;
 }
 
 export interface AggregatedNewsResult {
   items: RawNewsItem[];
   sourcesUsed: string[];
-  usedFallback: boolean;
+  usedFallback: false;
 }
 
+/**
+ * Aggregates live-only financial news sources (Conditional RSS, Dynamic Google News RSS,
+ * Yahoo per-ticker RSS, SEC EDGAR 8-K Atom, and optional free Finnhub News).
+ * Strict Zero-Fake-Data Policy: never mixes fabricated fallback headlines into feeds.
+ */
 export class NewsSourceAggregator {
   private readonly liveAdapters: NewsSourceAdapter[];
-  private readonly fallbackAdapter: NewsSourceAdapter;
-  private readonly supplementWithFallback: boolean;
 
-  constructor(config: AppConfig, options: NewsAggregatorOptions = {}) {
+  constructor(
+    config: NewsAdapterConfigLike,
+    options: NewsAggregatorOptions = {},
+  ) {
     if (options.adapters) {
       this.liveAdapters = options.adapters.filter((a) => a.isEnabled(config));
     } else {
       const candidates: NewsSourceAdapter[] = [
-        new RssNewsAdapter(config),
+        new RssNewsAdapter(config, {
+          etagCache: options.etagCache,
+          ...options.rssOptions,
+        }),
         new FinnhubNewsAdapter(config),
-        new MarketauxNewsAdapter(config),
       ];
       this.liveAdapters = candidates.filter((a) => a.isEnabled(config));
     }
-
-    this.fallbackAdapter = options.fallbackAdapter ?? new FallbackNewsAdapter();
-    this.supplementWithFallback = options.supplementWithFallback ?? true;
   }
 
   async fetchAll(options: NewsFetchOptions = {}): Promise<AggregatedNewsResult> {
@@ -55,44 +61,31 @@ export class NewsSourceAggregator {
 
     const liveItems: RawNewsItem[] = [];
     const sourcesUsed: string[] = [];
+    const seenUrls = new Set<string>();
 
     for (const outcome of settled) {
       if (outcome.status === 'fulfilled' && outcome.value.items.length > 0) {
-        liveItems.push(...outcome.value.items);
         sourcesUsed.push(outcome.value.name);
-      }
-    }
-
-    let usedFallback = false;
-    const combined = [...liveItems];
-
-    if (liveItems.length === 0 || this.supplementWithFallback) {
-      const fallbackItems = await this.fallbackAdapter.fetchNews(options);
-      if (fallbackItems.length > 0) {
-        usedFallback = liveItems.length === 0;
-        const existingUrls = new Set(combined.map((i) => i.url));
-        for (const item of fallbackItems) {
-          if (!existingUrls.has(item.url)) {
-            combined.push(item);
-            existingUrls.add(item.url);
+        for (const item of outcome.value.items) {
+          const cleanUrl = item.url.trim();
+          if (!seenUrls.has(cleanUrl)) {
+            seenUrls.add(cleanUrl);
+            liveItems.push(item);
           }
-        }
-        if (usedFallback) {
-          sourcesUsed.push(this.fallbackAdapter.name);
         }
       }
     }
 
     return {
-      items: combined,
+      items: liveItems,
       sourcesUsed,
-      usedFallback,
+      usedFallback: false,
     };
   }
 }
 
 export function createNewsAggregator(
-  config: AppConfig,
+  config: NewsAdapterConfigLike,
   options?: NewsAggregatorOptions,
 ): NewsSourceAggregator {
   return new NewsSourceAggregator(config, options);

@@ -1,45 +1,77 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  BellOff,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Layers,
+  Radar,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react';
 import type {
+  CatalystType,
+  CriticalSeverity,
+  DataProvenance,
   ImpactTag,
   NewsCluster,
+  NewsFeedResponse,
+  NewsTriageRecord,
   SentimentLabel,
+  TriageFeedbackAction,
+  TriageFeedResponse,
 } from '@meridian/shared';
-import { Newspaper, RefreshCw, Search } from 'lucide-react';
-import { NewsFeed } from '../components/news/NewsFeed';
 import {
-  ELEVATED_CARD_STYLE,
-  SURFACE_CARD_STYLE,
-  TABULAR_STYLE,
-} from '../components/charts/chartUtils';
+  GlassBadge,
+  GlassButton,
+  GlassOrb,
+  GlassSegmentedPill,
+  GlassVessel,
+} from '../components/glass';
+import { NewsFeed } from '../components/news/NewsFeed';
 import { onRealtimeNews, useLiveQuotes } from '../hooks/useLiveQuotes';
-import { apiGet } from '../lib/api';
+import { useWatchlist } from '../hooks/useWatchlist';
+import { apiGet, apiPost } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
-import { formatRelativeSeconds } from '../lib/format';
+import {
+  formatCurrency,
+  formatRelativeSeconds,
+  formatSignedPercent,
+} from '../lib/format';
 
-interface NewsFeedResponse {
-  clusters: NewsCluster[];
-  total: number;
-  updatedAt: string;
-}
+type SignalFilter = 'ALL' | 'CRITICAL' | 'HIGH_PLUS' | 'TRACKED_ONLY';
+type CatalystFilter =
+  | 'ALL'
+  | 'executive_conduct'
+  | 'sec_8k_material'
+  | 'price_anomaly'
+  | 'supply_chain'
+  | 'macro_shock'
+  | 'RAW_FEED';
 
-function windowToSinceIso(timeWindow: string): string | undefined {
-  const now = Date.now();
-  switch (timeWindow) {
-    case '1h':
-      return new Date(now - 3600_000).toISOString();
-    case '6h':
-      return new Date(now - 6 * 3600_000).toISOString();
-    case '24h':
-      return new Date(now - 24 * 3600_000).toISOString();
-    case '7d':
-      return new Date(now - 7 * 86400_000).toISOString();
-    case '30d':
-      return new Date(now - 30 * 86400_000).toISOString();
-    default:
-      return undefined;
-  }
-}
+const CATALYST_LABELS: Record<CatalystType, string> = {
+  executive_conduct: 'Executive Governance',
+  sec_8k_material: 'SEC Form 8-K',
+  earnings_shock: 'Earnings Shock',
+  regulatory_legal: 'Regulatory / Legal',
+  supply_chain: 'Supply Chain',
+  ma_deal: 'M&A Deal',
+  macro_shock: 'Macro Shock',
+  price_anomaly: 'Price / Vol Anomaly',
+  product_launch: 'Product Catalyst',
+  insider_activity: 'Insider Activity',
+  general_news: 'Market News',
+};
+
+const TIME_HORIZON_LABELS: Record<NewsTriageRecord['timeHorizon'], string> = {
+  intraday: 'Immediate Intraday',
+  multi_day: 'Multi-Day Catalyst',
+  structural: 'Long-Term Structural',
+  unknown: 'Developing Horizon',
+};
 
 export const NewsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -47,17 +79,24 @@ export const NewsPage: React.FC = () => {
   const { updateScreenContext, activeCitation, clearActiveCitation } =
     useScreenContext();
   const { pendingNewsCount, clearPendingNews } = useLiveQuotes();
+  const { symbols: watchlistSymbols } = useWatchlist();
 
+  const [triageItems, setTriageItems] = useState<NewsTriageRecord[]>([]);
+  const [triageProvenance, setTriageProvenance] =
+    useState<DataProvenance>('live');
   const [clusters, setClusters] = useState<NewsCluster[]>([]);
-  const [total, setTotal] = useState<number>(0);
   const [updatedAt, setUpdatedAt] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [polledNewCount, setPolledNewCount] = useState<number>(0);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
+  const [signalFilter, setSignalFilter] = useState<SignalFilter>('ALL');
+  const [catalystFilter, setCatalystFilter] = useState<CatalystFilter>('ALL');
   const [tickerFilter, setTickerFilter] = useState<string>(
     () => searchParams.get('ticker') ?? '',
   );
+
+  // Raw feed filters
   const [selectedSource, setSelectedSource] = useState<string>('all');
   const [selectedSentiment, setSelectedSentiment] = useState<
     SentimentLabel | 'all'
@@ -70,99 +109,201 @@ export const NewsPage: React.FC = () => {
   const articleParam = searchParams.get('article');
   const highlightedArticleId =
     articleParam ||
-    (activeCitation?.kind === 'news'
+    (activeCitation?.kind === 'news' || activeCitation?.kind === 'triage'
       ? activeCitation.targetId || activeCitation.id
       : null);
 
-  const loadFeed = useCallback(async () => {
+  const loadRadarAndFeed = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    const cleanTicker = tickerFilter.trim().toUpperCase();
+
     try {
-      const qs = new URLSearchParams();
-      if (tickerFilter.trim()) {
-        qs.set('ticker', tickerFilter.trim().toUpperCase());
-      }
-      if (selectedSource && selectedSource !== 'all') {
-        qs.set('source', selectedSource);
-      }
+      const triageQs = new URLSearchParams({ limit: '60' });
+      if (cleanTicker) triageQs.set('symbol', cleanTicker);
+      if (signalFilter === 'CRITICAL') triageQs.set('severity', 'CRITICAL');
+      if (signalFilter === 'TRACKED_ONLY') triageQs.set('watchlistOnly', 'true');
+
+      const newsQs = new URLSearchParams({ limit: '80' });
+      if (cleanTicker) newsQs.set('ticker', cleanTicker);
+      if (selectedSource !== 'all') newsQs.set('source', selectedSource);
       if (selectedSentiment !== 'all') {
-        qs.set('sentiment', selectedSentiment);
+        newsQs.set('sentiment', selectedSentiment);
       }
       if (selectedImpactTag !== 'all') {
-        qs.set('impactTag', selectedImpactTag);
+        newsQs.set('impactTag', selectedImpactTag);
       }
-      const since = windowToSinceIso(selectedTimeWindow);
-      if (since) {
-        qs.set('since', since);
-      }
-      qs.set('limit', '100');
 
-      const res = await apiGet<NewsFeedResponse>(`/api/news?${qs.toString()}`);
-      setClusters(res.clusters ?? []);
-      setTotal(res.total ?? res.clusters?.length ?? 0);
-      setUpdatedAt(res.updatedAt ?? new Date().toISOString());
-      setPolledNewCount(0);
+      const [triageRes, newsRes] = await Promise.allSettled([
+        apiGet<TriageFeedResponse | { items: NewsTriageRecord[] }>(
+          `/api/triage/feed?${triageQs.toString()}`,
+        ),
+        apiGet<NewsFeedResponse | { clusters: NewsCluster[]; updatedAt?: string }>(
+          `/api/news?${newsQs.toString()}`,
+        ),
+      ]);
+
+      if (triageRes.status === 'fulfilled' && triageRes.value) {
+        const list = Array.isArray(triageRes.value.items)
+          ? triageRes.value.items
+          : [];
+        setTriageItems(list);
+        if ('provenance' in triageRes.value && triageRes.value.provenance) {
+          setTriageProvenance(triageRes.value.provenance);
+        }
+      }
+
+      if (newsRes.status === 'fulfilled' && newsRes.value) {
+        setClusters(newsRes.value.clusters ?? []);
+        setUpdatedAt(newsRes.value.updatedAt ?? new Date().toISOString());
+      } else {
+        setUpdatedAt(new Date().toISOString());
+      }
+
       clearPendingNews();
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to load news feed.',
+        err instanceof Error
+          ? err.message
+          : 'Unable to load Critical Intelligence Radar.',
       );
     } finally {
       setIsLoading(false);
     }
   }, [
     tickerFilter,
+    signalFilter,
     selectedSource,
     selectedSentiment,
     selectedImpactTag,
-    selectedTimeWindow,
     clearPendingNews,
   ]);
 
   useEffect(() => {
-    void loadFeed();
-  }, [loadFeed]);
+    void loadRadarAndFeed();
+  }, [loadRadarAndFeed]);
 
-  // Listen to WebSocket / SSE new story notifications
+  // Listen for live WebSocket triage_pending / triage_complete custom events or news arrivals
   useEffect(() => {
-    return onRealtimeNews((payload) => {
-      if (payload.count > 0) {
-        setPolledNewCount((prev) => prev + payload.count);
-      }
+    const handleCustomTriageEvent = (event: Event) => {
+      const detail = (event as CustomEvent<
+        | { type: 'triage_pending'; data: NewsTriageRecord }
+        | { type: 'triage_complete'; data: NewsTriageRecord }
+      >).detail;
+      if (!detail || !detail.data) return;
+
+      setTriageItems((prev) => {
+        const idx = prev.findIndex(
+          (item) =>
+            item.id === detail.data.id ||
+            item.articleId === detail.data.articleId,
+        );
+        if (idx === -1) {
+          return [detail.data, ...prev];
+        }
+        const copy = [...prev];
+        copy[idx] = detail.data;
+        return copy;
+      });
+    };
+
+    window.addEventListener('meridian:triage', handleCustomTriageEvent);
+    const unsubNews = onRealtimeNews(() => {
+      // keep badge updated
     });
+
+    return () => {
+      window.removeEventListener('meridian:triage', handleCustomTriageEvent);
+      unsubNews();
+    };
   }, []);
 
-  // Poll /api/news/counts every 45s while viewing the terminal
-  useEffect(() => {
-    if (!updatedAt || import.meta.env?.VITEST) return;
-    const timer = setInterval(async () => {
-      try {
-        const qs = new URLSearchParams({ since: updatedAt });
-        if (tickerFilter.trim()) {
-          qs.set('ticker', tickerFilter.trim().toUpperCase());
-        }
-        const res = await apiGet<{ newCount: number }>(
-          `/api/news/counts?${qs.toString()}`,
-          { skipCache: true },
-        );
-        if (typeof res?.newCount === 'number' && res.newCount > 0) {
-          setPolledNewCount(res.newCount);
-        }
-      } catch {
-        // ignore transient polling failures
-      }
-    }, 45_000);
-    return () => clearInterval(timer);
-  }, [updatedAt, tickerFilter]);
+  const trackedSet = useMemo(
+    () => new Set(watchlistSymbols.map((s) => s.toUpperCase())),
+    [watchlistSymbols],
+  );
 
-  // Sync chatbot ScreenContext
+  // Priority ordering: Pending live analysis & Tracked Portfolio/Watchlist first, then by severity & recency
+  const filteredTriageItems = useMemo(() => {
+    const cleanTicker = tickerFilter.trim().toUpperCase();
+
+    return [...triageItems]
+      .filter((item) => {
+        if (
+          cleanTicker &&
+          !item.affectedTickers.some((t) => t.toUpperCase() === cleanTicker)
+        ) {
+          return false;
+        }
+        if (
+          signalFilter === 'CRITICAL' &&
+          item.severity !== 'CRITICAL' &&
+          item.analysisStatus !== 'pending'
+        ) {
+          return false;
+        }
+        if (
+          signalFilter === 'HIGH_PLUS' &&
+          item.severity !== 'CRITICAL' &&
+          item.severity !== 'HIGH' &&
+          item.analysisStatus !== 'pending'
+        ) {
+          return false;
+        }
+        if (
+          signalFilter === 'TRACKED_ONLY' &&
+          !item.affectedTickers.some((t) => trackedSet.has(t.toUpperCase()))
+        ) {
+          return false;
+        }
+        if (
+          catalystFilter !== 'ALL' &&
+          catalystFilter !== 'RAW_FEED' &&
+          item.catalystType !== catalystFilter
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        // 1. Live pending AI analysis items at the very top
+        if (a.analysisStatus === 'pending' && b.analysisStatus !== 'pending') {
+          return -1;
+        }
+        if (b.analysisStatus === 'pending' && a.analysisStatus !== 'pending') {
+          return 1;
+        }
+        // 2. Tracked watchlist/portfolio tickers prioritized first
+        const aTracked = a.affectedTickers.some((t) =>
+          trackedSet.has(t.toUpperCase()),
+        );
+        const bTracked = b.affectedTickers.some((t) =>
+          trackedSet.has(t.toUpperCase()),
+        );
+        if (aTracked !== bTracked) return aTracked ? -1 : 1;
+
+        // 3. Timestamp descending
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      });
+  }, [triageItems, tickerFilter, signalFilter, catalystFilter, trackedSet]);
+
+  // Sync ScreenContext for Gemini AI Assistant
   useEffect(() => {
     updateScreenContext({
       route: '/news',
       activeSymbol: tickerFilter.trim()
         ? tickerFilter.trim().toUpperCase()
         : undefined,
-      visibleNews: clusters.slice(0, 12).map((c) => ({
+      criticalAlertsSummary: filteredTriageItems.slice(0, 6).map((t) => ({
+        id: t.id,
+        symbol: t.affectedTickers[0],
+        severity: t.severity,
+        headline: t.headline,
+        catalystType: t.catalystType,
+        whyItMatters: t.whyItMatters,
+        createdAt: t.createdAt,
+      })),
+      visibleNews: clusters.slice(0, 10).map((c) => ({
         id: c.representativeArticle.id,
         title: c.representativeArticle.title,
         source: c.representativeArticle.source,
@@ -170,234 +311,460 @@ export const NewsPage: React.FC = () => {
         impactTag: c.impactTag,
         publishedAt: c.latestPublishedAt,
       })),
-      contextChipLabel: `News Terminal · ${clusters.length} stories`,
+      contextChipLabel: `Critical Intelligence Radar · ${filteredTriageItems.length} triaged · ${clusters.length} clusters`,
     });
-  }, [clusters, tickerFilter, updateScreenContext]);
+  }, [filteredTriageItems, clusters, tickerFilter, updateScreenContext]);
 
-  const summaryStats = useMemo(() => {
-    let bullish = 0;
-    let neutral = 0;
-    let bearish = 0;
-    const sourceCounts = new Map<string, number>();
+  const handleTriageFeedback = async (
+    triageId: string,
+    action: TriageFeedbackAction,
+  ) => {
+    const mappedFeedback =
+      action === 'useful'
+        ? 'useful'
+        : action === 'false_alarm'
+          ? 'false_alarm'
+          : 'muted';
 
-    for (const c of clusters) {
-      if (c.sentiment === 'bullish') bullish += 1;
-      else if (c.sentiment === 'bearish') bearish += 1;
-      else neutral += 1;
+    setTriageItems((prev) =>
+      prev.map((item) =>
+        item.id === triageId ? { ...item, userFeedback: mappedFeedback } : item,
+      ),
+    );
 
-      const sources =
-        c.sources.length > 0 ? c.sources : [c.representativeArticle.source];
-      for (const s of sources) {
-        sourceCounts.set(s, (sourceCounts.get(s) ?? 0) + 1);
-      }
+    const label =
+      action === 'useful'
+        ? 'Marked useful — signal weight reinforced.'
+        : action === 'mute_6h'
+          ? 'Story cluster muted for 6 hours across Web & Discord.'
+          : 'Marked False Alarm — pattern added to Noise Blocklist.';
+    setFeedbackNotice(label);
+
+    try {
+      await apiPost(`/api/triage/${encodeURIComponent(triageId)}/feedback`, {
+        action,
+      });
+    } catch {
+      // optimistic local feedback kept cleanly
     }
+  };
 
-    const count = Math.max(1, clusters.length);
-    const topSources = Array.from(sourceCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6);
-
-    return {
-      bullish,
-      neutral,
-      bearish,
-      bullishPct: (bullish / count) * 100,
-      neutralPct: (neutral / count) * 100,
-      bearishPct: (bearish / count) * 100,
-      topSources,
-    };
-  }, [clusters]);
-
-  const combinedNewCount = Math.max(polledNewCount, pendingNewsCount);
+  const pendingCount = useMemo(
+    () =>
+      filteredTriageItems.filter((i) => i.analysisStatus === 'pending').length,
+    [filteredTriageItems],
+  );
+  const criticalCount = useMemo(
+    () => filteredTriageItems.filter((i) => i.severity === 'CRITICAL').length,
+    [filteredTriageItems],
+  );
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-5">
-      {/* Page Header */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded border p-4"
-        style={SURFACE_CARD_STYLE}
-      >
-        <div>
-          <div className="flex items-center gap-2">
-            <Newspaper
-              className="h-5 w-5"
-              style={{ color: 'var(--accent)' }}
-              aria-hidden="true"
-            />
-            <h1 className="text-lg font-bold tracking-tight">
-              Live Market News Terminal
-            </h1>
+    <div className="space-y-6 animate-enter">
+      {/* Page Header Vessel */}
+      <GlassVessel padding="md" variant="elevated">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Radar className="h-5 w-5 text-accent" aria-hidden="true" />
+              <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
+                Critical Intelligence Radar &amp; Live AI Pulse
+              </h1>
+              <GlassBadge variant="provenance" value={triageProvenance} />
+              {pendingCount > 0 && (
+                <GlassBadge size="xs" tone="accent" pulse>
+                  {pendingCount} Analyzing Live
+                </GlassBadge>
+              )}
+              {criticalCount > 0 && (
+                <GlassBadge size="xs" variant="severity" value="CRITICAL">
+                  {criticalCount} Critical
+                </GlassBadge>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-secondary">
+              3-Stage Event-Driven Funnel • Tracked Portfolio &amp; Watchlist
+              prioritized first • Two-way sync with Discord Sentinel
+            </p>
           </div>
-          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            Multi-source deduplicated financial headlines, SEC 8-K filings, and
-            real-time sentiment scoring
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={tickerFilter}
+                onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
+                placeholder="Filter ticker (e.g. NVDA)"
+                aria-label="Filter news by ticker"
+                className="h-9 w-48 rounded-full border border-strong bg-input pl-8 pr-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <GlassButton
+              size="sm"
+              variant="subtle"
+              leftIcon={
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                />
+              }
+              onClick={() => void loadRadarAndFeed()}
+            >
+              Refresh
+            </GlassButton>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
-              style={{ color: 'var(--text-secondary)' }}
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={tickerFilter}
-              onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
-              placeholder="Filter ticker (e.g. NVDA)"
-              aria-label="Filter news by ticker"
-              className="h-12 md:h-9 w-44 rounded border pl-8 pr-2.5 text-xs outline-none"
-              style={{
-                backgroundColor: 'var(--bg-input)',
-                borderColor: 'var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            />
-          </div>
+        {/* Signal Level & Catalyst Category Selectors */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+          <GlassSegmentedPill
+            size="sm"
+            ariaLabel="Critical signal filter"
+            options={[
+              { value: 'ALL', label: 'All Signal' },
+              { value: 'CRITICAL', label: 'Critical Only' },
+              { value: 'HIGH_PLUS', label: 'High+' },
+              { value: 'TRACKED_ONLY', label: 'Portfolio & Watchlist First' },
+            ]}
+            value={signalFilter}
+            onChange={setSignalFilter}
+          />
 
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: 'All Catalysts' },
+                { id: 'executive_conduct', label: 'Executive' },
+                { id: 'sec_8k_material', label: 'SEC 8-K' },
+                { id: 'price_anomaly', label: 'Anomaly' },
+                { id: 'supply_chain', label: 'Supply Chain' },
+                { id: 'macro_shock', label: 'Macro' },
+                { id: 'RAW_FEED', label: 'Verified Raw Feed' },
+              ] as const
+            ).map((cat) => {
+              const active = catalystFilter === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCatalystFilter(cat.id)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-accent bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--glass-fill)] text-secondary hover:text-primary'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </GlassVessel>
+
+      {feedbackNotice && (
+        <div
+          role="status"
+          className="lg-surface flex items-center justify-between rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
+        >
+          <span>{feedbackNotice}</span>
           <button
             type="button"
-            onClick={() => void loadFeed()}
-            className="inline-flex h-12 md:h-9 items-center gap-1.5 rounded border px-3 text-xs font-medium"
-            style={ELEVATED_CARD_STYLE}
+            onClick={() => setFeedbackNotice(null)}
+            className="ml-3 text-xs underline"
           >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>Refresh</span>
+            Dismiss
           </button>
         </div>
-      </div>
-
-      {/* Source & Sentiment Summary Bar */}
-      <div
-        className="grid gap-3 rounded border p-3.5 md:grid-cols-12"
-        style={SURFACE_CARD_STYLE}
-      >
-        <div className="space-y-1.5 md:col-span-5">
-          <div
-            className="flex items-center justify-between text-xs"
-            style={TABULAR_STYLE}
-          >
-            <span className="font-semibold">
-              {total > clusters.length
-                ? `Sentiment Distribution (shown: ${clusters.length} of ${total})`
-                : `Sentiment Distribution (${clusters.length} ${clusters.length === 1 ? 'cluster' : 'clusters'})`}
-            </span>
-            {updatedAt && (
-              <span style={{ color: 'var(--text-secondary)' }}>
-                Updated {formatRelativeSeconds(updatedAt)}
-              </span>
-            )}
-          </div>
-          <div
-            className="flex h-2.5 w-full overflow-hidden rounded-sm border"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <div
-              style={{
-                width: `${summaryStats.bullishPct}%`,
-                backgroundColor: 'var(--gain)',
-              }}
-            />
-            <div
-              style={{
-                width: `${summaryStats.neutralPct}%`,
-                backgroundColor: 'var(--warn)',
-              }}
-            />
-            <div
-              style={{
-                width: `${summaryStats.bearishPct}%`,
-                backgroundColor: 'var(--loss)',
-              }}
-            />
-          </div>
-          <div
-            className="flex flex-wrap items-center gap-3 text-[11px]"
-            style={TABULAR_STYLE}
-          >
-            <span style={{ color: 'var(--gain-text, var(--gain))' }}>
-              ▲ Bullish: {summaryStats.bullish}
-            </span>
-            <span style={{ color: 'var(--warn-text, var(--warn))' }}>
-              • Neutral: {summaryStats.neutral}
-            </span>
-            <span style={{ color: 'var(--loss-text, var(--loss))' }}>
-              ▼ Bearish: {summaryStats.bearish}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 md:col-span-7 md:justify-end">
-          <span
-            className="mr-1 text-[11px] font-semibold uppercase tracking-wide"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Outlets:
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedSource('all')}
-            className="rounded border px-2 py-1 text-[11px] font-medium"
-            style={{
-              backgroundColor:
-                selectedSource === 'all' ? 'var(--accent)' : 'var(--bg-elevated)',
-              borderColor:
-                selectedSource === 'all'
-                  ? 'var(--accent)'
-                  : 'var(--border-subtle)',
-              color:
-                selectedSource === 'all'
-                  ? 'var(--accent-fg)'
-                  : 'var(--text-primary)',
-            }}
-          >
-            All
-          </button>
-          {summaryStats.topSources.map(([src, cnt]) => {
-            const active = selectedSource === src;
-            return (
-              <button
-                key={src}
-                type="button"
-                onClick={() => setSelectedSource(active ? 'all' : src)}
-                className="rounded border px-2 py-1 text-[11px] font-medium"
-                style={{
-                  ...TABULAR_STYLE,
-                  backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
-                  borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                  color: active ? 'var(--accent-fg)' : 'var(--text-primary)',
-                }}
-              >
-                {src} ({cnt})
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       {errorMsg && (
         <div
-          className="rounded border px-4 py-3 text-xs"
-          style={{
-            borderColor: 'var(--loss)',
-            backgroundColor: 'var(--loss-soft, rgba(244, 63, 94, 0.12))',
-            color: 'var(--loss-text, var(--loss))',
-          }}
+          role="alert"
+          className="lg-surface rounded-full border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-2 text-xs font-medium text-loss-text"
         >
           {errorMsg}
         </div>
       )}
 
-      {/* Main News Feed */}
+      {/* Live AI Analysis Pulse & Triaged Intelligence Cards */}
+      {catalystFilter !== 'RAW_FEED' && (
+        <GlassVessel
+          readingWell
+          header={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-accent" />
+                <h2 className="text-sm font-semibold text-primary">
+                  Gemini Stage-2 Scored Catalysts ({filteredTriageItems.length})
+                </h2>
+              </div>
+              {updatedAt && (
+                <span className="font-mono text-xs text-muted">
+                  Updated {formatRelativeSeconds(updatedAt)}
+                </span>
+              )}
+            </div>
+          }
+        >
+          {filteredTriageItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <GlassOrb
+                size="md"
+                tone="accent"
+                pulseBead="gain"
+                label="Calm"
+                sublabel="0 Alerts"
+              />
+              <p className="mt-3 text-xs font-medium text-primary">
+                No breaking critical catalysts match the active filter.
+              </p>
+              <p className="mt-1 text-[11px] text-secondary">
+                Incoming stories passing Stage 1 appear here immediately with a
+                live Gemini analysis spinner before morphing into scored pills.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {filteredTriageItems.map((item) => {
+                const isPending = item.analysisStatus === 'pending';
+                return (
+                  <article
+                    key={item.id}
+                    data-testid={`triage-radar-card-${item.id}`}
+                    className={`lg-surface rounded-[22px] p-4 transition-all ${
+                      item.severity === 'CRITICAL'
+                        ? 'border-[var(--loss-border)]'
+                        : ''
+                    }`}
+                  >
+                    {/* Top Row: Live AI Analysis Pulse Spinner OR Morphing Intelligence Badges */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isPending ? (
+                          <div
+                            data-testid={`triage-pending-spinner-${item.id}`}
+                            className="inline-flex items-center gap-2.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-accent"
+                          >
+                            <GlassOrb
+                              size="xs"
+                              sizePx={24}
+                              loading
+                              loadingLabel="Analyzing with Gemini..."
+                            />
+                            <span>
+                              Analyzing with Gemini Free-Tier Sentinel…
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            <GlassBadge
+                              size="sm"
+                              variant="severity"
+                              value={item.severity}
+                            />
+                            <GlassBadge
+                              size="sm"
+                              variant="impact"
+                              value={item.impactDirection}
+                            />
+                            <GlassBadge
+                              size="sm"
+                              variant="relevancy"
+                              value={item.relevancyScore}
+                            />
+                            {item.surpriseFactor &&
+                              item.surpriseFactor !== 'unknown' && (
+                                <GlassBadge
+                                  size="sm"
+                                  variant="surprise"
+                                  value={item.surpriseFactor}
+                                />
+                              )}
+                            {item.timeHorizon &&
+                              item.timeHorizon !== 'unknown' && (
+                                <GlassBadge
+                                  size="xs"
+                                  tone="neutral"
+                                  icon={<Clock className="h-3 w-3" />}
+                                >
+                                  {TIME_HORIZON_LABELS[item.timeHorizon]}
+                                </GlassBadge>
+                              )}
+                            <GlassBadge
+                              size="xs"
+                              tone="neutral"
+                              icon={<Layers className="h-3 w-3" />}
+                            >
+                              {item.sourceCount}{' '}
+                              {item.sourceCount === 1 ? 'source' : 'sources'}
+                            </GlassBadge>
+                            <GlassBadge size="xs" tone="accent">
+                              {CATALYST_LABELS[item.catalystType] ??
+                                item.catalystType}
+                            </GlassBadge>
+                          </>
+                        )}
+
+                        {/* Affected Tickers */}
+                        {item.affectedTickers.map((sym) => (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() =>
+                              navigate(`/stock/${encodeURIComponent(sym)}`)
+                            }
+                            className="rounded-full border border-[var(--accent)]/35 bg-[var(--glass-fill-elevated)] px-2.5 py-0.5 font-mono text-xs font-bold text-accent hover:bg-[var(--accent-soft)]"
+                          >
+                            {sym}
+                          </button>
+                        ))}
+
+                        {/* Matched Entity Knowledge Graph Badges (e.g., Jensen Huang (CEO -> NVDA)) */}
+                        {item.matchedEntities.map((entity) => (
+                          <GlassBadge
+                            key={entity}
+                            size="xs"
+                            variant="entity"
+                            value={entity}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2 font-mono text-xs text-muted">
+                        <span>{item.source}</span>
+                        <span>•</span>
+                        <span>{formatRelativeSeconds(item.createdAt)}</span>
+                        {item.dispatchedToDiscord && (
+                          <GlassBadge size="xs" tone="gain">
+                            Discord Sent
+                          </GlassBadge>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Headline */}
+                    <h3 className="mt-2 text-base font-semibold tracking-tight text-primary">
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 hover:text-accent"
+                      >
+                        <span>{item.headline}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                      </a>
+                    </h3>
+
+                    {/* Gemini "Why It Matters" Explanation */}
+                    {item.whyItMatters && (
+                      <div className="lg-reading-well mt-2.5 p-3 text-xs leading-relaxed text-primary">
+                        <span className="font-semibold text-accent">
+                          Why It Matters:{' '}
+                        </span>
+                        {item.whyItMatters}
+                        {item.marketImpactHypothesis && (
+                          <span className="ml-1.5 text-secondary">
+                            ({item.marketImpactHypothesis})
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Price Context & Interactive Feedback Controls */}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-secondary">
+                        {item.priceContext && (
+                          <span className="tabular-nums font-mono">
+                            <strong>{item.priceContext.symbol}</strong>:{' '}
+                            {formatCurrency(
+                              item.priceContext.priceUsd,
+                              'USD',
+                            )}{' '}
+                            ({formatCurrency(item.priceContext.priceCad, 'CAD')}
+                            ) •{' '}
+                            {formatSignedPercent(
+                              item.priceContext.dayChangePct,
+                            )}
+                            {typeof item.priceContext.delta15mPct ===
+                              'number' && (
+                              <span className="ml-1 text-warn-text">
+                                (15m:{' '}
+                                {formatSignedPercent(
+                                  item.priceContext.delta15mPct,
+                                )}
+                                )
+                              </span>
+                            )}
+                          </span>
+                        )}
+                        {item.modelUsed && (
+                          <span className="font-mono text-[11px] text-muted">
+                            Model: {item.modelUsed} •{' '}
+                            {Math.round(item.confidence * 100)}% conf
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <GlassButton
+                          size="xs"
+                          variant={
+                            item.userFeedback === 'useful' ? 'gain' : 'subtle'
+                          }
+                          leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                          onClick={() =>
+                            void handleTriageFeedback(item.id, 'useful')
+                          }
+                        >
+                          Useful
+                        </GlassButton>
+                        <GlassButton
+                          size="xs"
+                          variant={
+                            item.userFeedback === 'muted' ? 'warn' : 'subtle'
+                          }
+                          leftIcon={<BellOff className="h-3.5 w-3.5" />}
+                          onClick={() =>
+                            void handleTriageFeedback(item.id, 'mute_6h')
+                          }
+                        >
+                          Mute Story 6h
+                        </GlassButton>
+                        <GlassButton
+                          size="xs"
+                          variant={
+                            item.userFeedback === 'false_alarm'
+                              ? 'loss'
+                              : 'subtle'
+                          }
+                          leftIcon={<ShieldAlert className="h-3.5 w-3.5" />}
+                          onClick={() =>
+                            void handleTriageFeedback(item.id, 'false_alarm')
+                          }
+                        >
+                          False Alarm — Train Filter
+                        </GlassButton>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </GlassVessel>
+      )}
+
+      {/* Verified Multi-Source RSS & Filing Raw Feed */}
       <NewsFeed
         clusters={clusters}
         activeSymbol={tickerFilter.trim() || undefined}
-        pendingNewCount={combinedNewCount}
-        onLoadPendingNew={() => void loadFeed()}
+        pendingNewCount={pendingNewsCount}
+        onLoadPendingNew={() => void loadRadarAndFeed()}
         selectedSource={selectedSource}
         selectedSentiment={selectedSentiment}
         selectedImpactTag={selectedImpactTag}

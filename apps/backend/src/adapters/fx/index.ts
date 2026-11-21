@@ -47,6 +47,8 @@ export function createFxAdapter(options?: {
       if (cached && Number.isFinite(cached.rate) && cached.rate > 0) {
         return {
           ...cached,
+          asOf: cached.asOf ?? cached.updatedAt,
+          provenance: 'cached',
           isStale: true,
           isDelayed: true,
           source: cached.source.includes('delayed')
@@ -55,12 +57,15 @@ export function createFxAdapter(options?: {
         };
       }
 
+      const nowIso = new Date().toISOString();
       return {
         pair: 'USD/CAD',
         base: 'USD',
         quote: 'CAD',
         rate: DEFAULT_FALLBACK_USDCAD,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
+        asOf: nowIso,
+        provenance: 'unavailable',
         source: 'fallback (delayed)',
         isStale: true,
         isDelayed: true,

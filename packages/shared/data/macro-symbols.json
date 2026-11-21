@@ -1,0 +1,82 @@
+[
+  {
+    "symbol": "^GSPC",
+    "label": "S&P 500",
+    "shortLabel": "SPX",
+    "category": "index",
+    "unit": "pts",
+    "description": "Broad U.S. large-cap equity benchmark covering 500 leading public companies."
+  },
+  {
+    "symbol": "^IXIC",
+    "label": "Nasdaq Composite",
+    "shortLabel": "IXIC",
+    "category": "index",
+    "unit": "pts",
+    "description": "Technology- and growth-heavy U.S. equity index listed on the Nasdaq exchange."
+  },
+  {
+    "symbol": "^DJI",
+    "label": "Dow Jones",
+    "shortLabel": "DJI",
+    "category": "index",
+    "unit": "pts",
+    "description": "Price-weighted index of 30 blue-chip U.S. industrial and financial leaders."
+  },
+  {
+    "symbol": "^GSPTSE",
+    "label": "S&P/TSX Composite",
+    "shortLabel": "TSX",
+    "category": "index",
+    "unit": "pts",
+    "description": "Primary Canadian equity market benchmark on the Toronto Stock Exchange."
+  },
+  {
+    "symbol": "^TNX",
+    "label": "US 10Y Yield",
+    "shortLabel": "US10Y",
+    "category": "yield",
+    "unit": "%",
+    "description": "Benchmark U.S. 10-Year Treasury note yield driving equity discount rates."
+  },
+  {
+    "symbol": "^VIX",
+    "label": "CBOE VIX",
+    "shortLabel": "VIX",
+    "category": "volatility",
+    "unit": "pts",
+    "description": "30-day implied volatility index derived from S&P 500 options pricing."
+  },
+  {
+    "symbol": "GC=F",
+    "label": "Gold Futures",
+    "shortLabel": "GOLD",
+    "category": "commodity",
+    "unit": "USD",
+    "description": "COMEX front-month gold futures contract per troy ounce."
+  },
+  {
+    "symbol": "CL=F",
+    "label": "WTI Crude Oil",
+    "shortLabel": "WTI",
+    "category": "commodity",
+    "unit": "USD",
+    "description": "NYMEX West Texas Intermediate crude oil futures per barrel."
+  },
+  {
+    "symbol": "DX-Y.NYB",
+    "label": "US Dollar Index",
+    "shortLabel": "DXY",
+    "category": "fx",
+    "unit": "pts",
+    "description": "Trade-weighted index measuring the U.S. dollar against major global currencies."
+  },
+  {
+    "symbol": "BTC-USD",
+    "label": "Bitcoin",
+    "shortLabel": "BTC",
+    "category": "crypto",
+    "unit": "USD",
+    "description": "24/7 global liquidity barometer and leading digital asset spot price in USD."
+  }
+]

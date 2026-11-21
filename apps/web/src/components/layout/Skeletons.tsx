@@ -2,13 +2,21 @@ import React from 'react';
 
 export const SkeletonBlock: React.FC<{ className?: string }> = ({
   className = 'h-4 w-full',
-}) => <div className={`skeleton-shimmer ${className}`} aria-hidden="true" />;
+}) => (
+  <div
+    className={`skeleton-shimmer rounded-full ${className}`}
+    aria-hidden="true"
+  />
+);
 
 export const CardSkeleton: React.FC<{ lines?: number; className?: string }> = ({
   lines = 3,
   className = '',
 }) => (
-  <div className={`theme-surface p-4 ${className}`} aria-hidden="true">
+  <div
+    className={`lg-surface rounded-[28px] p-5 ${className}`}
+    aria-hidden="true"
+  >
     <SkeletonBlock className="h-3.5 w-28" />
     <div className="mt-3 space-y-2.5">
       {Array.from({ length: lines }).map((_, idx) => (
@@ -22,13 +30,19 @@ export const CardSkeleton: React.FC<{ lines?: number; className?: string }> = ({
 );
 
 export const TableSkeleton: React.FC<{ rows?: number }> = ({ rows = 8 }) => (
-  <div className="theme-surface overflow-hidden" aria-hidden="true">
+  <div
+    className="lg-surface overflow-hidden rounded-[28px] p-2"
+    aria-hidden="true"
+  >
     <div className="border-b border-subtle px-4 py-3">
       <SkeletonBlock className="h-4 w-44" />
     </div>
     <div className="divide-y divide-subtle">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center justify-between gap-4 px-4 py-3">
+        <div
+          key={i}
+          className="flex items-center justify-between gap-4 px-4 py-3"
+        >
           <div className="flex items-center gap-3">
             <SkeletonBlock className="h-5 w-14" />
             <SkeletonBlock className="h-4 w-32" />
@@ -51,17 +65,17 @@ export const MarketOverviewSkeleton: React.FC = () => (
       <CardSkeleton lines={2} />
       <CardSkeleton lines={2} />
     </div>
-    <div className="theme-surface p-4">
+    <div className="lg-surface rounded-[28px] p-5">
       <SkeletonBlock className="h-4 w-40" />
-      <SkeletonBlock className="mt-3 h-64 w-full" />
+      <SkeletonBlock className="mt-3 h-72 w-full rounded-[22px]" />
     </div>
-    <TableSkeleton rows={8} />
+    <TableSkeleton rows={6} />
   </div>
 );
 
 export const StockDetailSkeleton: React.FC = () => (
   <div className="space-y-4" aria-label="Loading stock detail">
-    <div className="theme-surface p-5">
+    <div className="lg-surface rounded-[28px] p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-2">
           <SkeletonBlock className="h-7 w-48" />
@@ -71,9 +85,9 @@ export const StockDetailSkeleton: React.FC = () => (
       </div>
     </div>
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-      <div className="theme-surface p-4 xl:col-span-2">
+      <div className="lg-surface rounded-[28px] p-5 xl:col-span-2">
         <SkeletonBlock className="h-6 w-64" />
-        <SkeletonBlock className="mt-4 h-80 w-full" />
+        <SkeletonBlock className="mt-4 h-80 w-full rounded-[18px]" />
       </div>
       <CardSkeleton lines={6} />
     </div>

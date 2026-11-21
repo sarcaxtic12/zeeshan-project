@@ -24,8 +24,8 @@ export interface ScreenContextValue {
 
 const DEFAULT_CONTEXT: ScreenContextSnapshot = {
   route: '/',
-  primaryCurrency: 'USD',
-  contextChipLabel: 'Market Overview',
+  primaryCurrency: 'CAD',
+  contextChipLabel: 'Personal Command Center',
 };
 
 const ScreenContext = createContext<ScreenContextValue | null>(null);

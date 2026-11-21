@@ -1,3 +1,4 @@
+import type { DataProvenance } from './market.js';
 import type { NewsArticle } from './news.js';
 
 export type HoldingAction = 'NEW' | 'INCREASED' | 'HELD' | 'REDUCED' | 'EXITED';
@@ -20,6 +21,8 @@ export interface InstitutionalHolding {
   filingDate: string;
   filingType: '13F-HR' | '13D' | '13G';
   edgarUrl?: string;
+  provenance?: DataProvenance;
+  asOf?: string;
 }
 
 export interface FundProfile {
@@ -35,6 +38,8 @@ export interface FundProfile {
   holdings?: InstitutionalHolding[];
   topSectors?: Array<{ sector: string; pct: number }>;
   lagNotice?: string;
+  provenance?: DataProvenance;
+  asOf?: string;
 }
 
 export interface InsiderTrade {
@@ -52,25 +57,26 @@ export interface InsiderTrade {
   formType: 'Form 4';
   isNotable?: boolean;
   notableReason?: string;
+  isClusterBuy?: boolean;
   edgarUrl?: string;
+  provenance?: DataProvenance;
+  asOf?: string;
 }
 
-export interface CongressTrade {
-  id: string;
-  politician: string;
-  chamber: 'House' | 'Senate';
-  party: 'D' | 'R' | 'I';
-  state?: string;
+export interface Sec8kFilingEvent {
+  id: string; // SEC accession number
   symbol: string;
-  assetDescription?: string;
-  transactionType: 'PURCHASE' | 'SALE' | 'EXCHANGE';
-  amountRange: string;
-  amountMinUsd: number;
-  amountMaxUsd: number;
-  tradeDate: string;
-  disclosureDate: string;
-  isNotable?: boolean;
-  sourceUrl?: string;
+  cik: string;
+  companyName: string;
+  itemCodes: string[]; // e.g., ["5.02", "2.02"]
+  itemLabels: string[]; // e.g., ["Departure/Election of Officers", "Results of Operations"]
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+  filingDate: string;
+  acceptedAt: string;
+  edgarUrl: string;
+  summary: string | null;
+  provenance?: DataProvenance;
+  asOf?: string;
 }
 
 export interface NotableSmartMoneyAlert {
@@ -79,22 +85,46 @@ export interface NotableSmartMoneyAlert {
     | 'cluster_insider_buy'
     | 'large_insider_trade'
     | 'activist_13d'
-    | 'large_congress_trade'
-    | 'fund_new_stake';
+    | 'fund_new_stake'
+    | 'sec_8k_material';
   symbol: string;
   title: string;
   description: string;
-  severity: 'high' | 'medium';
+  severity: 'critical' | 'high' | 'medium';
   date: string;
 }
 
 export interface SmartMoneyTickerResponse {
   symbol: string;
   lagNotice: string;
+  sec8k: Sec8kFilingEvent[];
   institutional: InstitutionalHolding[];
   insiders: InsiderTrade[];
-  congress: CongressTrade[];
   notableAlerts: NotableSmartMoneyAlert[];
   investorNews: NewsArticle[];
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
+}
+
+export interface Sec8kFeedResponse {
+  events: Sec8kFilingEvent[];
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
+}
+
+export interface InsiderFeedResponse {
+  trades: InsiderTrade[];
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
+}
+
+export interface FundsListResponse {
+  funds: FundProfile[];
+  lagNotice: string;
+  provenance: DataProvenance;
+  asOf: string;
   updatedAt: string;
 }
