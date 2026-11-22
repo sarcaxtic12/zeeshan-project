@@ -9,10 +9,12 @@ import {
 import {
   TICKERS,
   getTickerProfile,
+  normalizeTickerSymbol,
   type ChartRange,
   type ChatCitation,
   type ChatRequest,
   type ChatStreamEvent,
+  type GeminiQuotaBucket,
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
 import {
@@ -34,23 +36,62 @@ export interface GeminiClientLike {
       model: string;
       contents: Content[];
       config?: Record<string, unknown>;
-    }) => Promise<AsyncIterable<{
-      text?: string;
-      functionCalls?: FunctionCall[];
-      candidates?: Array<{
-        content?: { parts?: Part[] };
-        groundingMetadata?: {
-          groundingChunks?: Array<{
-            web?: { uri?: string; title?: string; domain?: string };
-          }>;
-        };
-      }>;
-    }>>;
+    }) => Promise<
+      AsyncIterable<{
+        text?: string;
+        functionCalls?: FunctionCall[];
+        candidates?: Array<{
+          content?: { parts?: Part[] };
+          groundingMetadata?: {
+            groundingChunks?: Array<{
+              web?: { uri?: string; title?: string; domain?: string };
+            }>;
+          };
+        }>;
+      }>
+    >;
+    generateContent?: (params: {
+      model: string;
+      contents: string | Content[];
+      config?: Record<string, unknown>;
+    }) => Promise<{ text?: string }>;
   };
+}
+
+export interface ChatQuotaGovernorLike {
+  canExecute?: (bucket: GeminiQuotaBucket) => {
+    allowed: boolean;
+    model?: string;
+    reason?: string;
+  };
+  canMakeRequest?: (bucket: GeminiQuotaBucket) => Promise<{
+    allowed: boolean;
+    reason?: string;
+  }>;
+  recordUsage?: (entry: {
+    bucket: GeminiQuotaBucket;
+    model?: string;
+    requests?: number;
+    promptTokens?: number;
+    outputTokens?: number;
+    hadRateLimitError?: boolean;
+  }) => Promise<unknown>;
+  recordRequest?: (entry: {
+    bucket: GeminiQuotaBucket;
+    model: string;
+    promptTokens?: number;
+    outputTokens?: number;
+    hadRateLimitError?: boolean;
+  }) => Promise<unknown>;
+  recordRateLimitError?: (
+    bucket: GeminiQuotaBucket,
+    model?: string,
+  ) => Promise<unknown>;
 }
 
 export interface RunGeminiChatDeps extends ToolDeps {
   config: AppConfig;
+  quotaGovernor?: ChatQuotaGovernorLike;
   createClient?: (apiKey: string) => GeminiClientLike;
 }
 
@@ -114,19 +155,22 @@ function needsFinancialAdviceReminder(
     return false;
   }
   const combined = `${userQuery} ${assistantText}`.toLowerCase();
-  return /\b(buy|sell|hold|target|projection|projections|outlook|forecast|trajectory|upside|downside|recommend|invest|worth)\b/.test(
+  return /\b(buy|sell|hold|target|outlook|forecast|upside|downside|recommend|invest|worth)\b/.test(
     combined,
   );
 }
 
-function extractMentionedTickers(text: string, fallbackSymbol?: string): string[] {
+export function extractMentionedTickers(
+  text: string,
+  fallbackSymbol?: string,
+): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   const add = (sym: string): void => {
-    const upper = sym.toUpperCase();
-    if (!seen.has(upper)) {
-      seen.add(upper);
-      found.push(upper);
+    const normalized = normalizeTickerSymbol(sym);
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      found.push(normalized);
     }
   };
 
@@ -134,17 +178,19 @@ function extractMentionedTickers(text: string, fallbackSymbol?: string): string[
     add('^GSPC');
   }
 
-  const dollarMatches = text.matchAll(/\$([A-Za-z]{1,5}(?:\.[A-Za-z])?)/g);
+  const dollarMatches = text.matchAll(
+    /\$([A-Za-z]{1,6}(?:[.-][A-Za-z]{1,3})?)/g,
+  );
   for (const m of dollarMatches) {
-    const profile = getTickerProfile(m[1]);
-    if (profile) {
-      add(profile.symbol);
-    }
+    const candidate = normalizeTickerSymbol(m[1]);
+    const profile = getTickerProfile(candidate);
+    add(profile ? profile.symbol : candidate);
   }
 
-  const wordMatches = text.matchAll(/\b([A-Z]{2,5}(?:\.[A-Z])?)\b/g);
+  const wordMatches = text.matchAll(/\b([A-Z]{2,5}(?:[.-][A-Z]{1,2})?)\b/g);
   for (const m of wordMatches) {
-    const profile = getTickerProfile(m[1]);
+    const candidate = normalizeTickerSymbol(m[1]);
+    const profile = getTickerProfile(candidate);
     if (profile) {
       add(profile.symbol);
     }
@@ -154,7 +200,9 @@ function extractMentionedTickers(text: string, fallbackSymbol?: string): string[
   for (const t of TICKERS) {
     if (
       lower.includes(t.name.toLowerCase()) ||
-      t.aliases.some((alias) => alias.length >= 4 && lower.includes(alias.toLowerCase()))
+      t.aliases.some(
+        (alias) => alias.length >= 4 && lower.includes(alias.toLowerCase()),
+      )
     ) {
       add(t.symbol);
     }
@@ -172,16 +220,14 @@ function buildGeminiContents(request: ChatRequest): Content[] {
   const contextText = serializeScreenContext(request.context);
   const messages = request.messages;
 
+  const lastUserIdx = messages
+    .map((m, idx) => (m.role === 'user' ? idx : -1))
+    .filter((idx) => idx >= 0)
+    .pop();
+
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
-    const isLastUserMessage =
-      msg.role === 'user' &&
-      i ===
-        messages
-          .map((m, idx) => (m.role === 'user' ? idx : -1))
-          .filter((idx) => idx >= 0)
-          .pop();
-
+    const isLastUserMessage = msg.role === 'user' && i === lastUserIdx;
     const text = isLastUserMessage
       ? `${contextText}\n\n[USER QUERY]\n${msg.content}`
       : msg.content;
@@ -200,7 +246,6 @@ function emitChunkedTokens(
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal,
 ): void {
-  // Emit line/word-sized chunks so SSE consumers always observe incremental streaming.
   const parts = text.match(/(\S+\s*|\n+)/g) ?? [text];
   let buffer = '';
   for (const part of parts) {
@@ -237,19 +282,79 @@ function mergeCitations(
   return merged;
 }
 
+export async function checkQuotaAllowed(
+  governor: ChatQuotaGovernorLike | undefined,
+  bucket: GeminiQuotaBucket,
+): Promise<{ allowed: boolean; reason?: string }> {
+  if (!governor) {
+    return { allowed: true };
+  }
+  if (governor.canMakeRequest) {
+    const res = await governor.canMakeRequest(bucket);
+    return { allowed: res.allowed, reason: res.reason };
+  }
+  if (governor.canExecute) {
+    const res = governor.canExecute(bucket);
+    return { allowed: res.allowed, reason: res.reason };
+  }
+  return { allowed: true };
+}
+
+export async function recordQuotaRequest(
+  governor: ChatQuotaGovernorLike | undefined,
+  input: {
+    bucket: GeminiQuotaBucket;
+    model: string;
+    promptTokens?: number;
+    outputTokens?: number;
+    hadRateLimitError?: boolean;
+  },
+): Promise<void> {
+  if (!governor) return;
+  try {
+    if (input.hadRateLimitError && governor.recordRateLimitError) {
+      await governor.recordRateLimitError(input.bucket, input.model);
+      return;
+    }
+    if (governor.recordUsage) {
+      await governor.recordUsage({
+        bucket: input.bucket,
+        model: input.model,
+        requests: input.hadRateLimitError ? 0 : 1,
+        promptTokens: input.promptTokens ?? 0,
+        outputTokens: input.outputTokens ?? 0,
+        hadRateLimitError: Boolean(input.hadRateLimitError),
+      });
+      return;
+    }
+    if (governor.recordRequest) {
+      await governor.recordRequest(input);
+    }
+  } catch {
+    // Quota persistence failure must never crash chat
+  }
+}
+
 async function runGroundedFallback(
   request: ChatRequest,
   toolExecutor: ToolExecutor,
   onEvent: (event: ChatStreamEvent) => void,
-  reason: 'missing_key' | 'rate_limited' | 'auth_error' | 'api_error',
+  reason:
+    | 'missing_key'
+    | 'quota_paused'
+    | 'rate_limited'
+    | 'auth_error'
+    | 'api_error',
   signal?: AbortSignal,
+  customReason?: string,
 ): Promise<void> {
   if (signal?.aborted) {
     return;
   }
 
   const lastUserMsg =
-    [...request.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+    [...request.messages].reverse().find((m) => m.role === 'user')?.content ??
+    '';
   const lower = lastUserMsg.toLowerCase();
   const tickers = extractMentionedTickers(
     lastUserMsg,
@@ -260,7 +365,9 @@ async function runGroundedFallback(
   const statusLine = (() => {
     switch (reason) {
       case 'missing_key':
-        return '> **Live Data Mode:** `GEMINI_API_KEY` is not configured on the server. Below is a grounded summary assembled directly from Meridian’s live market, news, and filing tools.';
+        return '> **Live Data Mode:** `GEMINI_API_KEY` is not configured on the server. Below is a grounded summary assembled directly from Meridian’s live market, news, and SEC filing feeds.';
+      case 'quota_paused':
+        return `> **Quota Protection:** ${customReason ?? 'Chat budget paused to preserve critical alert monitoring until midnight PT.'} Below is a grounded summary assembled directly from Meridian’s live data feeds.`;
       case 'rate_limited':
         return '> **Rate-Limit Fallback:** Gemini API rate limits were reached. Below is a grounded summary assembled directly from Meridian’s live data feeds.';
       case 'auth_error':
@@ -272,15 +379,40 @@ async function runGroundedFallback(
 
   const sections: string[] = [statusLine, ''];
 
-  if (/\b(should i buy|should i sell|buy or sell|tell me what to buy|recommend)\b/i.test(lower)) {
+  if (
+    /\b(should i buy|should i sell|buy or sell|tell me what to buy|recommend)\b/i.test(
+      lower,
+    )
+  ) {
     sections.push(
-      'I cannot issue personalized buy or sell commands. Instead, here is the objective market, news, and smart-money context from live platform data:',
+      'I cannot issue personalized buy or sell commands. Instead, here is the objective market, news, portfolio, and SEC filing context from live platform data:',
       '',
     );
   }
 
   const wantsCompare =
-    tickers.length >= 2 && /\b(compare|vs|versus|against|outperform)\b/i.test(lower);
+    tickers.length >= 2 &&
+    /\b(compare|vs|versus|against|outperform)\b/i.test(lower);
+  const wantsPortfolio =
+    /\b(portfolio|position|positions|holding|holdings|p&l|pnl|shares|cost basis|allocation|exposure|my stocks)\b/i.test(
+      lower,
+    );
+  const wantsMacro =
+    /\b(macro|vix|yield|treasury|10y|gold|oil|wti|dxy|dollar|bitcoin|btc|tsx|nasdaq|dow)\b/i.test(
+      lower,
+    );
+  const wantsCalendar =
+    /\b(calendar|fomc|fed|cpi|inflation|jobs|nfp|payroll|bank of canada|boc|upcoming|earnings date)\b/i.test(
+      lower,
+    );
+  const wantsTriage =
+    /\b(alert|alerts|critical|triage|urgent|catalyst|catalysts|breaking)\b/i.test(
+      lower,
+    );
+  const wantsSec8k =
+    /\b(8-k|8k|sec filing|sec filings|executive|departure|resign|restatement|cyber|smart money)\b/i.test(
+      lower,
+    );
   const wantsOverview =
     !primarySymbol ||
     /\b(overview|market|gainers|losers|sector|s&p|fx|cad|rate)\b/i.test(lower);
@@ -289,17 +421,11 @@ async function runGroundedFallback(
       lower,
     ) || Boolean(primarySymbol);
   const wantsHistory =
-    /\b(history|trend|5y|1y|6m|1m|5d|1d|ytd|max|drawdown|cagr|volatility|chart|trajectory|compare)\b/i.test(
+    /\b(history|trend|5y|1y|6m|1m|5d|1d|ytd|max|drawdown|cagr|volatility|chart|compare)\b/i.test(
       lower,
     );
   const wantsSentiment =
-    /\b(sentiment|reddit|stocktwits|social|retail|reaction|bullish|bearish)\b/i.test(
-      lower,
-    );
-  const wantsProjections =
-    /\b(projection|projections|target|analyst|consensus|forecast|trajectory|outlook|p10|p50|p90|buy|sell|worth)\b/i.test(
-      lower,
-    );
+    /\b(sentiment|bullish|bearish|reaction)\b/i.test(lower);
   const wants13F =
     /\b(13f|institutional|institution|fund|hedge|berkshire|blackrock|vanguard|smart money|holders)\b/i.test(
       lower,
@@ -308,31 +434,38 @@ async function runGroundedFallback(
     /\b(insider|insiders|form 4|executive|ceo|cfo|cluster|smart money)\b/i.test(
       lower,
     );
-  const wantsCongress =
-    /\b(congress|congressional|politician|politicians|senate|house|stock act|pelosi|smart money)\b/i.test(
-      lower,
-    );
 
-  // Execute relevant live tools in parallel where safe
   if (wantsOverview) {
-    const overviewOut = await toolExecutor.execute('getMarketOverview', {}, onEvent);
+    const overviewOut = await toolExecutor.execute(
+      'getMarketOverview',
+      {},
+      onEvent,
+    );
     if (signal?.aborted) return;
     const data = overviewOut.result;
     if (!data.error) {
-      const bench = data.benchmark as Record<string, unknown> | undefined;
+      const bench = data.benchmark as Record<string, unknown> | null | undefined;
       const fx = data.fx as Record<string, unknown> | undefined;
       const status = data.marketStatus as Record<string, unknown> | undefined;
-      const gainers = (data.topGainers as Array<Record<string, unknown>> | undefined) ?? [];
-      const losers = (data.topLosers as Array<Record<string, unknown>> | undefined) ?? [];
+      const gainers =
+        (data.topGainers as Array<Record<string, unknown>> | undefined) ?? [];
+      const losers =
+        (data.topLosers as Array<Record<string, unknown>> | undefined) ?? [];
 
       sections.push('### Market Overview');
-      if (bench && fx) {
+      if (bench) {
         const bChg = Number(bench.changePct ?? 0);
         sections.push(
           `- **S&P 500 (^GSPC):** $${Number(bench.priceUsd ?? 0).toFixed(2)} (${bChg >= 0 ? '+' : ''}${bChg.toFixed(2)}%) · Market Status: **${String(status?.label ?? 'N/A')}**`,
         );
+      } else {
         sections.push(
-          `- **USD/CAD FX:** 1 USD = ${Number(fx.rate ?? 1.38).toFixed(4)} CAD`,
+          `- **S&P 500 (^GSPC):** Live quote unavailable · Market Status: **${String(status?.label ?? 'N/A')}**`,
+        );
+      }
+      if (fx) {
+        sections.push(
+          `- **USD/CAD FX:** 1 USD = ${Number(fx.rate ?? 1.38).toFixed(4)} CAD (${String(fx.provenance ?? 'live')})`,
         );
       }
       if (gainers.length > 0) {
@@ -361,6 +494,53 @@ async function runGroundedFallback(
     }
   }
 
+  if (wantsMacro) {
+    const macroOut = await toolExecutor.execute('getMacroPulse', {}, onEvent);
+    if (signal?.aborted) return;
+    const items =
+      (macroOut.result.items as Array<Record<string, unknown>> | undefined) ??
+      [];
+    if (items.length > 0) {
+      sections.push('### Macro Pulse');
+      for (const item of items.slice(0, 8)) {
+        const chg = Number(item.changePct ?? 0);
+        sections.push(
+          `- **${String(item.label)} (${String(item.symbol)}):** ${Number(item.price ?? 0).toFixed(2)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)`,
+        );
+      }
+      sections.push('');
+    }
+  }
+
+  if (wantsPortfolio) {
+    const portOut = await toolExecutor.execute(
+      'getPortfolioSummary',
+      {},
+      onEvent,
+    );
+    if (signal?.aborted) return;
+    if (portOut.result.available) {
+      const positions =
+        (portOut.result.positions as
+          | Array<Record<string, unknown>>
+          | undefined) ?? [];
+      const totalUsd = Number(portOut.result.totalMarketValueUsd ?? 0);
+      const totalCad = Number(portOut.result.totalMarketValueCad ?? 0);
+      const gainPct = Number(portOut.result.totalUnrealizedGainPct ?? 0);
+      sections.push('### Portfolio Summary');
+      sections.push(
+        `- **Total Value:** $${totalUsd.toFixed(2)} USD / C$${totalCad.toFixed(2)} CAD (${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}% unrealized) · ${positions.length} position(s) [[portfolio:summary]]`,
+      );
+      for (const pos of positions.slice(0, 6)) {
+        const pGain = Number(pos.unrealizedGainPct ?? 0);
+        sections.push(
+          `- **${String(pos.symbol)}:** ${Number(pos.shares ?? 0)} sh · $${Number(pos.marketValueUsd ?? 0).toFixed(2)} USD (${pGain >= 0 ? '+' : ''}${pGain.toFixed(2)}%)`,
+        );
+      }
+      sections.push('');
+    }
+  }
+
   if (wantsCompare) {
     const range: ChartRange = request.context.chartRange ?? '1Y';
     const cmpOut = await toolExecutor.execute(
@@ -369,7 +549,9 @@ async function runGroundedFallback(
       onEvent,
     );
     if (signal?.aborted) return;
-    const series = (cmpOut.result.series as Array<Record<string, unknown>> | undefined) ?? [];
+    const series =
+      (cmpOut.result.series as Array<Record<string, unknown>> | undefined) ??
+      [];
     if (series.length > 0) {
       sections.push(`### Performance Comparison (${range})`);
       sections.push('| Ticker | Name | Total Return |');
@@ -393,23 +575,30 @@ async function runGroundedFallback(
     if (signal?.aborted) return;
     const q = quoteOut.result;
     if (!q.error) {
-      const chg = Number(q.changePct ?? 0);
       sections.push(`### ${primarySymbol} Live Snapshot`);
-      sections.push(
-        `- **Price:** $${Number(q.priceUsd ?? 0).toFixed(2)} USD / C$${Number(q.priceCad ?? 0).toFixed(2)} CAD (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% · FX ${Number(q.fxRate ?? 1.38).toFixed(4)})${q.isStale ? ' · *Delayed*' : ''}`,
-      );
-      sections.push(
-        `- **Day Range:** $${Number(q.lowUsd ?? 0).toFixed(2)} – $${Number(q.highUsd ?? 0).toFixed(2)} USD · **52W:** $${Number(q.fiftyTwoWeekLow ?? 0).toFixed(2)} – $${Number(q.fiftyTwoWeekHigh ?? 0).toFixed(2)} USD`,
-      );
+      if (q.available === false) {
+        sections.push(
+          `- Live quote is currently unavailable (${String(q.provenance ?? 'unavailable')}).`,
+        );
+      } else {
+        const chg = Number(q.changePct ?? 0);
+        sections.push(
+          `- **Price:** $${Number(q.priceUsd ?? 0).toFixed(2)} USD / C$${Number(q.priceCad ?? 0).toFixed(2)} CAD (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% · FX ${Number(q.fxRate ?? 1.38).toFixed(4)})${q.isStale ? ' · *Cached*' : ''}`,
+        );
+        sections.push(
+          `- **Day Range:** $${Number(q.lowUsd ?? 0).toFixed(2)} – $${Number(q.highUsd ?? 0).toFixed(2)} USD · **52W:** $${Number(q.fiftyTwoWeekLow ?? 0).toFixed(2)} – $${Number(q.fiftyTwoWeekHigh ?? 0).toFixed(2)} USD`,
+        );
+      }
       sections.push('');
     }
   }
 
   if (primarySymbol && wantsHistory) {
     const rangeMatch = lastUserMsg.match(/\b(1D|5D|1M|6M|YTD|1Y|5Y|MAX)\b/i);
-    const range = ((rangeMatch?.[1]?.toUpperCase() as ChartRange | undefined) ??
+    const range =
+      (rangeMatch?.[1]?.toUpperCase() as ChartRange | undefined) ??
       request.context.chartRange ??
-      '5Y');
+      '1Y';
     const histOut = await toolExecutor.execute(
       'getHistory',
       { symbol: primarySymbol, range },
@@ -446,6 +635,29 @@ async function runGroundedFallback(
     }
   }
 
+  if (wantsTriage) {
+    const triageOut = await toolExecutor.execute(
+      'getCriticalTriageFeed',
+      { symbol: primarySymbol || undefined, limit: 6 },
+      onEvent,
+    );
+    if (signal?.aborted) return;
+    const items =
+      (triageOut.result.items as Array<Record<string, unknown>> | undefined) ??
+      [];
+    if (items.length > 0) {
+      sections.push(
+        `### Critical & High Alerts${primarySymbol ? ` (${primarySymbol})` : ''}`,
+      );
+      for (const item of items.slice(0, 5)) {
+        sections.push(
+          `- **[${String(item.severity)}]** ${String(item.headline)}${item.whyItMatters ? ` — ${String(item.whyItMatters)}` : ''} ${String(item.citationToken)}`,
+        );
+      }
+      sections.push('');
+    }
+  }
+
   if (wantsNews) {
     const newsOut = await toolExecutor.execute(
       'getNews',
@@ -454,7 +666,8 @@ async function runGroundedFallback(
     );
     if (signal?.aborted) return;
     const articles =
-      (newsOut.result.articles as Array<Record<string, unknown>> | undefined) ?? [];
+      (newsOut.result.articles as Array<Record<string, unknown>> | undefined) ??
+      [];
     if (articles.length > 0) {
       sections.push(
         `### Recent News Catalysts${primarySymbol ? ` (${primarySymbol})` : ''}`,
@@ -476,34 +689,31 @@ async function runGroundedFallback(
     );
     if (signal?.aborted) return;
     if (!sentOut.result.error) {
-      sections.push(`### ${primarySymbol} Sentiment Overview`);
+      sections.push(`### ${primarySymbol} News Sentiment Overview`);
       sections.push(
-        `- **Overall:** ${String(sentOut.result.overallLabel)} (score ${Number(sentOut.result.overallScore ?? 0).toFixed(2)}, ${Number(sentOut.result.mentionCount24h ?? 0)} mentions in 24h)`,
+        `- **Overall:** ${String(sentOut.result.overallLabel)} (score ${Number(sentOut.result.overallScore ?? 0).toFixed(2)}, ${Number(sentOut.result.mentionCount24h ?? 0)} real articles in 24h)`,
       );
       sections.push('');
     }
   }
 
-  if (primarySymbol && wantsProjections) {
-    const projOut = await toolExecutor.execute(
-      'getProjections',
-      { symbol: primarySymbol },
+  if (wantsSec8k) {
+    const secOut = await toolExecutor.execute(
+      'getSec8kEvents',
+      { symbol: primarySymbol || undefined, limit: 5 },
       onEvent,
     );
     if (signal?.aborted) return;
-    const shortTerm = projOut.result.shortTerm as Record<string, unknown> | undefined;
-    const consensus = projOut.result.analystConsensus as Record<string, unknown> | undefined;
-    if (shortTerm || consensus) {
-      sections.push(`### ${primarySymbol} Trajectory & Analyst Consensus`);
-      if (shortTerm) {
-        const expMove = Number(shortTerm.expectedMovePct ?? 0);
+    const events =
+      (secOut.result.events as Array<Record<string, unknown>> | undefined) ??
+      [];
+    if (events.length > 0) {
+      sections.push(
+        `### SEC Form 8-K Material Events${primarySymbol ? ` (${primarySymbol})` : ''}`,
+      );
+      for (const ev of events.slice(0, 5)) {
         sections.push(
-          `- **Short-Term Trajectory (${Number(shortTerm.horizonDays ?? 5)}D):** ${String(shortTerm.direction)} (${expMove >= 0 ? '+' : ''}${expMove.toFixed(2)}% modeled move) — ${String(shortTerm.driversSummary ?? '')}`,
-        );
-      }
-      if (consensus) {
-        sections.push(
-          `- **Wall Street 12M Consensus:** **${String(consensus.consensusLabel)}** · Mean Target $${Number(consensus.targetMeanUsd ?? 0).toFixed(2)} USD (Low $${Number(consensus.targetLowUsd ?? 0).toFixed(2)} / High $${Number(consensus.targetHighUsd ?? 0).toFixed(2)}) across ${Number(consensus.totalAnalysts ?? 0)} analysts`,
+          `- **[${String(ev.severity)}] ${String(ev.symbol)}:** ${String(ev.headline)} (${String(ev.filedAt)}) ${String(ev.citationToken)}`,
         );
       }
       sections.push('');
@@ -518,7 +728,8 @@ async function runGroundedFallback(
     );
     if (signal?.aborted) return;
     const holdings =
-      (f13Out.result.holdings as Array<Record<string, unknown>> | undefined) ?? [];
+      (f13Out.result.holdings as Array<Record<string, unknown>> | undefined) ??
+      [];
     if (holdings.length > 0) {
       sections.push(
         `### Institutional 13F Activity${primarySymbol ? ` (${primarySymbol})` : ''}`,
@@ -545,7 +756,8 @@ async function runGroundedFallback(
     );
     if (signal?.aborted) return;
     const trades =
-      (insOut.result.trades as Array<Record<string, unknown>> | undefined) ?? [];
+      (insOut.result.trades as Array<Record<string, unknown>> | undefined) ??
+      [];
     if (trades.length > 0) {
       sections.push(
         `### Form 4 Insider Transactions${primarySymbol ? ` (${primarySymbol})` : ''}`,
@@ -559,31 +771,28 @@ async function runGroundedFallback(
     }
   }
 
-  if (wantsCongress) {
-    const congOut = await toolExecutor.execute(
-      'getCongressTrades',
-      { symbol: primarySymbol || undefined, limit: 6 },
+  if (wantsCalendar) {
+    const calOut = await toolExecutor.execute(
+      'getUpcomingCalendar',
+      { symbol: primarySymbol || undefined, daysAhead: 30, limit: 8 },
       onEvent,
     );
     if (signal?.aborted) return;
-    const trades =
-      (congOut.result.trades as Array<Record<string, unknown>> | undefined) ?? [];
-    if (trades.length > 0) {
-      sections.push(
-        `### Congressional STOCK Act Disclosures${primarySymbol ? ` (${primarySymbol})` : ''}`,
-      );
-      for (const t of trades.slice(0, 5)) {
+    const events =
+      (calOut.result.events as Array<Record<string, unknown>> | undefined) ??
+      [];
+    if (events.length > 0) {
+      sections.push('### Upcoming Macro & Earnings Calendar');
+      for (const ev of events.slice(0, 6)) {
         sections.push(
-          `- **${String(t.politician)}** (${String(t.chamber)}-${String(t.party)}): ${String(t.transactionType)} ${String(t.symbol)} (${String(t.amountRange)}) traded ${String(t.tradeDate)} / disclosed ${String(t.disclosureDate)} ${String(t.citationToken)}`,
+          `- **${String(ev.date)}:** ${String(ev.title)} (${String(ev.kind)}) ${String(ev.citationToken)}`,
         );
       }
       sections.push('');
     }
   }
 
-  sections.push(
-    `*${NON_FINANCIAL_ADVICE_NOTE}*`,
-  );
+  sections.push(`*${NON_FINANCIAL_ADVICE_NOTE}*`);
 
   const fullText = sections.join('\n');
   emitChunkedTokens(fullText, onEvent, signal);
@@ -631,13 +840,26 @@ export async function runGeminiChat(
     return;
   }
 
+  const quotaCheck = await checkQuotaAllowed(deps.quotaGovernor, 'chat');
+  if (!quotaCheck.allowed) {
+    await runGroundedFallback(
+      request,
+      toolExecutor,
+      onEvent,
+      'quota_paused',
+      signal,
+      quotaCheck.reason,
+    );
+    return;
+  }
+
   const ai: GeminiClientLike = deps.createClient
     ? deps.createClient(apiKey)
     : (new GoogleGenAI({ apiKey }) as unknown as GeminiClientLike);
 
   const modelName = request.deepAnalysis
-    ? deps.config.gemini.modelDeep
-    : deps.config.gemini.modelFast;
+    ? deps.config.gemini.modelDeep || deps.config.gemini.chatModel
+    : deps.config.gemini.chatModel || deps.config.gemini.modelFast;
 
   const systemInstruction = buildSystemInstruction(request.context);
   const contents = buildGeminiContents(request);
@@ -646,12 +868,20 @@ export async function runGeminiChat(
 
   let accumulatedText = '';
   const lastUserQuery =
-    [...request.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+    [...request.messages].reverse().find((m) => m.role === 'user')?.content ??
+    '';
 
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       if (signal?.aborted) {
         return;
+      }
+
+      if (round > 0) {
+        const roundQuota = await checkQuotaAllowed(deps.quotaGovernor, 'chat');
+        if (!roundQuota.allowed) {
+          break;
+        }
       }
 
       const tools: Tool[] = includeGoogleSearch
@@ -707,6 +937,11 @@ export async function runGeminiChat(
           throw err;
         }
       }
+
+      await recordQuotaRequest(deps.quotaGovernor, {
+        bucket: 'chat',
+        model: modelName,
+      });
 
       const roundFunctionCalls: FunctionCall[] = [];
       const modelParts: Part[] = [];
@@ -767,7 +1002,10 @@ export async function runGeminiChat(
         break;
       }
 
-      if (roundText.length > 0 && !modelParts.some((p) => typeof p.text === 'string')) {
+      if (
+        roundText.length > 0 &&
+        !modelParts.some((p) => typeof p.text === 'string')
+      ) {
         modelParts.unshift({ text: roundText });
       }
 
@@ -838,8 +1076,15 @@ export async function runGeminiChat(
       return;
     }
 
-    // If streaming already started outputting partial model text, preserve cleanly and append fallback or error gracefully.
     const errKind = classifyGeminiError(err);
+    if (errKind === 'rate_limited') {
+      await recordQuotaRequest(deps.quotaGovernor, {
+        bucket: 'chat',
+        model: modelName,
+        hadRateLimitError: true,
+      });
+    }
+
     const fallbackReason =
       errKind === 'rate_limited'
         ? 'rate_limited'

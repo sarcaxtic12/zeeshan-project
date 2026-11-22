@@ -86,7 +86,7 @@ function ensureWebStorage(): void {
   }
 }
 
-describe('ChatMessageItem & ChatWidget', () => {
+describe('ChatMessageItem & ChatWidget (Meridian V2)', () => {
   beforeEach(() => {
     ensureWebStorage();
     sessionStorage.clear();
@@ -98,7 +98,7 @@ describe('ChatMessageItem & ChatWidget', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders GFM markdown table, tool call badges, inline sparkline, and clickable citations', () => {
+  it('renders GFM markdown table, tool call badges, inline sparkline, and V2 clickable citations', () => {
     const onNavigateCitation = vi.fn();
     const citations: ChatCitation[] = [
       {
@@ -109,6 +109,14 @@ describe('ChatMessageItem & ChatWidget', () => {
         targetId: 'art-nvda-1',
         route: '/stock/NVDA?tab=news&article=art-nvda-1',
       },
+      {
+        id: '8k-nvda-1',
+        kind: 'sec_8k',
+        label: 'NVDA Form 8-K Item 5.02',
+        symbol: 'NVDA',
+        targetId: '8k-nvda-1',
+        route: '/smart-money?tab=SEC_8K',
+      },
     ];
 
     const message: ChatMessage = {
@@ -117,12 +125,23 @@ describe('ChatMessageItem & ChatWidget', () => {
       createdAt: '2026-11-18T20:00:00.000Z',
       deepAnalysis: true,
       toolCalls: [
-        { id: 'tc1', name: 'getQuote', args: { symbol: 'NVDA' }, status: 'completed', summary: '$138.50' },
-        { id: 'tc2', name: 'getNews', args: { symbol: 'NVDA' }, status: 'completed' },
+        {
+          id: 'tc1',
+          name: 'get_quote_and_fx',
+          args: { symbol: 'NVDA' },
+          status: 'completed',
+          summary: '$138.50',
+        },
+        {
+          id: 'tc2',
+          name: 'get_sec_8k_events',
+          args: { symbol: 'NVDA' },
+          status: 'completed',
+        },
       ],
       citations,
       content: [
-        'NVDA moved following supply headlines [[news:art-nvda-1]].',
+        'NVDA moved following supply headlines [[news:art-nvda-1]] and filing [[sec_8k:8k-nvda-1]].',
         '',
         '| Metric | Value |',
         '|---|---|',
@@ -142,22 +161,21 @@ describe('ChatMessageItem & ChatWidget', () => {
     );
 
     expect(screen.getByText('DEEP')).toBeInTheDocument();
-    expect(screen.getByText('getQuote')).toBeInTheDocument();
-    expect(screen.getByText('getNews')).toBeInTheDocument();
+    expect(screen.getByText('get_quote_and_fx')).toBeInTheDocument();
+    expect(screen.getByText('get_sec_8k_events')).toBeInTheDocument();
     expect(screen.getByText('Price USD')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'NVDA 5D' })).toBeInTheDocument();
 
-    // Inline token [1] and footer citation chip both trigger navigation
     const inlineBtn = screen.getByRole('button', { name: '[1]' });
     fireEvent.click(inlineBtn);
     expect(onNavigateCitation).toHaveBeenCalledWith(citations[0]);
 
-    const chipBtn = screen.getByText('CNBC: Blackwell ramp update');
+    const chipBtn = screen.getByText('NVDA Form 8-K Item 5.02');
     fireEvent.click(chipBtn);
-    expect(onNavigateCitation).toHaveBeenCalledTimes(2);
+    expect(onNavigateCitation).toHaveBeenCalledWith(citations[1]);
   });
 
-  it('opens from launcher, shows context chip, streams SSE events, supports Stop & Regenerate, and persists session history', async () => {
+  it('opens from launcher, shows context chip & Gemini quota pill, streams SSE events, supports Regenerate, and persists history', async () => {
     const context: ScreenContextSnapshot = {
       route: '/stock/NVDA',
       activeSymbol: 'NVDA',
@@ -170,6 +188,14 @@ describe('ChatMessageItem & ChatWidget', () => {
         changePct: -2.26,
         fxRate: 1.384,
         isStale: false,
+        provenance: 'live',
+      },
+      quotaRemaining: {
+        chatRemaining: 142,
+        chatCapDaily: 150,
+        triageRemaining: 380,
+        triageCapDaily: 400,
+        chatPaused: false,
       },
       visibleNews: [
         {
@@ -183,72 +209,74 @@ describe('ChatMessageItem & ChatWidget', () => {
       ],
     };
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.endsWith('/api/chat/suggestions')) {
-        return new Response(
-          JSON.stringify({
-            suggestions: [
-              'Why did NVDA dip today?',
-              'Summarize 13F moves on NVDA.',
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/chat/suggestions')) {
+          return new Response(
+            JSON.stringify({
+              suggestions: [
+                'Why did NVDA dip today?',
+                'Summarize 13F moves on NVDA.',
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
 
-      if (url.endsWith('/api/chat/stream')) {
-        const body = JSON.parse(String(init?.body ?? '{}')) as {
-          deepAnalysis?: boolean;
-          enableGoogleSearch?: boolean;
-        };
-        return makeSseResponse([
-          {
-            type: 'tool_call',
-            toolCall: {
-              id: 'tc-1',
-              name: 'getQuote',
-              args: { symbol: 'NVDA' },
-              status: 'running',
-            },
-          },
-          {
-            type: 'tool_result',
-            toolCall: {
-              id: 'tc-1',
-              name: 'getQuote',
-              args: { symbol: 'NVDA' },
-              status: 'completed',
-              summary: 'NVDA $138.50 USD',
-            },
-          },
-          {
-            type: 'token',
-            delta: `Live summary (deep=${String(body.deepAnalysis)}, web=${String(body.enableGoogleSearch)}) [[news:art-nvda-1]].`,
-          },
-          {
-            type: 'citations',
-            citations: [
-              {
-                id: 'art-nvda-1',
-                kind: 'news',
-                label: 'CNBC: Blackwell Demand',
-                symbol: 'NVDA',
-                targetId: 'art-nvda-1',
-                route: '/stock/NVDA',
+        if (url.endsWith('/api/chat/stream')) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            deepAnalysis?: boolean;
+            enableGoogleSearch?: boolean;
+          };
+          return makeSseResponse([
+            {
+              type: 'tool_call',
+              toolCall: {
+                id: 'tc-1',
+                name: 'get_quote_and_fx',
+                args: { symbol: 'NVDA' },
+                status: 'running',
               },
-            ],
-          },
-          {
-            type: 'done',
-            messageId: 'done-1',
-            disclaimer: 'Not financial advice. Meridian research summary.',
-          },
-        ]);
-      }
+            },
+            {
+              type: 'tool_result',
+              toolCall: {
+                id: 'tc-1',
+                name: 'get_quote_and_fx',
+                args: { symbol: 'NVDA' },
+                status: 'completed',
+                summary: 'NVDA $138.50 USD',
+              },
+            },
+            {
+              type: 'token',
+              delta: `Live summary (deep=${String(body.deepAnalysis)}, web=${String(body.enableGoogleSearch)}) [[news:art-nvda-1]].`,
+            },
+            {
+              type: 'citations',
+              citations: [
+                {
+                  id: 'art-nvda-1',
+                  kind: 'news',
+                  label: 'CNBC: Blackwell Demand',
+                  symbol: 'NVDA',
+                  targetId: 'art-nvda-1',
+                  route: '/stock/NVDA',
+                },
+              ],
+            },
+            {
+              type: 'done',
+              messageId: 'done-1',
+              disclaimer: 'Not financial advice. Meridian research summary.',
+            },
+          ]);
+        }
 
-      throw new Error(`Unexpected URL: ${url}`);
-    });
+        throw new Error(`Unexpected URL: ${url}`);
+      },
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     const onNavigateCitation = vi.fn();
@@ -266,13 +294,14 @@ describe('ChatMessageItem & ChatWidget', () => {
     expect(screen.getByTestId('chat-context-chip')).toHaveTextContent(
       'Viewing: NVDA · 5Y chart · 1 news item',
     );
+    expect(screen.getByTestId('chat-quota-pill')).toHaveTextContent(
+      '142/150 left',
+    );
     expect(screen.getByText(/Not financial advice/i)).toBeInTheDocument();
 
-    // Toggle Deep Analysis + Web Search
     fireEvent.click(screen.getByRole('button', { name: 'Deep Analysis' }));
     fireEvent.click(screen.getByRole('button', { name: 'Web Search' }));
 
-    // Wait for suggestions and click the first one
     const suggestionBtn = await screen.findByRole('button', {
       name: 'Why did NVDA dip today?',
     });
@@ -286,7 +315,6 @@ describe('ChatMessageItem & ChatWidget', () => {
 
     expect(screen.getByText('CNBC: Blackwell Demand')).toBeInTheDocument();
 
-    // Regenerate works cleanly
     const regenBtn = screen.getByRole('button', { name: 'Regenerate' });
     fireEvent.click(regenBtn);
 
@@ -297,7 +325,6 @@ describe('ChatMessageItem & ChatWidget', () => {
       expect(streamCalls).toHaveLength(2);
     });
 
-    // Session history persisted in sessionStorage
     const saved = JSON.parse(
       sessionStorage.getItem('meridian:chat:messages:v1') ?? '[]',
     ) as ChatMessage[];
@@ -309,23 +336,28 @@ describe('ChatMessageItem & ChatWidget', () => {
     const context: ScreenContextSnapshot = { route: '/' };
     let capturedSignal: AbortSignal | undefined;
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.endsWith('/api/chat/suggestions')) {
-        return new Response(JSON.stringify({ suggestions: ['Market overview?'] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/chat/suggestions')) {
+          return new Response(
+            JSON.stringify({ suggestions: ['Market overview?'] }),
+            {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          );
+        }
+        capturedSignal = init?.signal ?? undefined;
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('The user aborted a request.');
+            err.name = 'AbortError';
+            reject(err);
+          });
         });
-      }
-      capturedSignal = init?.signal ?? undefined;
-      return await new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          const err = new Error('The user aborted a request.');
-          err.name = 'AbortError';
-          reject(err);
-        });
-      });
-    });
+      },
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     render(<ChatWidget screenContext={context} isOpen={true} />);
@@ -334,12 +366,16 @@ describe('ChatMessageItem & ChatWidget', () => {
     fireEvent.change(textarea, { target: { value: 'Market summary' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
 
-    const stopBtn = await screen.findByRole('button', { name: 'Stop Generating' });
+    const stopBtn = await screen.findByRole('button', {
+      name: 'Stop Generating',
+    });
     fireEvent.click(stopBtn);
 
     await waitFor(() => {
       expect(capturedSignal?.aborted).toBe(true);
-      expect(screen.queryByRole('button', { name: 'Stop Generating' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Stop Generating' }),
+      ).not.toBeInTheDocument();
     });
   });
 });

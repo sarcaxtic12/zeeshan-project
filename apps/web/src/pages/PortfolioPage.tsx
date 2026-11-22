@@ -25,7 +25,7 @@ import {
   GlassSheet,
   GlassVessel,
 } from '../components/glass';
-import { useLiveQuotes } from '../hooks/useLiveQuotes';
+import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { apiDelete, apiGet, apiPut } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
@@ -99,6 +99,15 @@ export const PortfolioPage: React.FC = () => {
 
   useEffect(() => {
     void loadPortfolio();
+  }, [loadPortfolio]);
+
+  // Live Discord-to-Web state_sync when /portfolio modifies positions
+  useEffect(() => {
+    return onRealtimeStateSync((domain) => {
+      if (domain === 'portfolio') {
+        void loadPortfolio();
+      }
+    });
   }, [loadPortfolio]);
 
   const effectiveFxRate = serverSummary?.fxRate ?? fx.rate ?? 1.38;

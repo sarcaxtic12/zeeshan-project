@@ -23,28 +23,28 @@ export const TickerBadge: React.FC<TickerBadgeProps> = ({
   const isUp = changePct !== undefined && changePct > 0.0001;
   const isDown = changePct !== undefined && changePct < -0.0001;
   const deltaClass = isUp
-    ? 'text-gain-text'
+    ? 'text-[var(--gain-text)]'
     : isDown
-      ? 'text-loss-text'
-      : 'text-secondary';
+      ? 'text-[var(--loss-text)]'
+      : 'text-[var(--text-secondary)]';
 
   const content = (
     <>
       <span
         className={`font-mono font-semibold tracking-tight ${
           size === 'sm' ? 'text-xs' : 'text-sm'
-        } ${isBenchmark ? 'text-accent' : 'text-primary'}`}
+        } ${isBenchmark ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}
       >
         {symbol}
       </span>
       {name && (
-        <span className="max-w-[140px] truncate text-xs text-secondary">
+        <span className="max-w-[140px] truncate text-xs text-[var(--text-secondary)]">
           {name}
         </span>
       )}
       {changePct !== undefined && (
         <span
-          className={`font-mono text-xs tabular-nums font-medium ${deltaClass}`}
+          className={`font-mono text-xs font-medium tabular-nums ${deltaClass}`}
         >
           {formatSignedPercent(changePct, { withArrow: true })}
         </span>
@@ -52,7 +52,7 @@ export const TickerBadge: React.FC<TickerBadgeProps> = ({
     </>
   );
 
-  const baseClass = `inline-flex items-center gap-2 rounded-md border border-subtle bg-elevated px-2.5 ${
+  const baseClass = `lg-surface lg-surface-subtle inline-flex items-center gap-2 rounded-full px-3 ${
     size === 'sm' ? 'py-1' : 'py-1.5'
   } ${className}`;
 
@@ -61,7 +61,7 @@ export const TickerBadge: React.FC<TickerBadgeProps> = ({
       <button
         type="button"
         onClick={() => onClick(symbol)}
-        className={`${baseClass} cursor-pointer transition-colors hover:border-strong hover:bg-hover`}
+        className={`${baseClass} cursor-pointer transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]`}
       >
         {content}
       </button>

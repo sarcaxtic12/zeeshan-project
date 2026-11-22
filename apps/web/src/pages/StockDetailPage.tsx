@@ -55,7 +55,11 @@ import { StockDetailSkeleton } from '../components/layout/Skeletons';
 import { NewsFeed } from '../components/news/NewsFeed';
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
-import { onRealtimeNews, useQuote } from '../hooks/useLiveQuotes';
+import {
+  onRealtimeNews,
+  onRealtimeStateSync,
+  useQuote,
+} from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiGet, apiPut } from '../lib/api';
@@ -335,11 +339,27 @@ export const StockDetailPage: React.FC = () => {
   }, [fetchTickerNews]);
 
   useEffect(() => {
-    return onRealtimeNews((payload) => {
+    const unsubNews = onRealtimeNews((payload) => {
       if (payload.tickers.some((t) => normalizeTickerSymbol(t) === symbol)) {
         setPendingNewNewsCount((prev) => prev + payload.count);
       }
     });
+    const unsubSync = onRealtimeStateSync((domain) => {
+      if (domain === 'portfolio') {
+        void apiGet<PortfolioSummary>('/api/portfolio', { skipCache: true })
+          .then((res) => {
+            const found = res?.positions?.find(
+              (p) => normalizeTickerSymbol(p.position.symbol) === symbol,
+            );
+            setOwnedPosition(found ? found.position : null);
+          })
+          .catch(() => {});
+      }
+    });
+    return () => {
+      unsubNews();
+      unsubSync();
+    };
   }, [symbol]);
 
   // Synthesize real catalyst markers from history.catalysts, SEC 8-K, Form 4 Insider Buys, and Critical Triage
@@ -441,7 +461,7 @@ export const StockDetailPage: React.FC = () => {
       ? effectiveQuote.priceUsd
       : lastHistoryBarClose > 0
         ? lastHistoryBarClose
-        : profile?.baselinePrice ?? 0;
+        : 0;
 
   const quoteProvenance: DataProvenance = effectiveQuote?.provenance
     ? effectiveQuote.provenance
@@ -787,6 +807,7 @@ export const StockDetailPage: React.FC = () => {
                 size="xl"
                 flashDirection={flashDirection}
                 isStale={isStale || Boolean(effectiveQuote?.isStale)}
+                provenance={quoteProvenance}
               />
 
               {/* "Your Position" P&L Glass Pill (shown automatically when owned in portfolio!) */}

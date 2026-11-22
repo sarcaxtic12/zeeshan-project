@@ -141,7 +141,7 @@ export function usePortfolio() {
     const computed = computePortfolioSummary(
       snap.rawPositions,
       quotesBySymbol,
-      fx,
+      fx.rate,
     );
     // If live quotes map doesn't yet have a quote for an owned symbol, fall back
     // to serverSummary metrics for that position if available

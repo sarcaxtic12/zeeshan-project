@@ -1,86 +1,44 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import { z } from 'zod';
+import { normalizeTickerSymbol } from '@meridian/shared';
 import { SEC_13F_LAG_NOTICE } from '../adapters/sec/edgar.js';
-import { detectNotableAlerts } from '../pipelines/smart-money/notable.js';
-import type { ExtendedSmartMoneyService } from '../pipelines/smart-money/service.js';
 import type { SmartMoneyService } from '../types/container.js';
 
 const symbolParamSchema = z
   .string()
   .trim()
   .min(1)
-  .max(12)
+  .max(20)
   .regex(/^[A-Za-z0-9.^_-]+$/);
 
+const booleanQueryFlag = z
+  .enum(['true', 'false', '1', '0'])
+  .optional()
+  .transform((val) =>
+    val === undefined ? undefined : val === 'true' || val === '1',
+  );
+
 const insidersQuerySchema = z.object({
-  symbol: z
-    .string()
-    .trim()
-    .min(1)
-    .max(12)
-    .regex(/^[A-Za-z0-9.^_-]+$/)
-    .optional(),
-  notableOnly: z
-    .enum(['true', 'false', '1', '0'])
-    .optional()
-    .transform((val) =>
-      val === undefined ? undefined : val === 'true' || val === '1',
-    ),
+  symbol: symbolParamSchema.optional(),
+  notableOnly: booleanQueryFlag,
+  clusterOnly: booleanQueryFlag,
   limit: z.coerce.number().int().min(1).max(250).optional().default(50),
 });
 
-const congressQuerySchema = z.object({
-  symbol: z
-    .string()
-    .trim()
-    .min(1)
-    .max(12)
-    .regex(/^[A-Za-z0-9.^_-]+$/)
-    .optional(),
-  chamber: z
-    .string()
-    .trim()
-    .optional()
-    .transform((val, ctx) => {
-      if (val === undefined || val === '') {
-        return undefined;
-      }
-      const lower = val.toLowerCase();
-      if (lower === 'house') {
-        return 'House' as const;
-      }
-      if (lower === 'senate') {
-        return 'Senate' as const;
-      }
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'chamber must be House or Senate',
-      });
-      return z.NEVER;
-    }),
-  politician: z.string().trim().min(1).max(80).optional(),
-  limit: z.coerce.number().int().min(1).max(250).optional().default(50),
+const sec8kQuerySchema = z.object({
+  symbol: symbolParamSchema.optional(),
+  severity: z.enum(['CRITICAL', 'HIGH', 'MEDIUM']).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional().default(50),
 });
 
 const alertsQuerySchema = z.object({
-  symbol: z
-    .string()
-    .trim()
-    .min(1)
-    .max(12)
-    .regex(/^[A-Za-z0-9.^_-]+$/)
-    .optional(),
+  symbol: symbolParamSchema.optional(),
 });
-
-function hasGetNotableAlerts(
-  service: SmartMoneyService,
-): service is ExtendedSmartMoneyService {
-  return (
-    'getNotableAlerts' in service &&
-    typeof (service as Partial<ExtendedSmartMoneyService>).getNotableAlerts ===
-      'function'
-  );
-}
 
 export function createSmartMoneyRouter(
   smartMoneyService: SmartMoneyService,
@@ -97,7 +55,9 @@ export function createSmartMoneyRouter(
   router.get(
     '/tickers/:symbol',
     asyncHandler(async (req, res) => {
-      const parsed = symbolParamSchema.safeParse(req.params.symbol);
+      const parsed = symbolParamSchema.safeParse(
+        decodeURIComponent(req.params.symbol),
+      );
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid ticker symbol',
@@ -106,11 +66,42 @@ export function createSmartMoneyRouter(
         return;
       }
 
-      const symbol = parsed.data.toUpperCase();
+      const symbol = normalizeTickerSymbol(parsed.data);
       const payload = await smartMoneyService.getTickerSmartMoney(symbol);
       res.json({
         ...payload,
         lagNotice: payload.lagNotice || SEC_13F_LAG_NOTICE,
+      });
+    }),
+  );
+
+  // GET /api/smart-money/8k
+  router.get(
+    '/8k',
+    asyncHandler(async (req, res) => {
+      const parsed = sec8kQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid SEC 8-K query parameters',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const events = await smartMoneyService.getRecent8kEvents({
+        symbol: parsed.data.symbol
+          ? normalizeTickerSymbol(parsed.data.symbol)
+          : undefined,
+        severity: parsed.data.severity,
+        limit: parsed.data.limit,
+      });
+
+      const nowIso = new Date().toISOString();
+      res.json({
+        events,
+        provenance: events.length > 0 ? 'live' : 'unavailable',
+        asOf: events[0]?.acceptedAt ?? events[0]?.filingDate ?? nowIso,
+        updatedAt: nowIso,
       });
     }),
   );
@@ -120,12 +111,16 @@ export function createSmartMoneyRouter(
     '/funds',
     asyncHandler(async (_req, res) => {
       const funds = await smartMoneyService.getFunds();
+      const nowIso = new Date().toISOString();
       res.json({
         funds: funds.map((f) => ({
           ...f,
           lagNotice: f.lagNotice || SEC_13F_LAG_NOTICE,
         })),
         lagNotice: SEC_13F_LAG_NOTICE,
+        provenance: funds.length > 0 ? 'cached' : 'unavailable',
+        asOf: nowIso,
+        updatedAt: nowIso,
       });
     }),
   );
@@ -167,36 +162,21 @@ export function createSmartMoneyRouter(
       }
 
       const trades = await smartMoneyService.getRecentInsiders({
-        symbol: parsed.data.symbol?.toUpperCase(),
+        symbol: parsed.data.symbol
+          ? normalizeTickerSymbol(parsed.data.symbol)
+          : undefined,
         notableOnly: parsed.data.notableOnly,
+        clusterOnly: parsed.data.clusterOnly,
         limit: parsed.data.limit,
       });
 
-      res.json({ trades });
-    }),
-  );
-
-  // GET /api/smart-money/congress
-  router.get(
-    '/congress',
-    asyncHandler(async (req, res) => {
-      const parsed = congressQuerySchema.safeParse(req.query);
-      if (!parsed.success) {
-        res.status(400).json({
-          error: 'Invalid congress query parameters',
-          details: parsed.error.flatten(),
-        });
-        return;
-      }
-
-      const trades = await smartMoneyService.getRecentCongress({
-        symbol: parsed.data.symbol?.toUpperCase(),
-        chamber: parsed.data.chamber,
-        politician: parsed.data.politician,
-        limit: parsed.data.limit,
+      const nowIso = new Date().toISOString();
+      res.json({
+        trades,
+        provenance: trades.length > 0 ? 'live' : 'unavailable',
+        asOf: trades[0]?.filingDate ?? nowIso,
+        updatedAt: nowIso,
       });
-
-      res.json({ trades });
     }),
   );
 
@@ -213,33 +193,12 @@ export function createSmartMoneyRouter(
         return;
       }
 
-      const symbol = parsed.data.symbol?.toUpperCase();
-      if (hasGetNotableAlerts(smartMoneyService)) {
-        const alerts = await smartMoneyService.getNotableAlerts(symbol);
-        res.json({
-          alerts,
-          lagNotice: SEC_13F_LAG_NOTICE,
-        });
-        return;
-      }
+      const symbol = parsed.data.symbol
+        ? normalizeTickerSymbol(parsed.data.symbol)
+        : undefined;
 
-      if (symbol) {
-        const tickerData = await smartMoneyService.getTickerSmartMoney(symbol);
-        res.json({
-          alerts: tickerData.notableAlerts,
-          lagNotice: SEC_13F_LAG_NOTICE,
-        });
-        return;
-      }
-
-      const [insiders, congress] = await Promise.all([
-        smartMoneyService.getRecentInsiders({ limit: 250 }),
-        smartMoneyService.getRecentCongress({ limit: 250 }),
-      ]);
-      res.json({
-        alerts: detectNotableAlerts({ insiders, congress }),
-        lagNotice: SEC_13F_LAG_NOTICE,
-      });
+      const alerts = await smartMoneyService.getNotableAlerts(symbol);
+      res.json({ alerts, lagNotice: SEC_13F_LAG_NOTICE });
     }),
   );
 

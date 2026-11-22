@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DndContext,
@@ -54,7 +54,7 @@ import {
 import { DualPrice } from '../components/common/DualPrice';
 import { Sparkline } from '../components/common/Sparkline';
 import { useAlerts } from '../hooks/useAlerts';
-import { useLiveQuotes } from '../hooks/useLiveQuotes';
+import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api';
@@ -124,7 +124,10 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
   };
 
   const profile = getTickerProfile(item.symbol);
-  const priceUsd = quote?.priceUsd ?? profile?.baselinePrice ?? 0;
+  const priceUsd =
+    quote?.priceUsd && Number.isFinite(quote.priceUsd) && quote.priceUsd > 0
+      ? quote.priceUsd
+      : 0;
   const sensitivity: WatchlistAlertSensitivity =
     item.alertSensitivity ?? 'normal';
 
@@ -218,15 +221,24 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
           onClick={() => onOpenTicker(item.symbol)}
           className="text-right"
         >
-          <DualPrice
-            priceUsd={priceUsd}
-            fxRate={fxRate}
-            primaryCurrency={primaryCurrency}
-            changePct={quote?.changePct}
-            flashDirection={flashDirection}
-            size="sm"
-            layout="stacked"
-          />
+          {priceUsd > 0 ? (
+            <DualPrice
+              priceUsd={priceUsd}
+              fxRate={fxRate}
+              primaryCurrency={primaryCurrency}
+              changePct={quote?.changePct}
+              flashDirection={flashDirection}
+              size="sm"
+              layout="stacked"
+            />
+          ) : (
+            <span
+              className="font-mono text-sm tabular-nums text-muted"
+              title="Live quote unavailable"
+            >
+              —
+            </span>
+          )}
         </button>
 
         <button
@@ -293,27 +305,45 @@ export const WatchlistAlertsPage: React.FC = () => {
     if (paramSym) setAlertSymbol(paramSym);
   }, [searchParams]);
 
-  useEffect(() => {
-    let active = true;
-    apiGet<{ topics?: CustomWatchTopic[] } | CustomWatchTopic[]>('/api/topics')
-      .then((res) => {
-        if (!active) return;
-        const list = Array.isArray(res) ? res : (res?.topics ?? []);
-        setTopics(list);
-      })
-      .catch(() => {});
-
-    apiGet<CalendarResponse | { events: CalendarEvent[] }>('/api/calendar')
-      .then((res) => {
-        if (!active) return;
-        if (Array.isArray(res?.events)) setCalendarEvents(res.events);
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-    };
+  const loadTopics = useCallback(async () => {
+    try {
+      const res = await apiGet<
+        { topics?: CustomWatchTopic[] } | CustomWatchTopic[]
+      >('/api/topics', { skipCache: true });
+      const list = Array.isArray(res) ? res : (res?.topics ?? []);
+      setTopics(list);
+    } catch {
+      // keep existing topics
+    }
   }, []);
+
+  const loadCalendar = useCallback(async () => {
+    try {
+      const res = await apiGet<CalendarResponse | { events: CalendarEvent[] }>(
+        '/api/calendar',
+        { skipCache: true },
+      );
+      if (Array.isArray(res?.events)) setCalendarEvents(res.events);
+    } catch {
+      // keep existing calendar
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTopics();
+    void loadCalendar();
+  }, [loadTopics, loadCalendar]);
+
+  // Live Discord-to-Web state_sync for topics & calendar
+  useEffect(() => {
+    return onRealtimeStateSync((domain) => {
+      if (domain === 'topics') {
+        void loadTopics();
+      } else if (domain === 'calendar') {
+        void loadCalendar();
+      }
+    });
+  }, [loadTopics, loadCalendar]);
 
   useEffect(() => {
     setScreenContext({

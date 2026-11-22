@@ -1,0 +1,622 @@
+import crypto from 'node:crypto';
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
+import { z } from 'zod';
+import {
+  normalizeTickerSymbol,
+  type AppSettings,
+  type UnlockStatus,
+  type WatchlistItem,
+} from '@meridian/shared';
+import type { AppConfig } from '../config.js';
+import type { OwnerStateService } from '../types/container.js';
+
+const UNLOCK_COOKIE_NAME = 'meridian_unlock';
+
+function computeCookieDigest(token: string): string {
+  return crypto
+    .createHmac('sha256', token)
+    .update('meridian-v2-single-owner-unlock')
+    .digest('hex');
+}
+
+function timingSafeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  if (!cookieHeader) return {};
+  const result: Record<string, string> = {};
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+export function isRequestUnlocked(req: Request, config: AppConfig): boolean {
+  const secret = config.serverAccessToken?.trim();
+  if (!secret) {
+    return true;
+  }
+
+  const headerToken =
+    req.header('x-meridian-token')?.trim() ||
+    req.header('authorization')?.replace(/^Bearer\s+/i, '').trim() ||
+    '';
+  if (headerToken && timingSafeEquals(headerToken, secret)) {
+    return true;
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieVal = cookies[UNLOCK_COOKIE_NAME];
+  if (cookieVal) {
+    const expected = computeCookieDigest(secret);
+    if (timingSafeEquals(cookieVal, expected)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function createAccessGateMiddleware(config: AppConfig) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const secret = config.serverAccessToken?.trim();
+    if (!secret) {
+      next();
+      return;
+    }
+
+    // Health probe and unlock endpoints stay accessible so clients can detect and unlock the gate
+    const reqPath = req.path || '';
+    if (
+      reqPath === '/health' ||
+      reqPath === '/unlock' ||
+      reqPath === '/unlock/status' ||
+      reqPath === '/unlock/logout'
+    ) {
+      next();
+      return;
+    }
+
+    if (isRequestUnlocked(req, config)) {
+      next();
+      return;
+    }
+
+    res.status(401).json({
+      error: 'Meridian server access passphrase required.',
+      code: 'LOCKED',
+      gateEnabled: true,
+      unlocked: false,
+    });
+  };
+}
+
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    fn(req, res, next).catch(next);
+  };
+}
+
+const settingsPatchSchema = z.object({
+  theme: z.enum(['daylight', 'twilight', 'system']).optional(),
+  glassQuality: z.enum(['auto', 'ultra', 'balanced', 'reduced']).optional(),
+  primaryCurrency: z.enum(['USD', 'CAD']).optional(),
+  defaultChartRange: z
+    .enum(['1D', '5D', '1M', '6M', 'YTD', '1Y', '5Y', 'MAX'])
+    .optional(),
+  showMovingAverages: z.boolean().optional(),
+  showDrawdowns: z.boolean().optional(),
+  showCatalystMarkers: z.boolean().optional(),
+  discordAlertProfile: z
+    .enum(['critical_only', 'high_signal', 'broad_pulse', 'custom'])
+    .optional(),
+  discordCategories: z
+    .object({
+      executive: z.boolean().optional(),
+      sec_8k: z.boolean().optional(),
+      anomaly: z.boolean().optional(),
+      supply_chain: z.boolean().optional(),
+      macro: z.boolean().optional(),
+      insiders: z.boolean().optional(),
+      earnings: z.boolean().optional(),
+    })
+    .optional(),
+  quietHoursEnabled: z.boolean().optional(),
+  quietHoursStartEt: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .optional(),
+  quietHoursEndEt: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .optional(),
+  quietHoursAllowCritical: z.boolean().optional(),
+  anomalyPctThreshold: z.number().min(0.5).max(50).optional(),
+  anomalyRelVolThreshold: z.number().min(1.0).max(50).optional(),
+});
+
+const watchlistItemSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9.^_-]+$/),
+  sortOrder: z.number().int().min(0).optional(),
+  notes: z.string().max(400).nullable().optional(),
+  isCustom: z.boolean().optional(),
+  alertSensitivity: z.enum(['siren', 'normal', 'silent']).optional(),
+  addedAt: z.string().optional(),
+});
+
+const watchlistReplaceSchema = z.union([
+  z.array(watchlistItemSchema).max(200),
+  z.object({
+    items: z.array(watchlistItemSchema).max(200),
+  }),
+]);
+
+const addCustomTickerSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9.^_-]+$/),
+  notes: z.string().max(400).nullable().optional(),
+  alertSensitivity: z.enum(['siren', 'normal', 'silent']).optional(),
+});
+
+const portfolioUpsertSchema = z.object({
+  shares: z.number().positive(),
+  avgCost: z.number().min(0),
+  costCurrency: z.enum(['USD', 'CAD']).optional().default('USD'),
+  notes: z.string().max(400).nullable().optional(),
+});
+
+const watchTopicCreateSchema = z.object({
+  query: z.string().trim().min(2).max(160),
+  linkedTickers: z.array(z.string().trim().min(1).max(20)).max(20).optional(),
+  severityBoost: z.number().int().min(0).max(50).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const noiseBlocklistCreateSchema = z.object({
+  kind: z.enum(['domain', 'title_regex', 'source']),
+  pattern: z.string().trim().min(2).max(240),
+  reason: z.string().max(240).nullable().optional(),
+});
+
+const alertRuleCreateSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9.^_-]+$/),
+  type: z.enum([
+    'price_above',
+    'price_below',
+    'pct_move',
+    'critical_news',
+    'sec_8k',
+    'insider_cluster',
+    'price_anomaly',
+  ]),
+  threshold: z.number().nullable().optional(),
+  enabled: z.boolean().optional().default(true),
+  notifyDiscord: z.boolean().optional().default(true),
+});
+
+export interface OwnerRouterDeps {
+  config: AppConfig;
+  ownerState: OwnerStateService;
+}
+
+export function createOwnerRouter(deps: OwnerRouterDeps): Router {
+  const router = Router();
+  const { config, ownerState } = deps;
+
+  // Optional Single-Passphrase Access Gate
+  router.get('/unlock/status', (req, res) => {
+    const gateEnabled = Boolean(config.serverAccessToken?.trim());
+    const status: UnlockStatus = {
+      gateEnabled,
+      unlocked: !gateEnabled || isRequestUnlocked(req, config),
+    };
+    res.json(status);
+  });
+
+  router.post('/unlock', (req, res) => {
+    const secret = config.serverAccessToken?.trim();
+    if (!secret) {
+      res.json({ gateEnabled: false, unlocked: true } satisfies UnlockStatus);
+      return;
+    }
+
+    const token =
+      typeof req.body?.token === 'string'
+        ? req.body.token.trim()
+        : typeof req.body?.passphrase === 'string'
+          ? req.body.passphrase.trim()
+          : '';
+
+    if (!token || !timingSafeEquals(token, secret)) {
+      res.status(401).json({
+        error: 'Invalid access token',
+        gateEnabled: true,
+        unlocked: false,
+      });
+      return;
+    }
+
+    const digest = computeCookieDigest(secret);
+    const maxAgeSec = 30 * 24 * 60 * 60;
+    const isSecure = Boolean(req.secure || req.header('x-forwarded-proto') === 'https');
+    res.setHeader(
+      'Set-Cookie',
+      `${UNLOCK_COOKIE_NAME}=${encodeURIComponent(digest)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isSecure ? '; Secure' : ''}`,
+    );
+    res.json({ gateEnabled: true, unlocked: true } satisfies UnlockStatus);
+  });
+
+  router.post('/unlock/logout', (_req, res) => {
+    res.setHeader(
+      'Set-Cookie',
+      `${UNLOCK_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+    );
+    const gateEnabled = Boolean(config.serverAccessToken?.trim());
+    res.json({
+      gateEnabled,
+      unlocked: !gateEnabled,
+    } satisfies UnlockStatus);
+  });
+
+  // Settings (Single-Owner)
+  router.get(
+    '/settings',
+    asyncHandler(async (_req, res) => {
+      const settings = await ownerState.getSettings();
+      res.json(settings);
+    }),
+  );
+
+  router.put(
+    '/settings',
+    asyncHandler(async (req, res) => {
+      const parsed = settingsPatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid settings payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const current = await ownerState.getSettings();
+      const patch: Partial<AppSettings> = {
+        ...parsed.data,
+        discordCategories: parsed.data.discordCategories
+          ? {
+              ...current.discordCategories,
+              ...parsed.data.discordCategories,
+            }
+          : undefined,
+      };
+      const updated = await ownerState.updateSettings(patch);
+      res.json(updated);
+    }),
+  );
+
+  // Watchlist
+  router.get(
+    '/watchlist',
+    asyncHandler(async (_req, res) => {
+      const items = await ownerState.getWatchlist();
+      res.json({ items });
+    }),
+  );
+
+  router.put(
+    '/watchlist',
+    asyncHandler(async (req, res) => {
+      const parsed = watchlistReplaceSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid watchlist payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const rawItems = Array.isArray(parsed.data)
+        ? parsed.data
+        : parsed.data.items;
+      const nowIso = new Date().toISOString();
+      const normalized: WatchlistItem[] = rawItems.map((item, idx) => ({
+        symbol: normalizeTickerSymbol(item.symbol),
+        sortOrder: item.sortOrder ?? idx,
+        notes: item.notes ?? null,
+        isCustom: item.isCustom ?? false,
+        alertSensitivity: item.alertSensitivity ?? 'normal',
+        addedAt: item.addedAt ?? nowIso,
+      }));
+
+      const items = await ownerState.updateWatchlist(normalized);
+      res.json({ items });
+    }),
+  );
+
+  router.post(
+    '/watchlist/add-custom',
+    asyncHandler(async (req, res) => {
+      const parsed = addCustomTickerSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid custom ticker payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const added = await ownerState.addWatchlistTicker({
+        symbol: parsed.data.symbol,
+        notes: parsed.data.notes ?? null,
+        alertSensitivity: parsed.data.alertSensitivity ?? 'normal',
+        isCustom: true,
+      });
+      const items = await ownerState.getWatchlist();
+      res.status(201).json({
+        item: added.item,
+        profile: added.profile,
+        quote: added.quote,
+        items,
+      });
+    }),
+  );
+
+  router.delete(
+    '/watchlist/:symbol',
+    asyncHandler(async (req, res) => {
+      const symbol = normalizeTickerSymbol(decodeURIComponent(req.params.symbol));
+      if (!symbol) {
+        res.status(400).json({ error: 'Invalid ticker symbol' });
+        return;
+      }
+      const items = await ownerState.removeWatchlistTicker(symbol);
+      res.json({ items });
+    }),
+  );
+
+  // Portfolio Tracker (Dual USD/CAD)
+  router.get(
+    '/portfolio',
+    asyncHandler(async (_req, res) => {
+      const summary = await ownerState.getPortfolio();
+      res.json(summary);
+    }),
+  );
+
+  router.put(
+    '/portfolio/:symbol',
+    asyncHandler(async (req, res) => {
+      const symbol = normalizeTickerSymbol(decodeURIComponent(req.params.symbol));
+      if (!symbol || !/^[A-Z0-9.^_-]{1,20}$/.test(symbol)) {
+        res.status(400).json({ error: 'Invalid ticker symbol' });
+        return;
+      }
+
+      const parsed = portfolioUpsertSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid portfolio position payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const summary = await ownerState.upsertPortfolioPosition({
+        symbol,
+        shares: parsed.data.shares,
+        avgCost: parsed.data.avgCost,
+        costCurrency: parsed.data.costCurrency,
+        notes: parsed.data.notes ?? null,
+      });
+
+      const position =
+        summary.positions.find((p) => p.position.symbol === symbol)?.position ??
+        null;
+      res.json({ position, summary });
+    }),
+  );
+
+  router.delete(
+    '/portfolio/:symbol',
+    asyncHandler(async (req, res) => {
+      const symbol = normalizeTickerSymbol(decodeURIComponent(req.params.symbol));
+      if (!symbol) {
+        res.status(400).json({ error: 'Invalid ticker symbol' });
+        return;
+      }
+      const summary = await ownerState.deletePortfolioPosition(symbol);
+      res.json({ ok: true, summary });
+    }),
+  );
+
+  // Custom Watch Topics (Keywords / Entities)
+  router.get(
+    '/topics',
+    asyncHandler(async (_req, res) => {
+      const topics = await ownerState.getCustomWatchTopics();
+      res.json({ topics });
+    }),
+  );
+
+  router.post(
+    '/topics',
+    asyncHandler(async (req, res) => {
+      const parsed = watchTopicCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid watch topic payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const topic = await ownerState.addCustomWatchTopic({
+        query: parsed.data.query,
+        linkedTickers: parsed.data.linkedTickers ?? [],
+        severityBoost: parsed.data.severityBoost ?? 15,
+        enabled: parsed.data.enabled ?? true,
+      });
+      res.status(201).json(topic);
+    }),
+  );
+
+  router.delete(
+    '/topics/:id',
+    asyncHandler(async (req, res) => {
+      const id = req.params.id?.trim();
+      if (!id) {
+        res.status(400).json({ error: 'Invalid topic id' });
+        return;
+      }
+      await ownerState.deleteCustomWatchTopic(id);
+      res.status(204).end();
+    }),
+  );
+
+  // Noise Blocklist (Self-Improving Clickbait / False-Alarm Shield)
+  router.get(
+    '/noise-blocklist',
+    asyncHandler(async (_req, res) => {
+      const entries = await ownerState.getNoiseBlocklist();
+      res.json({ entries });
+    }),
+  );
+
+  router.post(
+    '/noise-blocklist',
+    asyncHandler(async (req, res) => {
+      const parsed = noiseBlocklistCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid noise blocklist payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      if (parsed.data.kind === 'title_regex') {
+        try {
+          new RegExp(parsed.data.pattern, 'i');
+        } catch {
+          res.status(400).json({ error: 'Invalid regular expression pattern' });
+          return;
+        }
+      }
+
+      const entry = await ownerState.addNoiseBlocklistEntry({
+        kind: parsed.data.kind,
+        pattern: parsed.data.pattern,
+        reason: parsed.data.reason ?? null,
+      });
+      res.status(201).json(entry);
+    }),
+  );
+
+  router.delete(
+    '/noise-blocklist/:id',
+    asyncHandler(async (req, res) => {
+      const id = req.params.id?.trim();
+      if (!id) {
+        res.status(400).json({ error: 'Invalid blocklist entry id' });
+        return;
+      }
+      await ownerState.deleteNoiseBlocklistEntry(id);
+      res.status(204).end();
+    }),
+  );
+
+  // Alerts (Rules + Alert History)
+  router.get(
+    '/alerts',
+    asyncHandler(async (_req, res) => {
+      const data = await ownerState.getAlerts();
+      res.json(data);
+    }),
+  );
+
+  router.post(
+    '/alerts',
+    asyncHandler(async (req, res) => {
+      const parsed = alertRuleCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid alert rule payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const rule = await ownerState.createAlertRule({
+        symbol: normalizeTickerSymbol(parsed.data.symbol),
+        type: parsed.data.type,
+        threshold: parsed.data.threshold ?? null,
+        enabled: parsed.data.enabled,
+        notifyDiscord: parsed.data.notifyDiscord,
+      });
+      res.status(201).json(rule);
+    }),
+  );
+
+  router.delete(
+    '/alerts/:id',
+    asyncHandler(async (req, res) => {
+      const id = req.params.id?.trim();
+      if (!id) {
+        res.status(400).json({ error: 'Invalid alert rule id' });
+        return;
+      }
+      await ownerState.deleteAlertRule(id);
+      res.status(204).end();
+    }),
+  );
+
+  router.post(
+    '/alerts/:id/read',
+    asyncHandler(async (req, res) => {
+      const id = req.params.id?.trim();
+      if (!id) {
+        res.status(400).json({ error: 'Invalid alert event id' });
+        return;
+      }
+      await ownerState.markAlertRead(id);
+      res.json({ ok: true });
+    }),
+  );
+
+  return router;
+}

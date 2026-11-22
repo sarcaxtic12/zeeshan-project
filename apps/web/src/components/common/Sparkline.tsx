@@ -16,7 +16,7 @@ export const Sparkline: React.FC<SparklineProps> = ({
   width = 88,
   height = 28,
   positive,
-  strokeWidth = 1.6,
+  strokeWidth = 1.75,
   showArea = true,
   label = 'Price trend sparkline',
   className = '',
@@ -66,7 +66,9 @@ export const Sparkline: React.FC<SparklineProps> = ({
   });
 
   const linePath = points
-    .map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(2)},${pt.y.toFixed(2)}`)
+    .map(
+      (pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(2)},${pt.y.toFixed(2)}`,
+    )
     .join(' ');
   const areaPath = `${linePath} L${points[points.length - 1].x.toFixed(2)},${height} L${points[0].x.toFixed(2)},${height} Z`;
 
@@ -79,16 +81,14 @@ export const Sparkline: React.FC<SparklineProps> = ({
       role="img"
       aria-label={label}
     >
-      {showArea && (
-        <path d={areaPath} fill={strokeColor} fillOpacity={0.06} />
-      )}
+      {showArea && <path d={areaPath} fill={strokeColor} fillOpacity={0.07} />}
       <path
         d={linePath}
         fill="none"
         stroke={strokeColor}
         strokeWidth={strokeWidth}
-        strokeLinecap="square"
-        strokeLinejoin="miter"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );

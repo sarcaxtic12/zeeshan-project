@@ -5,8 +5,8 @@ import {
   Globe,
   MessageSquare,
   RotateCcw,
+  Sparkles,
   Square,
-  Terminal,
   Trash2,
   X,
   Zap,
@@ -19,7 +19,11 @@ import type {
   ChatWidgetProps,
   ScreenContextSnapshot,
 } from '@meridian/shared';
-import { apiPost, buildApiUrl, getClientHeaders } from '../../lib/api';
+import { GlassBadge, GlassButton } from '../glass';
+import {
+  getChatSuggestions,
+  streamChat,
+} from '../../lib/api';
 import { formatDualPrice, formatSignedPercent } from '../../lib/format';
 import { DisclaimerNote } from '../common/DisclaimerNote';
 import { ChatMessageItem } from './ChatMessageItem';
@@ -27,7 +31,9 @@ import { ChatMessageItem } from './ChatMessageItem';
 const STORAGE_MESSAGES_KEY = 'meridian:chat:messages:v1';
 const STORAGE_SESSION_KEY = 'meridian:chat:sessionId:v1';
 
-function buildLocalFallbackSuggestions(context: ScreenContextSnapshot): string[] {
+function buildLocalFallbackSuggestions(
+  context: ScreenContextSnapshot,
+): string[] {
   const sym = context.activeSymbol?.trim().toUpperCase();
   if (sym) {
     const range = context.chartRange ?? '5Y';
@@ -37,36 +43,44 @@ function buildLocalFallbackSuggestions(context: ScreenContextSnapshot): string[]
         ? `Why did ${sym} dip today?`
         : chg >= 0.75
           ? `What is driving ${sym}'s move today?`
-          : `Summarize today's key news and price action for ${sym}.`;
+          : `Summarize today's key catalysts and price action for ${sym}.`;
     return [
       first,
-      `Summarize the latest 13F institutional moves on ${sym}.`,
-      `How does today's trajectory compare to ${sym}'s ${range} trend?`,
-      `Have any insiders or politicians traded ${sym} recently?`,
+      `Any recent SEC 8-K filings or Form 4 insider buys on ${sym}?`,
+      `How does today's move compare to ${sym}'s ${range} trend?`,
+      `Summarize top institutional 13F stakes in ${sym}.`,
     ];
   }
 
   const route = context.route || '/';
   if (route.startsWith('/smart-money')) {
     return [
-      'Which stocks have notable Form 4 insider cluster buying recently?',
-      'Summarize the latest congressional STOCK Act trades.',
+      'Which stocks filed critical SEC 8-K events recently?',
+      'Which stocks show Form 4 insider cluster buying?',
       'What are the largest recent 13F institutional position changes?',
-      'Which funds hold the largest mega-cap tech stakes?',
+      'Which tracked funds hold the biggest NVDA and MSFT stakes?',
+    ];
+  }
+  if (route.startsWith('/portfolio')) {
+    return [
+      'Break down my portfolio concentration and top CAD/USD movers today.',
+      'Are there any critical news alerts affecting my holdings?',
+      'Which upcoming earnings or macro dates impact my portfolio?',
+      'Compare my largest holding against the S&P 500 (^GSPC).',
     ];
   }
   if (route.startsWith('/news')) {
     return [
-      'What are the biggest market-moving news catalysts today?',
-      'Which Top 100 stocks have the largest sentiment swings right now?',
-      'Summarize today’s earnings and analyst rating headlines.',
-      'How is the S&P 500 (^GSPC) performing today?',
+      'What are the highest-severity critical catalysts today?',
+      'Any executive governance or supply-chain alerts on my watchlist?',
+      'Summarize today’s breaking SEC 8-K disclosures.',
+      'How is the macro strip (^GSPC, ^VIX, US10Y, USD/CAD) moving?',
     ];
   }
   return [
-    'Give me a live market overview: S&P 500, top gainers, and USD/CAD FX.',
-    'Which Top 100 stocks have the biggest sentiment movers today?',
-    'Have any insiders or politicians made notable trades recently?',
+    'Give me a live market pulse: S&P 500, VIX, top movers, and USD/CAD FX.',
+    'What critical news catalysts hit the Top 12 bellwethers today?',
+    'Summarize my portfolio P&L and any upcoming earnings countdowns.',
     'Compare NVDA, MSFT, and AAPL over the 5Y range.',
   ];
 }
@@ -99,16 +113,22 @@ function buildContextChipText(context: ScreenContextSnapshot): string {
   }
 
   const route = context.route || '/';
-  if (route.startsWith('/news')) return 'Viewing: Live News Feed';
-  if (route.startsWith('/smart-money/funds/')) return 'Viewing: 13F Fund Profile';
-  if (route.startsWith('/smart-money')) return 'Viewing: Smart Money';
+  if (route.startsWith('/news')) return 'Viewing: Critical News Radar';
+  if (route.startsWith('/portfolio')) return 'Viewing: Personal Portfolio';
+  if (route.startsWith('/funds/') || route.startsWith('/smart-money/funds/')) {
+    return 'Viewing: 13F Fund Profile';
+  }
+  if (route.startsWith('/smart-money')) return 'Viewing: SEC Smart Money';
   if (route.startsWith('/watchlist')) return 'Viewing: Watchlist & Alerts';
-  if (route.startsWith('/settings')) return 'Viewing: Settings';
-  return 'Viewing: Market Overview';
+  if (route.startsWith('/settings')) return 'Viewing: Settings & Telemetry';
+  return 'Viewing: Command Center';
 }
 
 function makeMessageId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
     return `${prefix}_${crypto.randomUUID()}`;
   }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -147,7 +167,8 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   suggestedQuestions: propSuggestions,
 }) => {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const isOpen =
+    controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -159,7 +180,9 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     [controlledOpen, onOpenChange],
   );
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages());
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    loadSavedMessages(),
+  );
   const [input, setInput] = useState('');
   const [deepAnalysis, setDeepAnalysis] = useState(false);
   const [enableGoogleSearch, setEnableGoogleSearch] = useState(false);
@@ -168,7 +191,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     null,
   );
   const [footerDisclaimer, setFooterDisclaimer] = useState(
-    'Not financial advice. Grounded in Meridian live feeds.',
+    'Not financial advice. Grounded strictly in verified live Meridian feeds & Gemini Free Tier.',
   );
 
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
@@ -176,7 +199,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Persist session chat messages
   useEffect(() => {
     try {
       if (typeof sessionStorage !== 'undefined') {
@@ -190,7 +212,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     }
   }, [messages]);
 
-  // Auto-scroll to bottom on message updates
   useEffect(() => {
     if (!isOpen) return;
     const el = scrollRef.current;
@@ -199,7 +220,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     }
   }, [messages, isOpen, isStreaming]);
 
-  // Focus input when opened
   useEffect(() => {
     if (isOpen) {
       const timer = setTimeout(() => {
@@ -210,7 +230,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     return undefined;
   }, [isOpen]);
 
-  // Escape key closes drawer/sheet
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -222,14 +241,12 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, setOpen]);
 
-  // Abort active stream on unmount
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
     };
   }, []);
 
-  // Fetch context-aware suggestions when screen context key attributes change
   const contextKey = `${screenContext.route}|${screenContext.activeSymbol ?? ''}|${screenContext.chartRange ?? ''}|${screenContext.visibleNews?.length ?? 0}`;
 
   useEffect(() => {
@@ -239,18 +256,14 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     let cancelled = false;
     const controller = new AbortController();
 
-    apiPost<{ suggestions: string[] }>(
-      '/api/chat/suggestions',
-      { screenContext },
-      { signal: controller.signal },
-    )
-      .then((res) => {
-        if (!cancelled && Array.isArray(res?.suggestions) && res.suggestions.length > 0) {
-          setRemoteSuggestions(res.suggestions);
+    getChatSuggestions(screenContext, controller.signal)
+      .then((suggestions) => {
+        if (!cancelled && suggestions.length > 0) {
+          setRemoteSuggestions(suggestions);
         }
       })
       .catch(() => {
-        // Silently keep local context-aware suggestions when offline or unmounted
+        // Keep local context-aware suggestions when offline
       });
 
     return () => {
@@ -318,7 +331,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
 
       const applyEvent = (event: ChatStreamEvent): void => {
         switch (event.type) {
-          case 'token': {
+          case 'token':
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
@@ -327,13 +340,15 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
               ),
             );
             break;
-          }
-          case 'tool_call': {
+          case 'tool_call':
+          case 'tool_result':
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== assistantId) return m;
                 const existing = m.toolCalls ?? [];
-                const idx = existing.findIndex((t) => t.id === event.toolCall.id);
+                const idx = existing.findIndex(
+                  (t) => t.id === event.toolCall.id,
+                );
                 const nextCalls =
                   idx >= 0
                     ? existing.map((t, i) => (i === idx ? event.toolCall : t))
@@ -342,43 +357,24 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
               }),
             );
             break;
-          }
-          case 'tool_result': {
-            setMessages((prev) =>
-              prev.map((m) => {
-                if (m.id !== assistantId) return m;
-                const existing = m.toolCalls ?? [];
-                const idx = existing.findIndex((t) => t.id === event.toolCall.id);
-                const nextCalls =
-                  idx >= 0
-                    ? existing.map((t, i) => (i === idx ? event.toolCall : t))
-                    : [...existing, event.toolCall];
-                return { ...m, toolCalls: nextCalls };
-              }),
-            );
-            break;
-          }
-          case 'citations': {
+          case 'citations':
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId ? { ...m, citations: event.citations } : m,
               ),
             );
             break;
-          }
-          case 'suggested_questions': {
+          case 'suggested_questions':
             if (event.questions.length > 0) {
               setRemoteSuggestions(event.questions);
             }
             break;
-          }
-          case 'done': {
+          case 'done':
             if (event.disclaimer) {
               setFooterDisclaimer(event.disclaimer);
             }
             break;
-          }
-          case 'error': {
+          case 'error':
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
@@ -394,88 +390,14 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
               ),
             );
             break;
-          }
         }
       };
 
       try {
-        const res = await fetch(buildApiUrl('/api/chat/stream'), {
-          method: 'POST',
-          headers: getClientHeaders({
-            Accept: 'text/event-stream',
-            'Content-Type': 'application/json',
-          }),
-          body: JSON.stringify(payload),
+        await streamChat(payload, {
+          onEvent: applyEvent,
           signal: controller.signal,
         });
-
-        if (!res.ok) {
-          let errMsg = `AI service unavailable (HTTP ${res.status})`;
-          try {
-            const body = (await res.json()) as { error?: string };
-            if (body?.error) errMsg = body.error;
-          } catch {
-            // ignore non-json error response
-          }
-          applyEvent({ type: 'error', error: errMsg });
-          return;
-        }
-
-        if (!res.body) {
-          const text = await res.text();
-          for (const block of text.split('\n\n')) {
-            const line = block.trim();
-            if (line.startsWith('data:')) {
-              try {
-                applyEvent(JSON.parse(line.slice(5).trim()) as ChatStreamEvent);
-              } catch {
-                // ignore malformed SSE line
-              }
-            }
-          }
-          return;
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const blocks = buffer.split('\n\n');
-          buffer = blocks.pop() ?? '';
-
-          for (const block of blocks) {
-            const lines = block
-              .split('\n')
-              .map((l) => l.trim())
-              .filter((l) => l.startsWith('data:'));
-            for (const line of lines) {
-              const rawJson = line.slice(5).trim();
-              if (!rawJson) continue;
-              try {
-                const evt = JSON.parse(rawJson) as ChatStreamEvent;
-                applyEvent(evt);
-              } catch {
-                // ignore partial/malformed SSE JSON
-              }
-            }
-          }
-        }
-
-        if (buffer.trim().startsWith('data:')) {
-          try {
-            const evt = JSON.parse(
-              buffer.trim().slice(5).trim(),
-            ) as ChatStreamEvent;
-            applyEvent(evt);
-          } catch {
-            // ignore trailing fragment
-          }
-        }
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') {
           return;
@@ -565,98 +487,112 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
       )
     : null;
 
+  const quota = screenContext.quotaRemaining;
   const canRegenerate =
     !isStreaming && messages.some((m) => m.role === 'user');
 
   return (
     <>
-      {/* Desktop Floating Launcher Button (mobile uses opaque top-bar Research AI button to prevent table row overlap) */}
+      {/* Desktop Floating Liquid Glass Launcher Capsule */}
       {!isOpen && (
-        <button
-          type="button"
+        <GlassButton
+          variant="primary"
+          size="md"
           onClick={() => setOpen(true)}
           aria-label="Open Meridian AI Research Assistant"
           data-testid="chat-launcher-button"
-          className="fixed bottom-6 right-6 z-40 hidden items-center gap-2 rounded-md border border-accent bg-accent px-3.5 py-2.5 text-xs font-semibold text-accent-fg shadow-overlay transition-colors hover:bg-accent-hover lg:inline-flex"
+          leftIcon={<MessageSquare className="h-4 w-4" aria-hidden="true" />}
+          className="fixed bottom-6 right-6 z-40 hidden shadow-dock lg:inline-flex"
         >
-          <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Research AI</span>
-        </button>
+          Research AI
+        </GlassButton>
       )}
 
-      {/* Backdrop + Side Panel (Desktop) / Bottom Sheet (Mobile) */}
+      {/* Floating Liquid Glass Side Sheet (Desktop) / Bottom Sheet (Mobile) */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-end md:items-stretch"
+          className="fixed inset-0 z-50 flex items-end justify-end p-2 md:items-stretch md:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Meridian AI Research Assistant"
           data-testid="chat-widget-panel"
         >
-          {/* Dimmed backdrop */}
           <div
-            className="fixed inset-0 bg-black/55 transition-opacity"
+            className="fixed inset-0 bg-[var(--glass-scrim)] backdrop-blur-md transition-opacity"
             onClick={() => setOpen(false)}
             aria-hidden="true"
           />
 
-          {/* Panel Container */}
-          <section className="animate-enter relative z-10 flex h-[88vh] w-full flex-col rounded-t-md border-t border-strong bg-canvas shadow-overlay md:h-full md:w-[440px] md:rounded-none md:border-l md:border-t-0 lg:w-[468px]">
-            {/* Mobile drag handle indicator */}
-            <div className="flex justify-center pt-1.5 md:hidden" aria-hidden="true">
-              <div className="h-1 w-10 rounded-sm bg-strong" />
+          <section className="lg-surface lg-surface-elevated animate-enter relative z-10 flex h-[88vh] w-full flex-col overflow-hidden rounded-[32px] shadow-overlay md:h-full md:w-[448px] lg:w-[480px]">
+            <span
+              aria-hidden="true"
+              className="lg-specular-layer rounded-[32px]"
+            />
+            <span
+              aria-hidden="true"
+              className="lg-specular-rim rounded-[32px]"
+            />
+
+            {/* Mobile pill handle */}
+            <div
+              className="relative z-10 flex justify-center pt-2 md:hidden"
+              aria-hidden="true"
+            >
+              <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
             </div>
 
             {/* Header */}
-            <header className="flex items-center justify-between gap-2 border-b border-subtle bg-surface px-3.5 py-2 md:px-4 md:py-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-accent/40 bg-accent-soft text-accent md:h-8 md:w-8">
-                  <Terminal className="h-4 w-4" aria-hidden="true" />
+            <header className="relative z-10 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] text-[var(--accent)]">
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="truncate text-sm font-semibold text-primary">
+                  <h2 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                     Meridian Research AI
                   </h2>
-                  <p className="truncate font-mono text-[10px] text-secondary">
+                  <p className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
                     {deepAnalysis
-                      ? 'Deep Analysis · Gemini Pro'
-                      : 'Fast Mode · Gemini Flash'}
+                      ? 'Deep Analysis · Gemini Flash'
+                      : 'Fast Mode · Gemini Free Tier'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 {messages.length > 0 && (
-                  <button
-                    type="button"
+                  <GlassButton
+                    size="xs"
+                    shape="circle"
+                    variant="subtle"
                     onClick={handleClear}
                     aria-label="Clear chat history"
                     title="Clear chat history"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-transparent text-secondary transition-colors hover:border-subtle hover:bg-hover hover:text-primary md:min-h-[38px] md:min-w-[38px]"
                   >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </GlassButton>
                 )}
-                <button
-                  type="button"
+                <GlassButton
+                  size="xs"
+                  shape="circle"
+                  variant="subtle"
                   onClick={() => setOpen(false)}
                   aria-label="Close AI Research Assistant"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-subtle bg-elevated text-secondary transition-colors hover:border-strong hover:text-primary md:min-h-[38px] md:min-w-[38px]"
                 >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </GlassButton>
               </div>
             </header>
 
-            {/* Context Chip + Model & Grounding Controls (opaque) */}
-            <div className="space-y-1.5 border-b border-subtle bg-surface px-3.5 py-2 md:space-y-2 md:px-4 md:py-2.5">
+            {/* Context Chip + Quota Pill + Model Controls */}
+            <div className="relative z-10 space-y-2 border-b border-[var(--border-subtle)] px-4 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   data-testid="chat-context-chip"
-                  className="inline-flex max-w-full items-center gap-1.5 rounded border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary"
+                  className="lg-surface lg-surface-subtle inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-[var(--text-primary)]"
                 >
                   <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
                     aria-hidden="true"
                   />
                   <span className="truncate">{contextChipText}</span>
@@ -664,17 +600,19 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
 
                 {screenContext.quote && quotePreview && (
                   <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
-                    <span className="font-semibold text-primary">
+                    <span className="font-semibold text-[var(--text-primary)]">
                       {quotePreview.primary}
                     </span>
-                    <span className="text-muted">({quotePreview.secondary})</span>
+                    <span className="text-[var(--text-muted)]">
+                      ({quotePreview.secondary})
+                    </span>
                     <span
                       className={
                         screenContext.quote.changePct > 0
-                          ? 'text-gain-text'
+                          ? 'text-[var(--gain-text)]'
                           : screenContext.quote.changePct < 0
-                            ? 'text-loss-text'
-                            : 'text-secondary'
+                            ? 'text-[var(--loss-text)]'
+                            : 'text-[var(--text-secondary)]'
                       }
                     >
                       {formatSignedPercent(screenContext.quote.changePct, {
@@ -686,9 +624,8 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {/* Fast vs Deep Analysis Segmented Toggle */}
                 <div
-                  className="inline-flex rounded border border-subtle bg-elevated p-0.5 text-[11px]"
+                  className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5 text-[11px]"
                   role="group"
                   aria-label="Analysis depth mode"
                 >
@@ -696,10 +633,10 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                     type="button"
                     onClick={() => setDeepAnalysis(false)}
                     aria-pressed={!deepAnalysis}
-                    className={`inline-flex min-h-[36px] items-center gap-1 rounded-sm px-2.5 font-medium transition-colors md:min-h-[30px] ${
+                    className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 font-medium transition-colors ${
                       !deepAnalysis
-                        ? 'bg-accent text-accent-fg'
-                        : 'text-secondary hover:text-primary'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Zap className="h-3 w-3" aria-hidden="true" />
@@ -709,10 +646,10 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                     type="button"
                     onClick={() => setDeepAnalysis(true)}
                     aria-pressed={deepAnalysis}
-                    className={`inline-flex min-h-[36px] items-center gap-1 rounded-sm px-2.5 font-medium transition-colors md:min-h-[30px] ${
+                    className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 font-medium transition-colors ${
                       deepAnalysis
-                        ? 'bg-accent text-accent-fg'
-                        : 'text-secondary hover:text-primary'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Cpu className="h-3 w-3" aria-hidden="true" />
@@ -720,43 +657,62 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                   </button>
                 </div>
 
-                {/* Google Search Grounding Toggle */}
-                <button
-                  type="button"
-                  onClick={() => setEnableGoogleSearch((v) => !v)}
-                  aria-pressed={enableGoogleSearch}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded border px-2.5 text-[11px] font-medium transition-colors md:min-h-[32px] ${
-                    enableGoogleSearch
-                      ? 'border-accent bg-accent-soft text-accent'
-                      : 'border-subtle bg-elevated text-secondary hover:border-strong hover:text-primary'
-                  }`}
-                >
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Web Search</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEnableGoogleSearch((v) => !v)}
+                    aria-pressed={enableGoogleSearch}
+                    className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-colors ${
+                      enableGoogleSearch
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--glass-fill-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Web Search</span>
+                  </button>
+
+                  {quota && (
+                    <GlassBadge
+                      size="xs"
+                      tone={
+                        quota.chatPaused
+                          ? 'loss'
+                          : quota.chatRemaining < 20
+                            ? 'warn'
+                            : 'gain'
+                      }
+                      data-testid="chat-quota-pill"
+                    >
+                      {quota.chatPaused
+                        ? 'Paused (70/30 Guard)'
+                        : `${quota.chatRemaining}/${quota.chatCapDaily} left`}
+                    </GlassBadge>
+                  )}
+                </div>
               </div>
             </div>
 
             {/* Messages Thread */}
             <div
               ref={scrollRef}
-              className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3 md:px-4 md:py-4"
+              className="relative z-10 flex-1 space-y-3 overflow-y-auto px-4 py-3.5"
             >
               {messages.length === 0 ? (
                 <div className="space-y-4">
-                  <div className="rounded border border-subtle bg-surface p-3.5">
-                    <div className="mb-1 text-xs font-semibold text-primary">
-                      Context-Aware Equity &amp; Filing Research
+                  <div className="lg-reading-well rounded-[20px] p-4">
+                    <div className="mb-1 text-xs font-semibold text-[var(--text-primary)]">
+                      Context-Aware Equity, Portfolio &amp; Catalyst Research
                     </div>
-                    <p className="text-xs leading-relaxed text-secondary">
-                      Ask about live USD/CAD moves, 5Y drawdown profiles, news
-                      catalysts, Wall Street consensus vs. P10/P50/P90 models,
-                      or SEC 13F, Form 4, and congressional activity.
+                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                      Ask about live USD/CAD moves, your portfolio P&amp;L,
+                      breaking Gemini-triaged critical news, SEC 8-K
+                      disclosures, Form 4 insider clusters, or 13F fund moves.
                     </p>
                   </div>
 
                   <div>
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Suggested Prompts
                     </div>
                     <div className="flex flex-col gap-2">
@@ -765,7 +721,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                           key={question}
                           type="button"
                           onClick={() => void sendMessage(question)}
-                          className="min-h-[48px] w-full rounded-md border border-subtle bg-surface px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:border-accent hover:bg-hover md:min-h-[44px]"
+                          className="lg-surface lg-surface-subtle min-h-[44px] w-full rounded-[18px] px-3.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
                         >
                           {question}
                         </button>
@@ -788,10 +744,9 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                     />
                   ))}
 
-                  {/* Compact horizontal suggested follow-up chips */}
                   {!isStreaming && activeSuggestions.length > 0 && (
                     <div className="pt-1">
-                      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                         Suggested Follow-Ups
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -800,7 +755,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                             key={question}
                             type="button"
                             onClick={() => void sendMessage(question)}
-                            className="min-h-[48px] rounded-md border border-subtle bg-elevated px-2.5 py-1 text-left text-[11px] text-secondary transition-colors hover:border-accent hover:bg-hover hover:text-primary md:min-h-[34px]"
+                            className="lg-surface lg-surface-subtle rounded-full px-3 py-1.5 text-left text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
                           >
                             {question}
                           </button>
@@ -812,36 +767,35 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
               )}
             </div>
 
-            {/* Composer & Controls Footer */}
-            <footer
-              className="border-t border-subtle bg-surface px-4 py-3"
-              style={{ paddingBottom: 'calc(0.75rem + var(--safe-bottom))' }}
-            >
-              {/* Stop / Regenerate action bar */}
-              {(isStreaming || canRegenerate) && (
-                <div className="mb-2 flex items-center justify-end gap-2">
-                  {isStreaming && (
-                    <button
-                      type="button"
-                      onClick={stopGeneration}
-                      className="inline-flex min-h-[48px] items-center gap-1.5 rounded-md border border-loss/40 bg-loss-soft px-2.5 py-1 text-[11px] font-semibold text-loss-text transition-colors hover:border-loss md:min-h-[36px]"
-                    >
-                      <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-                      <span>Stop Generating</span>
-                    </button>
-                  )}
-                  {canRegenerate && (
-                    <button
-                      type="button"
-                      onClick={() => void handleRegenerate()}
-                      className="inline-flex min-h-[48px] items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors hover:border-strong hover:text-primary md:min-h-[36px]"
-                    >
+            {/* Composer Footer */}
+            <footer className="relative z-10 border-t border-[var(--border-subtle)] px-4 py-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                {isStreaming ? (
+                  <GlassButton
+                    size="xs"
+                    variant="loss"
+                    onClick={stopGeneration}
+                    leftIcon={<Square className="h-3 w-3" aria-hidden="true" />}
+                  >
+                    Stop Generating
+                  </GlassButton>
+                ) : canRegenerate ? (
+                  <GlassButton
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => void handleRegenerate()}
+                    leftIcon={
                       <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      <span>Regenerate</span>
-                    </button>
-                  )}
-                </div>
-              )}
+                    }
+                  >
+                    Regenerate
+                  </GlassButton>
+                ) : (
+                  <span />
+                )}
+
+                <DisclaimerNote text={footerDisclaimer} />
+              </div>
 
               <form
                 onSubmit={(e) => {
@@ -850,36 +804,28 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                 }}
                 className="flex items-end gap-2"
               >
-                <label htmlFor="meridian-chat-input" className="sr-only">
-                  Ask Meridian Research AI
-                </label>
                 <textarea
                   ref={inputRef}
-                  id="meridian-chat-input"
-                  rows={2}
+                  rows={1}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder={
-                    screenContext.activeSymbol
-                      ? `Ask about ${screenContext.activeSymbol} news, 13F, insiders, or trend…`
-                      : 'Ask about markets, stocks, news, or Smart Money…'
-                  }
-                  className="min-h-[48px] max-h-28 flex-1 resize-none rounded-md border border-subtle bg-input px-3 py-2 text-[13px] text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+                  placeholder="Ask about quotes, catalysts, SEC 8-K, or your portfolio…"
+                  aria-label="Ask Meridian Research AI"
+                  className="max-h-28 min-h-[42px] flex-1 resize-none rounded-[20px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                 />
-                <button
+
+                <GlassButton
                   type="submit"
+                  variant="primary"
+                  shape="circle"
+                  size="md"
                   disabled={isStreaming || input.trim().length === 0}
                   aria-label="Send message"
-                  className="touch-target inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                </button>
+                </GlassButton>
               </form>
-
-              <div className="mt-2">
-                <DisclaimerNote text={footerDisclaimer} />
-              </div>
             </footer>
           </section>
         </div>

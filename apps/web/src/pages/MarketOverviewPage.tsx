@@ -45,7 +45,11 @@ import {
 import { DualPrice } from '../components/common/DualPrice';
 import { Sparkline } from '../components/common/Sparkline';
 import { MarketOverviewSkeleton } from '../components/layout/Skeletons';
-import { useLiveQuotes } from '../hooks/useLiveQuotes';
+import {
+  onRealtimeStateSync,
+  onRealtimeTriage,
+  useLiveQuotes,
+} from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiGet } from '../lib/api';
@@ -88,6 +92,8 @@ export const MarketOverviewPage: React.FC = () => {
   const {
     quotesBySymbol,
     fx,
+    macroQuotes,
+    liveTriageItems,
     flashBySymbol,
     secondsSinceUpdate,
     isStale,
@@ -173,17 +179,88 @@ export const MarketOverviewPage: React.FC = () => {
     };
   }, []);
 
+  // Subscribe to live WebSocket triage_pending -> triage_complete & Discord state_sync
+  useEffect(() => {
+    const upsertRecord = (record: NewsTriageRecord) => {
+      setTriageItems((prev) => {
+        const idx = prev.findIndex(
+          (item) =>
+            item.id === record.id ||
+            (Boolean(record.articleId) && item.articleId === record.articleId),
+        );
+        if (idx === -1) return [record, ...prev].slice(0, 12);
+        const copy = [...prev];
+        copy[idx] = record;
+        return copy;
+      });
+    };
+
+    const unsubTriage = onRealtimeTriage(({ record }) => {
+      upsertRecord(record);
+    });
+    const unsubSync = onRealtimeStateSync((domain) => {
+      if (domain === 'portfolio') {
+        void apiGet<PortfolioSummary>('/api/portfolio', { skipCache: true })
+          .then((res) => {
+            if (res) setPortfolio(res);
+          })
+          .catch(() => {});
+      } else if (domain === 'calendar') {
+        void apiGet<CalendarResponse | { events: CalendarEvent[] }>(
+          '/api/calendar',
+          { skipCache: true },
+        )
+          .then((res) => {
+            if (Array.isArray(res?.events)) setCalendarEvents(res.events);
+          })
+          .catch(() => {});
+      }
+    });
+
+    return () => {
+      unsubTriage();
+      unsubSync();
+    };
+  }, []);
+
+  // Merge any liveTriageItems already buffered in useLiveQuotes()
+  useEffect(() => {
+    if (liveTriageItems.length === 0) return;
+    setTriageItems((prev) => {
+      const next = [...prev];
+      for (const record of liveTriageItems) {
+        const idx = next.findIndex(
+          (item) =>
+            item.id === record.id ||
+            (Boolean(record.articleId) && item.articleId === record.articleId),
+        );
+        if (idx === -1) {
+          next.unshift(record);
+        } else {
+          next[idx] = record;
+        }
+      }
+      return next.slice(0, 12);
+    });
+  }, [liveTriageItems]);
+
   const effectiveFxRate =
     macroPulse?.fx?.rate ?? overview?.fx?.rate ?? fx.rate ?? 1.38;
   const overviewProvenance: DataProvenance =
     overview?.provenance ?? (isStale ? 'cached' : 'live');
 
-  // Macro Pulse Strip items (combining /api/macro or overview.macro with MACRO_SYMBOLS definitions)
+  // Macro Pulse Strip items (combining /api/macro, overview.macro, and live WS macroQuotes)
   const macroStripItems = useMemo<MacroQuote[]>(() => {
-    const liveMacro = macroPulse?.quotes ?? overview?.macro ?? [];
-    const bySymbol = new Map<string, MacroQuote>(
-      liveMacro.map((m) => [m.symbol.toUpperCase(), m]),
-    );
+    const bySymbol = new Map<string, MacroQuote>();
+    for (const m of overview?.macro ?? []) {
+      bySymbol.set(m.symbol.toUpperCase(), m);
+    }
+    for (const m of macroPulse?.quotes ?? []) {
+      bySymbol.set(m.symbol.toUpperCase(), m);
+    }
+    for (const m of macroQuotes) {
+      bySymbol.set(m.symbol.toUpperCase(), m);
+    }
 
     return MACRO_SYMBOLS.map((def) => {
       const found = bySymbol.get(def.symbol.toUpperCase());
@@ -218,7 +295,7 @@ export const MarketOverviewPage: React.FC = () => {
         updatedAt: new Date().toISOString(),
       };
     });
-  }, [macroPulse, overview, quotesBySymbol]);
+  }, [macroPulse, overview, macroQuotes, quotesBySymbol]);
 
   const portfolioSymbolsSet = useMemo(() => {
     return new Set(

@@ -1,5 +1,10 @@
 import React from 'react';
-import { convertUsdToCad, type CurrencyCode } from '@meridian/shared';
+import {
+  convertUsdToCad,
+  type CurrencyCode,
+  type DataProvenance,
+} from '@meridian/shared';
+import { GlassBadge } from '../glass';
 import {
   formatDualPrice,
   formatSignedDollar,
@@ -15,6 +20,7 @@ export interface DualPriceProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   flashDirection?: 'up' | 'down' | null;
   isStale?: boolean;
+  provenance?: DataProvenance;
   layout?: 'inline' | 'stacked';
   className?: string;
 }
@@ -54,10 +60,19 @@ export const DualPrice: React.FC<DualPriceProps> = ({
   size = 'md',
   flashDirection = null,
   isStale = false,
+  provenance,
   layout = 'inline',
   className = '',
 }) => {
-  const formatted = formatDualPrice(priceUsd, fxRate, primaryCurrency);
+  const isUnavailable =
+    provenance === 'unavailable' ||
+    !Number.isFinite(priceUsd) ||
+    priceUsd <= 0;
+  const formatted = formatDualPrice(
+    isUnavailable ? null : priceUsd,
+    fxRate,
+    primaryCurrency,
+  );
   const styles = SIZE_CLASSES[size];
 
   const flashClass =
@@ -77,10 +92,10 @@ export const DualPrice: React.FC<DualPriceProps> = ({
   const isUp = effectiveChange !== undefined && effectiveChange > 0.0001;
   const isDown = effectiveChange !== undefined && effectiveChange < -0.0001;
   const deltaColor = isUp
-    ? 'text-gain-text'
+    ? 'text-[var(--gain-text)]'
     : isDown
-      ? 'text-loss-text'
-      : 'text-secondary';
+      ? 'text-[var(--loss-text)]'
+      : 'text-[var(--text-secondary)]';
 
   const changePrimaryVal =
     changeUsd !== undefined
@@ -99,23 +114,23 @@ export const DualPrice: React.FC<DualPriceProps> = ({
     >
       <div className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span
-          className={`font-mono tabular-nums text-primary ${styles.primary}`}
+          className={`font-mono tabular-nums text-[var(--text-primary)] ${styles.primary}`}
           data-testid="dual-price-primary"
         >
           {formatted.primary}
-          <span className="ml-1 text-[0.68em] font-medium uppercase tracking-wider text-muted">
+          <span className="ml-1 text-[0.68em] font-medium uppercase tracking-wider text-[var(--text-muted)]">
             {formatted.primaryCode}
           </span>
         </span>
-        <span className="text-muted select-none" aria-hidden="true">
+        <span className="select-none text-[var(--text-muted)]" aria-hidden="true">
           /
         </span>
         <span
-          className={`font-mono tabular-nums text-secondary ${styles.secondary}`}
+          className={`font-mono tabular-nums text-[var(--text-secondary)] ${styles.secondary}`}
           data-testid="dual-price-secondary"
         >
           {formatted.secondary}
-          <span className="ml-1 text-[0.78em] font-medium uppercase tracking-wider text-muted">
+          <span className="ml-1 text-[0.78em] font-medium uppercase tracking-wider text-[var(--text-muted)]">
             {formatted.secondaryCode}
           </span>
         </span>
@@ -123,18 +138,18 @@ export const DualPrice: React.FC<DualPriceProps> = ({
 
       {(effectiveChange !== undefined || changePrimaryVal !== undefined) && (
         <span
-          className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${styles.delta} ${deltaColor}`}
+          className={`inline-flex items-center gap-1 font-mono font-medium tabular-nums ${styles.delta} ${deltaColor}`}
           aria-label={`Change ${
             effectiveChange !== undefined
               ? formatSignedPercent(effectiveChange, { withArrow: true })
               : ''
           }`}
         >
-          <span aria-hidden="true">
-            {isUp ? '▲' : isDown ? '▼' : '•'}
-          </span>
+          <span aria-hidden="true">{isUp ? '▲' : isDown ? '▼' : '•'}</span>
           {changePrimaryVal !== undefined && (
-            <span>{formatSignedDollar(changePrimaryVal, primaryCurrency)}</span>
+            <span>
+              {formatSignedDollar(changePrimaryVal, primaryCurrency)}
+            </span>
           )}
           {effectiveChange !== undefined && (
             <span>
@@ -146,14 +161,13 @@ export const DualPrice: React.FC<DualPriceProps> = ({
         </span>
       )}
 
-      {isStale && (
-        <span
-          className="inline-flex items-center rounded border border-warn/40 bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-warn-text"
-          title="Showing last known cached price"
-        >
+      {provenance && provenance !== 'live' ? (
+        <GlassBadge variant="provenance" value={provenance} size="xs" />
+      ) : isStale ? (
+        <GlassBadge tone="warn" size="xs" title="Showing last known cached price">
           Delayed
-        </span>
-      )}
+        </GlassBadge>
+      ) : null}
     </div>
   );
 };

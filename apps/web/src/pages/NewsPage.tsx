@@ -32,7 +32,12 @@ import {
   GlassVessel,
 } from '../components/glass';
 import { NewsFeed } from '../components/news/NewsFeed';
-import { onRealtimeNews, useLiveQuotes } from '../hooks/useLiveQuotes';
+import {
+  onRealtimeNews,
+  onRealtimeStateSync,
+  onRealtimeTriage,
+  useLiveQuotes,
+} from '../hooks/useLiveQuotes';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiGet, apiPost } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
@@ -78,7 +83,8 @@ export const NewsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { updateScreenContext, activeCitation, clearActiveCitation } =
     useScreenContext();
-  const { pendingNewsCount, clearPendingNews } = useLiveQuotes();
+  const { pendingNewsCount, clearPendingNews, liveTriageItems } =
+    useLiveQuotes();
   const { symbols: watchlistSymbols } = useWatchlist();
 
   const [triageItems, setTriageItems] = useState<NewsTriageRecord[]>([]);
@@ -147,7 +153,23 @@ export const NewsPage: React.FC = () => {
         const list = Array.isArray(triageRes.value.items)
           ? triageRes.value.items
           : [];
-        setTriageItems(list);
+        setTriageItems((prev) => {
+          // Preserve any live WS pending/complete records already in memory
+          const livePendingOrRecent = prev.filter(
+            (item) => item.analysisStatus === 'pending',
+          );
+          const merged = [...list];
+          for (const liveItem of livePendingOrRecent) {
+            const exists = merged.some(
+              (m) =>
+                m.id === liveItem.id ||
+                (Boolean(liveItem.articleId) &&
+                  m.articleId === liveItem.articleId),
+            );
+            if (!exists) merged.unshift(liveItem);
+          }
+          return merged;
+        });
         if ('provenance' in triageRes.value && triageRes.value.provenance) {
           setTriageProvenance(triageRes.value.provenance);
         }
@@ -183,40 +205,71 @@ export const NewsPage: React.FC = () => {
     void loadRadarAndFeed();
   }, [loadRadarAndFeed]);
 
-  // Listen for live WebSocket triage_pending / triage_complete custom events or news arrivals
+  // Subscribe directly to live WebSocket triage_pending -> triage_complete, news & Discord state_sync
   useEffect(() => {
-    const handleCustomTriageEvent = (event: Event) => {
-      const detail = (event as CustomEvent<
-        | { type: 'triage_pending'; data: NewsTriageRecord }
-        | { type: 'triage_complete'; data: NewsTriageRecord }
-      >).detail;
-      if (!detail || !detail.data) return;
-
+    const upsertRecord = (record: NewsTriageRecord) => {
       setTriageItems((prev) => {
         const idx = prev.findIndex(
           (item) =>
-            item.id === detail.data.id ||
-            item.articleId === detail.data.articleId,
+            item.id === record.id ||
+            (Boolean(record.articleId) && item.articleId === record.articleId),
         );
         if (idx === -1) {
-          return [detail.data, ...prev];
+          return [record, ...prev];
         }
         const copy = [...prev];
-        copy[idx] = detail.data;
+        const prevFeedback = copy[idx].userFeedback;
+        copy[idx] =
+          record.userFeedback || !prevFeedback
+            ? record
+            : { ...record, userFeedback: prevFeedback };
         return copy;
       });
     };
 
-    window.addEventListener('meridian:triage', handleCustomTriageEvent);
+    const unsubTriage = onRealtimeTriage(({ record }) => {
+      upsertRecord(record);
+    });
     const unsubNews = onRealtimeNews(() => {
       // keep badge updated
     });
+    const unsubSync = onRealtimeStateSync((domain) => {
+      if (domain === 'noise_blocklist' || domain === 'topics') {
+        void loadRadarAndFeed();
+      }
+    });
 
     return () => {
-      window.removeEventListener('meridian:triage', handleCustomTriageEvent);
+      unsubTriage();
       unsubNews();
+      unsubSync();
     };
-  }, []);
+  }, [loadRadarAndFeed]);
+
+  // Merge any liveTriageItems buffered in useLiveQuotes() before or after mount
+  useEffect(() => {
+    if (liveTriageItems.length === 0) return;
+    setTriageItems((prev) => {
+      const next = [...prev];
+      for (const record of liveTriageItems) {
+        const idx = next.findIndex(
+          (item) =>
+            item.id === record.id ||
+            (Boolean(record.articleId) && item.articleId === record.articleId),
+        );
+        if (idx === -1) {
+          next.unshift(record);
+        } else {
+          const prevFeedback = next[idx].userFeedback;
+          next[idx] =
+            record.userFeedback || !prevFeedback
+              ? record
+              : { ...record, userFeedback: prevFeedback };
+        }
+      }
+      return next;
+    });
+  }, [liveTriageItems]);
 
   const trackedSet = useMemo(
     () => new Set(watchlistSymbols.map((s) => s.toUpperCase())),

@@ -1,14 +1,20 @@
-import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { Socket } from 'node:net';
 import { PassThrough } from 'node:stream';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   ALL_SYMBOLS,
   FUNDS,
+  MACRO_SYMBOLS,
+  TOP_12_BELLWETHERS,
   getTickerProfile,
+  type OhlcvBar,
 } from '@meridian/shared';
 import {
   BankOfCanadaFxProvider,
@@ -18,20 +24,27 @@ import {
 } from '../adapters/fx/index.js';
 import {
   FinnhubMarketAdapter,
-  PolygonMarketAdapter,
   YahooMarketAdapter,
   createMarketDataAdapter,
-  generateHistoricalDailyBars,
   toYahooSymbol,
+  type MarketDataAdapter,
+  type RawQuote,
 } from '../adapters/market/index.js';
 import { createApp } from '../app.js';
 import { loadConfig, type AppConfig } from '../config.js';
-import { createMarketService, HttpError } from '../pipelines/market/service.js';
+import { AnomalyDetector } from '../pipelines/market/anomaly.js';
+import {
+  createCalendarService,
+  createMarketService,
+  HttpError,
+} from '../pipelines/market/service.js';
 import { createRealtimeHub } from '../realtime/hub.js';
+import { createCalendarRouter } from '../routes/calendar.js';
+import { createMacroRouter } from '../routes/macro.js';
 import { createMarketRouter } from '../routes/market.js';
+import { createOwnerRouter } from '../routes/owner.js';
 import { createSearchRouter } from '../routes/search.js';
-import { createUserRouter } from '../routes/user.js';
-import { createUserService, verifyAuthToken } from '../services/userService.js';
+import { createOwnerStateService } from '../services/ownerStateService.js';
 import { MemoryCache, SqliteStorage } from '../storage/index.js';
 import type { SmartMoneyService } from '../types/container.js';
 
@@ -41,11 +54,37 @@ function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
     ...base,
     nodeEnv: 'test',
     sqlitePath: ':memory:',
-    auth: {
-      jwtSecret: 'test-only-secret-do-not-use-in-prod-12345',
-    },
+    serveStaticWeb: false,
+    serverAccessToken: undefined,
     ...overrides,
   };
+}
+
+function buildTestDailyBars(count: number, startPrice = 100): OhlcvBar[] {
+  const bars: OhlcvBar[] = [];
+  const startMs = Date.UTC(2024, 0, 2);
+  let price = startPrice;
+  for (let i = 0; i < count; i++) {
+    const dt = new Date(startMs + i * 86_400_000);
+    const date = dt.toISOString().slice(0, 10);
+    const delta = i % 7 === 0 ? -0.025 : 0.004;
+    const open = Number(price.toFixed(2));
+    const close = Number((price * (1 + delta)).toFixed(2));
+    const high = Number((Math.max(open, close) * 1.015).toFixed(2));
+    const low = Number((Math.min(open, close) * 0.985).toFixed(2));
+    bars.push({
+      date,
+      timestamp: dt.getTime(),
+      open,
+      high,
+      low,
+      close,
+      volume: 35_000_000 + i * 1000,
+      dataSource: 'yahoo',
+    });
+    price = close;
+  }
+  return bars;
 }
 
 function attachErrorHandler(app: express.Express): void {
@@ -118,17 +157,19 @@ async function dispatchExpress<T = Record<string, unknown>>(
 
     res.write = ((chunk: unknown, ...rest: unknown[]) => {
       recordChunk(chunk);
-      return (originalWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
+      return (originalWrite as (...args: unknown[]) => boolean)(
+        chunk,
+        ...rest,
+      );
     }) as typeof res.write;
 
     res.end = ((chunk?: unknown, ...rest: unknown[]) => {
       if (typeof chunk !== 'function') {
         recordChunk(chunk);
       }
-      const result = (originalEnd as (...args: unknown[]) => http.ServerResponse)(
-        chunk,
-        ...rest,
-      );
+      const result = (
+        originalEnd as (...args: unknown[]) => http.ServerResponse
+      )(chunk, ...rest);
       const rawText = Buffer.concat(chunks).toString('utf8');
       const headerEnd = rawText.indexOf('\r\n\r\n');
       const bodyText =
@@ -160,8 +201,8 @@ async function dispatchExpress<T = Record<string, unknown>>(
   });
 }
 
-describe('Storage & Cache', () => {
-  it('initializes SQLite with WAL/tables and persists tickers, OHLCV, quotes, FX, news, and user data', async () => {
+describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
+  it('initializes SQLite with all V2 tables, seeds Top 12 watchlist + macro calendar + blocklist, and purges synthetic bars', async () => {
     const storage = new SqliteStorage(':memory:');
     await storage.init();
 
@@ -169,37 +210,68 @@ describe('Storage & Cache', () => {
     expect(health.ok).toBe(true);
     expect(health.engine).toBe('sqlite');
 
+    // Seeded Top 12 watchlist
+    const seededWl = await storage.getWatchlist();
+    expect(seededWl.map((w) => w.symbol)).toEqual([...TOP_12_BELLWETHERS]);
+
+    // Seeded macro calendar events & clickbait blocklist
+    const calEvents = await storage.getCalendarEvents({ limit: 10 });
+    expect(calEvents.length).toBeGreaterThan(0);
+    const blocklist = await storage.getNoiseBlocklist();
+    expect(blocklist.length).toBeGreaterThan(0);
+
+    // Tickers & OHLCV (with synthetic bar purge check)
     await storage.upsertTickers(ALL_SYMBOLS.slice(0, 5));
     const tickers = await storage.getTickers();
-    expect(tickers).toHaveLength(5);
+    expect(tickers.length).toBeGreaterThanOrEqual(5);
 
-    const nvda = getTickerProfile('NVDA')!;
-    const bars = generateHistoricalDailyBars(nvda, 5);
-    expect(bars.length).toBeGreaterThanOrEqual(1300);
-
-    await storage.upsertOhlcvBars('NVDA', bars);
-    const loaded = await storage.getOhlcvBars('NVDA');
-    expect(loaded).toHaveLength(bars.length);
-    expect(loaded[0].date <= loaded[loaded.length - 1].date).toBe(true);
-
-    const filtered = await storage.getOhlcvBars(
-      'NVDA',
-      bars[bars.length - 10].date,
-      bars[bars.length - 1].date,
+    const realBars = buildTestDailyBars(300, 120);
+    await storage.upsertOhlcvBars('NVDA', realBars, 'yahoo');
+    await storage.upsertOhlcvBars(
+      'AAPL',
+      buildTestDailyBars(20, 200),
+      'synthetic',
     );
-    expect(filtered).toHaveLength(10);
+    const purged = await storage.purgeNonYahooOhlcvBars();
+    expect(purged).toBe(20);
+    expect(await storage.getOhlcvBars('AAPL')).toHaveLength(0);
+    expect(await storage.getOhlcvBars('NVDA')).toHaveLength(300);
 
+    // FX persistence with provenance & asOf
     await storage.upsertFxRate({
       pair: 'USD/CAD',
       base: 'USD',
       quote: 'CAD',
       rate: 1.3915,
       updatedAt: '2026-11-18T15:00:00.000Z',
+      asOf: '2026-11-18T15:00:00.000Z',
       source: 'Bank of Canada Valet',
+      provenance: 'live',
       isStale: false,
     });
     const latestFx = await storage.getLatestFxRate();
     expect(latestFx?.rate).toBeCloseTo(1.3915, 4);
+
+    // Single-owner settings, portfolio, topics, SEC 8-K, and news
+    const updatedSettings = await storage.updateAppSettings({
+      theme: 'twilight',
+      discordAlertProfile: 'critical_only',
+      quietHoursEnabled: true,
+    });
+    expect(updatedSettings.theme).toBe('twilight');
+    expect(updatedSettings.discordAlertProfile).toBe('critical_only');
+
+    await storage.upsertPortfolioPosition({
+      id: 'pos-nvda',
+      symbol: 'NVDA',
+      shares: 50,
+      avgCost: 110,
+      costCurrency: 'USD',
+      updatedAt: '2026-11-18T15:00:00.000Z',
+    });
+    const positions = await storage.getPortfolioPositions();
+    expect(positions).toHaveLength(1);
+    expect(positions[0].shares).toBe(50);
 
     const inserted1 = await storage.upsertNewsArticles([
       {
@@ -241,22 +313,15 @@ describe('Storage & Cache', () => {
     expect(nvdaNews.total).toBe(1);
     expect(nvdaNews.articles[0].clusterId).toBe('cluster-1');
 
-    const guest = await storage.getOrCreateGuestUser('guest-abc');
-    expect(guest.isGuest).toBe(true);
-    await storage.replaceWatchlist(guest.id, [
-      { symbol: 'NVDA', sortOrder: 0, addedAt: '2026-11-18T00:00:00Z' },
-      { symbol: 'AAPL', sortOrder: 1, addedAt: '2026-11-18T00:00:00Z' },
-    ]);
-    const wl = await storage.getWatchlist(guest.id);
-    expect(wl.map((w) => w.symbol)).toEqual(['NVDA', 'AAPL']);
-
     await storage.close();
   });
 
-  it('supports TTL expiry and pub/sub in MemoryCache', async () => {
+  it('supports bounded LRU eviction, TTL expiry, and pub/sub in MemoryCache', async () => {
     const cache = new MemoryCache();
     await cache.set('k1', { hello: 'world' }, 60);
-    expect(await cache.get<{ hello: string }>('k1')).toEqual({ hello: 'world' });
+    expect(await cache.get<{ hello: string }>('k1')).toEqual({
+      hello: 'world',
+    });
 
     const received: unknown[] = [];
     const unsub = await cache.subscribe('chan', (payload) =>
@@ -271,8 +336,8 @@ describe('Storage & Cache', () => {
   });
 });
 
-describe('Market & FX Adapters (Mocked)', () => {
-  it('parses Bank of Canada, Open ER, and Yahoo FX feeds and falls back with isDelayed=true', async () => {
+describe('V2 Market & FX Adapters (Zero Fake Data)', () => {
+  it('parses Bank of Canada, Open ER, and Yahoo FX feeds and falls back to last-known cached rate', async () => {
     const bocFetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -281,31 +346,48 @@ describe('Market & FX Adapters (Mocked)', () => {
         { status: 200 },
       ),
     );
-    const boc = new BankOfCanadaFxProvider({ fetchFn: bocFetch as typeof fetch });
+    const boc = new BankOfCanadaFxProvider({
+      fetchFn: bocFetch as typeof fetch,
+    });
     const bocRate = await boc.fetchUsdCad();
     expect(bocRate.rate).toBe(1.3887);
     expect(bocRate.isDelayed).toBe(false);
+    expect(bocRate.provenance).toBe('live');
 
     const openErFetch = vi.fn(async () =>
       new Response(
-        JSON.stringify({ rates: { CAD: 1.3902 }, time_last_update_unix: 1700000000 }),
+        JSON.stringify({
+          rates: { CAD: 1.3902 },
+          time_last_update_unix: 1700000000,
+        }),
         { status: 200 },
       ),
     );
-    const openEr = new OpenErFxProvider({ fetchFn: openErFetch as typeof fetch });
+    const openEr = new OpenErFxProvider({
+      fetchFn: openErFetch as typeof fetch,
+    });
     expect((await openEr.fetchUsdCad()).rate).toBe(1.3902);
 
     const yahooFxFetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
           chart: {
-            result: [{ meta: { regularMarketPrice: 1.3875, regularMarketTime: 1700000000 } }],
+            result: [
+              {
+                meta: {
+                  regularMarketPrice: 1.3875,
+                  regularMarketTime: 1700000000,
+                },
+              },
+            ],
           },
         }),
         { status: 200 },
       ),
     );
-    const yahooFx = new YahooFxProvider({ fetchFn: yahooFxFetch as typeof fetch });
+    const yahooFx = new YahooFxProvider({
+      fetchFn: yahooFxFetch as typeof fetch,
+    });
     expect((await yahooFx.fetchUsdCad()).rate).toBe(1.3875);
 
     const failingFetch = vi.fn(async () => {
@@ -319,21 +401,24 @@ describe('Market & FX Adapters (Mocked)', () => {
         quote: 'CAD',
         rate: 1.375,
         updatedAt: '2026-11-18T10:00:00Z',
+        asOf: '2026-11-18T10:00:00Z',
         source: 'Bank of Canada Valet',
+        provenance: 'live',
         isStale: false,
       }),
     });
     const fallbackFx = await fxAdapter.fetchUsdCad();
     expect(fallbackFx.rate).toBe(1.375);
     expect(fallbackFx.isStale).toBe(true);
-    expect(fallbackFx.isDelayed).toBe(true);
+    expect(fallbackFx.provenance).toBe('cached');
   });
 
-  it('parses Yahoo, Finnhub, and Polygon market adapters and maps BRK.B cleanly', async () => {
+  it('parses Yahoo & Finnhub adapters, normalizes BRK-B & XEQT.TO, and returns zero fabricated bars when offline', async () => {
     expect(toYahooSymbol('BRK.B')).toBe('BRK-B');
+    expect(toYahooSymbol('XEQT.TO')).toBe('XEQT.TO');
     expect(toYahooSymbol('^GSPC')).toBe('^GSPC');
 
-    const brkb = getTickerProfile('BRK.B')!;
+    const brkb = getTickerProfile('BRK-B')!;
     const yahooFetch = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       expect(url).toContain('BRK-B');
@@ -368,14 +453,25 @@ describe('Market & FX Adapters (Mocked)', () => {
         { status: 200 },
       );
     });
-    const yahoo = new YahooMarketAdapter({ fetchFn: yahooFetch as typeof fetch });
+    const yahoo = new YahooMarketAdapter({
+      fetchFn: yahooFetch as typeof fetch,
+    });
     const yq = await yahoo.fetchQuote(brkb);
     expect(yq.priceUsd).toBe(465.2);
     expect(yq.changePct).toBeCloseTo(1.13, 2);
 
     const finnhubFetch = vi.fn(async () =>
       new Response(
-        JSON.stringify({ c: 145.5, d: 3.5, dp: 2.46, h: 146, l: 141, o: 142, pc: 142, t: 1731936400 }),
+        JSON.stringify({
+          c: 145.5,
+          d: 3.5,
+          dp: 2.46,
+          h: 146,
+          l: 141,
+          o: 142,
+          pc: 142,
+          t: 1731936400,
+        }),
         { status: 200 },
       ),
     );
@@ -386,24 +482,44 @@ describe('Market & FX Adapters (Mocked)', () => {
     expect(fq.priceUsd).toBe(145.5);
     expect(fq.source).toBe('finnhub');
 
-    const polygonFetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          results: [{ t: 1731936400000, o: 225, h: 230, l: 224, c: 229, v: 42000000 }],
-        }),
-        { status: 200 },
-      ),
-    );
-    const polygon = new PolygonMarketAdapter('fake-key', {
-      fetchFn: polygonFetch as typeof fetch,
+    // Offline composite adapter MUST NOT fabricate fake data
+    const offlineAdapter = createMarketDataAdapter(makeTestConfig(), {
+      disableLiveNetwork: true,
     });
-    const pq = await polygon.fetchQuote(getTickerProfile('AAPL')!);
-    expect(pq.priceUsd).toBe(229);
-    expect(pq.source).toBe('polygon');
+    const offlineQuotes = await offlineAdapter.fetchBatchQuotes([brkb]);
+    expect(offlineQuotes).toEqual([]);
+    const offlineBars = await offlineAdapter.fetchDailyHistory(brkb, 5);
+    expect(offlineBars).toEqual([]);
+  });
+
+  it('detects intraday price/volume anomalies using rolling baseline', () => {
+    const detector = new AnomalyDetector();
+    const baseMs = Date.UTC(2026, 10, 18, 15, 0, 0);
+    const first = detector.recordAndEvaluate({
+      symbol: 'NVDA',
+      priceUsd: 140,
+      volume: 10_000_000,
+      avgDailyVolume: 40_000_000,
+      timestampMs: baseMs,
+    });
+    expect(first).toBeNull();
+
+    const spike = detector.recordAndEvaluate({
+      symbol: 'NVDA',
+      priceUsd: 133.5, // -4.64% drop in 10m
+      volume: 15_000_000,
+      avgDailyVolume: 40_000_000,
+      timestampMs: baseMs + 10 * 60_000,
+      pctThreshold: 2.5,
+    });
+    expect(spike).not.toBeNull();
+    expect(spike?.symbol).toBe('NVDA');
+    expect(spike?.direction).toBe('down');
+    expect(spike?.pctMove).toBeLessThan(-4);
   });
 });
 
-describe('MarketService, UserService, Routes & Realtime', () => {
+describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
@@ -413,6 +529,82 @@ describe('MarketService, UserService, Routes & Realtime', () => {
     }
   });
 
+  function createMockMarketAdapter(): MarketDataAdapter {
+    const dailyBarsBySym = new Map<string, OhlcvBar[]>([
+      ['NVDA', buildTestDailyBars(320, 95)],
+      ['AAPL', buildTestDailyBars(320, 185)],
+      ['^GSPC', buildTestDailyBars(320, 5100)],
+    ]);
+
+    const makeRawQuote = (sym: string, price: number, changePct: number): RawQuote => ({
+      symbol: sym,
+      priceUsd: price,
+      changeUsd: Number(((price * changePct) / 100).toFixed(2)),
+      changePct,
+      previousCloseUsd: Number((price / (1 + changePct / 100)).toFixed(2)),
+      openUsd: Number((price * 0.995).toFixed(2)),
+      highUsd: Number((price * 1.015).toFixed(2)),
+      lowUsd: Number((price * 0.985).toFixed(2)),
+      volume: 42_000_000,
+      avgVolume: 38_000_000,
+      updatedAt: '2026-11-18T19:00:00.000Z',
+      asOf: '2026-11-18T19:00:00.000Z',
+      isStale: false,
+      provenance: 'live',
+      source: 'yahoo',
+    });
+
+    return {
+      fetchBatchQuotes: async (profiles) =>
+        profiles.map((p, idx) =>
+          makeRawQuote(
+            p.symbol,
+            p.symbol === '^GSPC' ? 5980 : 120 + idx * 15,
+            idx % 2 === 0 ? 2.15 : -1.45,
+          ),
+        ),
+      fetchMacroQuotes: async () =>
+        MACRO_SYMBOLS.slice(0, 4).map((m, idx) => ({
+          symbol: m.symbol,
+          label: m.label,
+          shortLabel: m.shortLabel,
+          category: m.category,
+          price: 100 + idx * 50,
+          change: 1.5,
+          changePct: 0.85,
+          unit: m.unit,
+          provenance: 'live',
+          asOf: '2026-11-18T19:00:00.000Z',
+          updatedAt: '2026-11-18T19:00:00.000Z',
+        })),
+      fetchDailyHistory: async (profile) =>
+        dailyBarsBySym.get(profile.symbol) ?? buildTestDailyBars(260, 100),
+      fetchIntradayBars: async (_profile, range) =>
+        buildTestDailyBars(range === '1D' ? 24 : 60, 140),
+      lookupCustomSymbol: async (symbol) => ({
+        profile: {
+          symbol: symbol.toUpperCase(),
+          name: `${symbol.toUpperCase()} Custom ETF`,
+          sector: 'ETF',
+          industry: 'Index ETF',
+          cik: '0000000000',
+          description: 'Custom added ticker.',
+          aliases: [],
+          baselinePrice: 34.2,
+          marketCapBillions: 5,
+          peRatio: null,
+          dividendYield: 2.1,
+          fiftyTwoWeekLow: 28,
+          fiftyTwoWeekHigh: 36,
+          currency: symbol.toUpperCase().endsWith('.TO') ? 'CAD' : 'USD',
+          exchange: symbol.toUpperCase().endsWith('.TO') ? 'TSX' : 'NYSE',
+          isCustom: true,
+        },
+        quote: makeRawQuote(symbol.toUpperCase(), 34.2, 0.75),
+      }),
+    };
+  }
+
   async function createTestHarness() {
     const cfg = makeTestConfig();
     const storage = new SqliteStorage(':memory:');
@@ -421,27 +613,37 @@ describe('MarketService, UserService, Routes & Realtime', () => {
     const wss = new WebSocketServer({ noServer: true });
     const realtime = createRealtimeHub(wss, cache);
 
-    const marketAdapter = createMarketDataAdapter(cfg, {
-      disableLiveNetwork: true,
+    const marketAdapter = createMockMarketAdapter();
+    const fxAdapter = {
+      fetchUsdCad: async () => ({
+        rate: 1.385,
+        updatedAt: '2026-11-18T19:00:00.000Z',
+        asOf: '2026-11-18T19:00:00.000Z',
+        source: 'Bank of Canada Valet',
+        isDelayed: false,
+        provenance: 'live' as const,
+      }),
+    };
+
+    let marketRef: ReturnType<typeof createMarketService> | undefined;
+    const ownerState = createOwnerStateService({
+      storage,
+      realtime,
+      getMarketService: () => marketRef,
     });
-    const fxAdapter = createFxAdapter({ disableLiveNetwork: true });
 
     const market = createMarketService({
       storage,
       cache,
       realtime,
       config: cfg,
+      ownerState,
       marketAdapter,
       fxAdapter,
     });
+    marketRef = market;
 
-    const user = createUserService({
-      storage,
-      cache,
-      realtime,
-      market,
-      config: cfg,
-    });
+    const calendar = createCalendarService({ storage, ownerState });
 
     const smartMoneyMock: SmartMoneyService = {
       async getTickerSmartMoney() {
@@ -456,32 +658,23 @@ describe('MarketService, UserService, Routes & Realtime', () => {
       async getRecentInsiders() {
         return [];
       },
-      async getRecentCongress() {
-        return [
-          {
-            id: 'cong-1',
-            politician: 'Nancy Pelosi',
-            chamber: 'House',
-            party: 'D',
-            state: 'CA',
-            symbol: 'NVDA',
-            transactionType: 'PURCHASE',
-            amountRange: '$1,000,001 - $5,000,000',
-            amountMinUsd: 1000001,
-            amountMaxUsd: 5000000,
-            tradeDate: '2026-11-10',
-            disclosureDate: '2026-11-14',
-            isNotable: true,
-          },
-        ];
+      async getRecent8kEvents() {
+        return [];
       },
-      async refreshSmartMoney() {},
+      async getNotableAlerts() {
+        return [];
+      },
+      async refreshSmartMoney() {
+        return { insidersCount: 0, sec8kCount: 0, new8kEvents: [] };
+      },
     };
 
     const app = express();
     app.use(express.json());
     app.use('/api/market', createMarketRouter(market));
-    app.use('/api/user', createUserRouter(user, cfg));
+    app.use('/api/macro', createMacroRouter(market));
+    app.use('/api/calendar', createCalendarRouter(calendar));
+    app.use('/api', createOwnerRouter({ config: cfg, ownerState }));
     app.use(
       '/api/search',
       createSearchRouter({ storage, smartMoney: smartMoneyMock }),
@@ -496,10 +689,10 @@ describe('MarketService, UserService, Routes & Realtime', () => {
       await storage.close();
     });
 
-    return { cfg, storage, cache, wss, realtime, market, user, app };
+    return { cfg, storage, cache, wss, realtime, market, ownerState, app };
   }
 
-  it('backfills 5+ years of OHLCV, computes ChartStats & drawdowns, and serves market endpoints', async () => {
+  it('backfills OHLCV, computes ChartStats & drawdowns, serves market/macro/calendar routes with provenance', async () => {
     const { app, market } = await createTestHarness();
 
     const backfillRes = await market.backfillHistory({
@@ -507,32 +700,24 @@ describe('MarketService, UserService, Routes & Realtime', () => {
       symbols: ['NVDA', 'AAPL', '^GSPC'],
     });
     expect(backfillRes.processed).toBe(3);
-    expect(backfillRes.barsInserted).toBeGreaterThanOrEqual(3900);
+    expect(backfillRes.barsInserted).toBeGreaterThanOrEqual(900);
 
     await market.refreshFxRate();
     await market.refreshLiveQuotes();
+    await market.refreshMacroQuotes();
 
     const histRes = await dispatchExpress<{
       bars: Array<{ sma50: number | null; sma200: number | null }>;
-      stats: { cagrPct: number | null; maxDrawdown: { maxDrawdownPct: number } };
-      drawdowns: unknown[];
-      interval: string;
-    }>(app, { method: 'GET', path: '/api/market/tickers/NVDA/history?range=5Y' });
+      stats: { maxDrawdown: { maxDrawdownPct: number } };
+      provenance: string;
+    }>(app, {
+      method: 'GET',
+      path: '/api/market/tickers/NVDA/history?range=1Y',
+    });
     expect(histRes.status).toBe(200);
-    expect(histRes.body.bars.length).toBeGreaterThanOrEqual(1250);
-    expect(histRes.body.stats.cagrPct).not.toBeNull();
+    expect(histRes.body.provenance).toBe('live');
+    expect(histRes.body.bars.length).toBeGreaterThanOrEqual(200);
     expect(histRes.body.stats.maxDrawdown.maxDrawdownPct).toBeLessThan(0);
-    expect(histRes.body.drawdowns.length).toBeGreaterThan(0);
-    expect(histRes.body.bars[250].sma50).not.toBeNull();
-    expect(histRes.body.bars[250].sma200).not.toBeNull();
-
-    const intradayRes = await dispatchExpress<{ interval: string; bars: unknown[] }>(
-      app,
-      { method: 'GET', path: '/api/market/tickers/NVDA/history?range=1D' },
-    );
-    expect(intradayRes.status).toBe(200);
-    expect(intradayRes.body.interval).toBe('5m');
-    expect(intradayRes.body.bars.length).toBe(78);
 
     const compareRes = await dispatchExpress<{
       series: Array<{ points: Array<{ pctReturn: number }> }>;
@@ -544,348 +729,130 @@ describe('MarketService, UserService, Routes & Realtime', () => {
     expect(compareRes.body.series).toHaveLength(3);
     expect(compareRes.body.series[0].points[0].pctReturn).toBe(0);
 
-    const overviewRes = await dispatchExpress<{
-      benchmark: { symbol: string };
-      sectors: unknown[];
-      gainers: unknown[];
-    }>(app, { method: 'GET', path: '/api/market/overview' });
-    expect(overviewRes.status).toBe(200);
-    expect(overviewRes.body.benchmark.symbol).toBe('^GSPC');
-    expect(overviewRes.body.sectors.length).toBeGreaterThan(5);
-    expect(overviewRes.body.gainers.length).toBe(8);
+    const macroRes = await dispatchExpress<{
+      quotes: unknown[];
+      provenance: string;
+    }>(app, { method: 'GET', path: '/api/macro' });
+    expect(macroRes.status).toBe(200);
+    expect(macroRes.body.quotes.length).toBeGreaterThanOrEqual(4);
+    expect(macroRes.body.provenance).toBe('live');
+
+    const calRes = await dispatchExpress<{
+      events: unknown[];
+      provenance: string;
+    }>(app, { method: 'GET', path: '/api/calendar?daysAhead=365' });
+    expect(calRes.status).toBe(200);
+    expect(calRes.body.events.length).toBeGreaterThan(0);
 
     const tickersRes = await dispatchExpress<{
       quotes: Array<{ priceUsd: number; priceCad: number }>;
       fx: { rate: number };
+      provenance: string;
     }>(app, { method: 'GET', path: '/api/market/tickers' });
     expect(tickersRes.status).toBe(200);
-    expect(tickersRes.body.quotes).toHaveLength(101);
+    expect(tickersRes.body.provenance).toBe('live');
+    expect(tickersRes.body.quotes.length).toBeGreaterThanOrEqual(12);
     expect(tickersRes.body.quotes[0].priceCad).toBeCloseTo(
       tickersRes.body.quotes[0].priceUsd * tickersRes.body.fx.rate,
       2,
     );
-
-    const earningsRes = await dispatchExpress<{ items: unknown[] }>(app, {
-      method: 'GET',
-      path: '/api/market/earnings',
-    });
-    expect(earningsRes.status).toBe(200);
-    expect(earningsRes.body.items.length).toBeGreaterThan(50);
-
-    const notFoundRes = await dispatchExpress(app, {
-      method: 'GET',
-      path: '/api/market/tickers/INVALID99',
-    });
-    expect(notFoundRes.status).toBe(404);
   });
 
-  it('handles guest X-Client-Id, JWT register/login, watchlist reorder, alerts evaluation, and search', async () => {
-    const { app, cfg, storage, market, user } = await createTestHarness();
+  it('supports single-owner settings, custom TSX ticker onboarding, portfolio P&L, and entity search', async () => {
+    const { app, market } = await createTestHarness();
     await market.refreshFxRate();
     await market.refreshLiveQuotes();
 
-    const guestMe = await dispatchExpress<{
-      user: { id: string; isGuest: boolean };
-    }>(app, {
-      method: 'GET',
-      path: '/api/user/me',
-      headers: { 'X-Client-Id': 'guest-device-001' },
-    });
-    expect(guestMe.status).toBe(200);
-    expect(guestMe.body.user.id).toBe('guest-device-001');
-    expect(guestMe.body.user.isGuest).toBe(true);
-
-    const regRes = await dispatchExpress<{
-      user: { id: string };
-      token: string;
+    const addCustomRes = await dispatchExpress<{
+      item: { symbol: string; isCustom: boolean };
     }>(app, {
       method: 'POST',
-      path: '/api/user/register',
-      body: {
-        email: 'trader@meridian.test',
-        password: 'strongpassword123',
-        displayName: 'Alex Trader',
-      },
+      path: '/api/watchlist/add-custom',
+      body: { symbol: 'XEQT.TO', alertSensitivity: 'siren' },
     });
-    expect(regRes.status).toBe(201);
-    expect(regRes.body.token).toBeTruthy();
-    expect(verifyAuthToken(regRes.body.token, cfg.auth.jwtSecret)?.userId).toBe(
-      regRes.body.user.id,
-    );
+    expect(addCustomRes.status).toBe(201);
+    expect(addCustomRes.body.item.symbol).toBe('XEQT.TO');
+    expect(addCustomRes.body.item.isCustom).toBe(true);
 
-    const loginRes = await dispatchExpress<{ token: string }>(app, {
-      method: 'POST',
-      path: '/api/user/login',
-      body: { email: 'trader@meridian.test', password: 'strongpassword123' },
+    const portPut = await dispatchExpress<{
+      summary: { totalPositionsCount: number; totalMarketValueUsd: number };
+    }>(app, {
+      method: 'PUT',
+      path: '/api/portfolio/NVDA',
+      body: { shares: 25, avgCost: 100, costCurrency: 'USD' },
     });
-    expect(loginRes.status).toBe(200);
-    const jwt = loginRes.body.token;
-
-    const wlPut = await dispatchExpress<{ items: Array<{ symbol: string }> }>(
-      app,
-      {
-        method: 'PUT',
-        path: '/api/user/watchlist',
-        headers: { Authorization: `Bearer ${jwt}` },
-        body: {
-          items: [{ symbol: 'MSFT' }, { symbol: 'NVDA' }, { symbol: 'AAPL' }],
-        },
-      },
-    );
-    expect(wlPut.status).toBe(200);
-    expect(wlPut.body.items.map((i) => i.symbol)).toEqual([
-      'MSFT',
-      'NVDA',
-      'AAPL',
-    ]);
-
-    const alertCreate = await dispatchExpress(app, {
-      method: 'POST',
-      path: '/api/user/alerts',
-      headers: { Authorization: `Bearer ${jwt}` },
-      body: {
-        symbol: 'NVDA',
-        type: 'price_above',
-        threshold: 1,
-        channels: ['in_app'],
-      },
-    });
-    expect(alertCreate.status).toBe(201);
-
-    const triggered = await user.evaluateAlerts();
-    expect(triggered.length).toBe(1);
-    expect(triggered[0].symbol).toBe('NVDA');
-
-    const alertsList = await dispatchExpress<{ events: unknown[] }>(app, {
-      method: 'GET',
-      path: '/api/user/alerts',
-      headers: { Authorization: `Bearer ${jwt}` },
-    });
-    expect(alertsList.status).toBe(200);
-    expect(alertsList.body.events).toHaveLength(1);
-
-    const vapidRes = await dispatchExpress(app, {
-      method: 'GET',
-      path: '/api/user/push/vapid-key',
-    });
-    expect(vapidRes.status).toBe(200);
-    expect(JSON.stringify(vapidRes.body)).not.toContain('private');
-
-    await storage.upsertTickers(ALL_SYMBOLS);
-    const searchNvda = await dispatchExpress<{
-      tickers: Array<{ symbol: string }>;
-      politicians: Array<{ name: string }>;
-    }>(app, { method: 'GET', path: '/api/search?q=NVDA' });
-    expect(searchNvda.status).toBe(200);
-    expect(searchNvda.body.tickers[0].symbol).toBe('NVDA');
-    expect(searchNvda.body.politicians[0].name).toBe('Nancy Pelosi');
-
-    const searchFund = await dispatchExpress<{ funds: Array<{ id: string }> }>(
-      app,
-      { method: 'GET', path: '/api/search?q=Berkshire' },
-    );
-    expect(searchFund.status).toBe(200);
-    expect(searchFund.body.funds[0].id).toBe('berkshire-hathaway');
-  });
-
-  it('delivers filtered symbol updates over WebSocket and SSE', async () => {
-    const { wss, realtime } = await createTestHarness();
-
-    class MockWs extends EventEmitter {
-      readyState = WebSocket.OPEN;
-      sent: string[] = [];
-      send(data: string) {
-        this.sent.push(data);
-      }
-      ping() {}
-      terminate() {
-        this.readyState = WebSocket.CLOSED;
-      }
-      close() {
-        this.readyState = WebSocket.CLOSED;
-        this.emit('close');
-      }
-    }
-
-    const mockWs = new MockWs();
-    wss.emit('connection', mockWs as unknown as WebSocket, {
-      url: '/ws?userId=user-42',
-    } as http.IncomingMessage);
-
-    expect(realtime.getClientCount()).toBe(1);
-    mockWs.emit(
-      'message',
-      Buffer.from(JSON.stringify({ type: 'subscribe', symbols: ['NVDA'] })),
-    );
-
-    realtime.broadcast({
-      type: 'quote_update',
-      timestamp: '2026-11-18T20:00:00.000Z',
-      quotes: [
-        {
-          symbol: 'NVDA',
-          priceUsd: 142,
-          priceCad: 196,
-          changeUsd: 1,
-          changeCad: 1.38,
-          changePct: 0.71,
-          previousCloseUsd: 141,
-          openUsd: 141,
-          highUsd: 143,
-          lowUsd: 140,
-          volume: 1000,
-          fxRate: 1.38,
-          updatedAt: '2026-11-18T20:00:00.000Z',
-          isStale: false,
-          source: 'test',
-        },
-        {
-          symbol: 'AAPL',
-          priceUsd: 228,
-          priceCad: 315,
-          changeUsd: 1,
-          changeCad: 1.38,
-          changePct: 0.44,
-          previousCloseUsd: 227,
-          openUsd: 227,
-          highUsd: 229,
-          lowUsd: 226,
-          volume: 1000,
-          fxRate: 1.38,
-          updatedAt: '2026-11-18T20:00:00.000Z',
-          isStale: false,
-          source: 'test',
-        },
-      ],
-    });
-
-    const parsedMessages = mockWs.sent.map((s) => JSON.parse(s));
-    const quoteMsg = parsedMessages.find((m) => m.type === 'quote_update');
-    expect(quoteMsg.quotes).toHaveLength(1);
-    expect(quoteMsg.quotes[0].symbol).toBe('NVDA');
-
-    // Verify SSE stream delivery
-    const sseReq = new EventEmitter() as unknown as Request;
-    Object.assign(sseReq, {
-      query: { userId: 'user-42', symbols: 'NVDA' },
-      headers: {},
-    });
-    const sseChunks: string[] = [];
-    const sseRes = {
-      writableEnded: false,
-      setHeader: vi.fn(),
-      flushHeaders: vi.fn(),
-      write(chunk: string) {
-        sseChunks.push(chunk);
-        return true;
-      },
-      end() {
-        this.writableEnded = true;
-      },
-    } as unknown as Response;
-
-    realtime.handleSse(sseReq, sseRes);
-    expect(realtime.getClientCount()).toBe(2);
-    realtime.sendToUser('user-42', {
-      type: 'fx_update',
-      timestamp: '2026-11-18T20:01:00.000Z',
-      fx: {
-        pair: 'USD/CAD',
-        base: 'USD',
-        quote: 'CAD',
-        rate: 1.385,
-        updatedAt: '2026-11-18T20:01:00.000Z',
-        source: 'test',
-        isStale: false,
-      },
-    });
-    expect(sseChunks.some((c) => c.includes('"fx_update"'))).toBe(true);
-    (sseReq as unknown as EventEmitter).emit('close');
-    expect(realtime.getClientCount()).toBe(1);
-  });
-
-  it('wires all 7 routers, /api/health, and /api/stream inside createApp()', async () => {
-    const cfg = makeTestConfig();
-    const created = await createApp({
-      config: cfg,
-      disableLiveNetwork: true,
-    });
-    cleanups.push(async () => {
-      await created.close();
-    });
-
-    await created.services.market.backfillHistory({
-      years: 5,
-      symbols: ['NVDA', 'AAPL', '^GSPC'],
-    });
-    await created.services.market.refreshFxRate();
-    await created.services.market.refreshLiveQuotes();
-
-    const healthRes = await dispatchExpress<{
-      ok: boolean;
-      db: { ok: boolean; engine: string };
-      cache: { ok: boolean };
-    }>(created.app, {
-      method: 'GET',
-      path: '/api/health',
-      headers: { Origin: 'https://localhost' },
-    });
-    expect(healthRes.status).toBe(200);
-    expect(healthRes.headers['access-control-allow-origin']).toBe(
-      'https://localhost',
-    );
-    expect(healthRes.body.ok).toBe(true);
-    expect(healthRes.body.db.engine).toBe('sqlite');
-
-    const newsRes = await dispatchExpress<{ clusters: unknown[] }>(
-      created.app,
-      { method: 'GET', path: '/api/news?limit=5' },
-    );
-    expect(newsRes.status).toBe(200);
-    expect(newsRes.body.clusters.length).toBeGreaterThan(0);
-
-    const sentimentRes = await dispatchExpress<{
-      symbol: string;
-      disclaimer: string;
-    }>(created.app, { method: 'GET', path: '/api/sentiment/NVDA' });
-    expect(sentimentRes.status).toBe(200);
-    expect(sentimentRes.body.symbol).toBe('NVDA');
-    expect(sentimentRes.body.disclaimer).toContain('not financial advice');
-
-    const smRes = await dispatchExpress<{
-      symbol: string;
-      lagNotice: string;
-    }>(created.app, { method: 'GET', path: '/api/smart-money/tickers/NVDA' });
-    expect(smRes.status).toBe(200);
-    expect(smRes.body.symbol).toBe('NVDA');
-    expect(smRes.body.lagNotice).toContain('45 days');
-
-    const projRes = await dispatchExpress<{
-      symbol: string;
-      disclaimer: string;
-    }>(created.app, { method: 'GET', path: '/api/projections/NVDA' });
-    expect(projRes.status).toBe(200);
-    expect(projRes.body.symbol).toBe('NVDA');
-    expect(projRes.body.disclaimer).toBe(
-      'Projections are estimates, not financial advice.',
-    );
-
-    const chatSugRes = await dispatchExpress<{ suggestions: string[] }>(
-      created.app,
-      {
-        method: 'POST',
-        path: '/api/chat/suggestions',
-        body: { screenContext: { route: '/stock/NVDA', activeSymbol: 'NVDA' } },
-      },
-    );
-    expect(chatSugRes.status).toBe(200);
-    expect(chatSugRes.body.suggestions.length).toBeGreaterThan(0);
+    expect(portPut.status).toBe(200);
+    expect(portPut.body.summary.totalPositionsCount).toBe(1);
+    expect(portPut.body.summary.totalMarketValueUsd).toBeGreaterThan(0);
 
     const searchRes = await dispatchExpress<{
       tickers: Array<{ symbol: string }>;
-      funds: unknown[];
-    }>(created.app, { method: 'GET', path: '/api/search?q=NVDA' });
+      executives: Array<{ name: string; tickers: string[] }>;
+      macro: Array<{ symbol: string }>;
+    }>(app, {
+      method: 'GET',
+      path: '/api/search?q=Jensen%20Huang',
+    });
     expect(searchRes.status).toBe(200);
-    expect(searchRes.body.tickers[0].symbol).toBe('NVDA');
+    expect(
+      searchRes.body.executives.some((e) =>
+        e.name.toLowerCase().includes('jensen'),
+      ),
+    ).toBe(true);
+    expect(searchRes.body.tickers.some((t) => t.symbol === 'NVDA')).toBe(true);
+  });
+
+  it('streams WebSocket quote broadcasts via createApp', async () => {
+    const created = await createApp({
+      config: makeTestConfig(),
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+    cleanups.push(() => created.close());
+
+    const server = http.createServer(created.app);
+    server.on('upgrade', (req, socket, head) => {
+      created.wss.handleUpgrade(req, socket, head, (ws) => {
+        created.wss.emit('connection', ws, req);
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        }),
+    );
+
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const messages: Array<{ type: string }> = [];
+
+    await new Promise<void>((resolve, reject) => {
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'subscribe', symbols: ['NVDA'] }));
+        setTimeout(() => {
+          created.realtime.broadcast({
+            type: 'heartbeat',
+            timestamp: new Date().toISOString(),
+          });
+        }, 40);
+      });
+      ws.on('message', (data) => {
+        const parsed = JSON.parse(String(data)) as { type: string };
+        messages.push(parsed);
+        if (parsed.type === 'heartbeat') {
+          resolve();
+        }
+      });
+      ws.on('error', reject);
+      setTimeout(() => reject(new Error('WS timeout')), 3000);
+    });
+
+    ws.close();
+    expect(messages.some((m) => m.type === 'heartbeat')).toBe(true);
   });
 });

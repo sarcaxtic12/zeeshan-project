@@ -40,6 +40,11 @@ import {
   GlassSegmentedPill,
   GlassVessel,
 } from '../components/glass';
+import {
+  onRealtimeQuota,
+  onRealtimeStateSync,
+  useLiveQuotes,
+} from '../hooks/useLiveQuotes';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTheme } from '../hooks/useTheme';
 import {
@@ -123,6 +128,7 @@ export const SettingsPage: React.FC = () => {
     updateSettings,
   } = useTheme();
   const glassQualitySnap = useGlassQualityTier();
+  const { quotaStatus: liveQuotaStatus } = useLiveQuotes();
   const { setScreenContext } = useScreenContext();
   const { canInstall, isStandalone, installOutcome, promptInstall } =
     usePwaInstall();
@@ -207,6 +213,24 @@ export const SettingsPage: React.FC = () => {
 
   useEffect(() => {
     void loadDiagnosticsAndSettings();
+  }, [loadDiagnosticsAndSettings]);
+
+  // Live Discord-to-Web state_sync for settings & noise_blocklist + live quota_update
+  useEffect(() => {
+    const unsubSync = onRealtimeStateSync((domain) => {
+      if (domain === 'settings' || domain === 'noise_blocklist') {
+        void loadDiagnosticsAndSettings();
+      }
+    });
+    const unsubQuota = onRealtimeQuota((nextQuota) => {
+      setServerHealth((prev) =>
+        prev ? { ...prev, quota: nextQuota } : prev,
+      );
+    });
+    return () => {
+      unsubSync();
+      unsubQuota();
+    };
   }, [loadDiagnosticsAndSettings]);
 
   const saveV2SettingsPatch = async (patch: Partial<AppSettings>) => {
@@ -353,14 +377,21 @@ export const SettingsPage: React.FC = () => {
     );
   };
 
+  const activeQuota = serverHealth?.quota ?? liveQuotaStatus;
   const ramMb = serverHealth
     ? Math.round(serverHealth.memoryRssBytes / (1024 * 1024))
-    : 142;
+    : null;
   const dbSizeMb = serverHealth
     ? (serverHealth.dbSizeBytes / (1024 * 1024)).toFixed(1)
-    : '14.2';
-  const triageRemainingPct = serverHealth?.quota?.triageRemainingPct ?? 94;
-  const chatRemainingPct = serverHealth?.quota?.chatRemainingPct ?? 92;
+    : null;
+  const triageRemainingPct =
+    activeQuota && typeof activeQuota.triageRemainingPct === 'number'
+      ? Math.round(activeQuota.triageRemainingPct)
+      : null;
+  const chatRemainingPct =
+    activeQuota && typeof activeQuota.chatRemainingPct === 'number'
+      ? Math.round(activeQuota.chatRemainingPct)
+      : null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 animate-enter">
@@ -933,18 +964,32 @@ export const SettingsPage: React.FC = () => {
           <div className="flex flex-col items-center text-center">
             <GlassOrb
               size="lg"
-              tone={triageRemainingPct > 20 ? 'gain' : 'warn'}
-              progress={triageRemainingPct}
-              pulseBead={triageRemainingPct > 20 ? 'gain' : 'warn'}
-              label={`${triageRemainingPct}%`}
+              tone={
+                triageRemainingPct === null
+                  ? 'neutral'
+                  : triageRemainingPct > 20
+                    ? 'gain'
+                    : 'warn'
+              }
+              progress={triageRemainingPct ?? 0}
+              pulseBead={
+                triageRemainingPct === null
+                  ? undefined
+                  : triageRemainingPct > 20
+                    ? 'gain'
+                    : 'warn'
+              }
+              label={
+                triageRemainingPct !== null ? `${triageRemainingPct}%` : '—'
+              }
               sublabel="Triage Free"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
               Gemini News Triage (70%)
             </div>
             <div className="tabular-nums font-mono text-[11px] text-secondary">
-              {serverHealth?.quota
-                ? `${serverHealth.quota.triageUsedToday} / ${serverHealth.quota.triageCapDaily} calls`
+              {activeQuota
+                ? `${activeQuota.triageUsedToday} / ${activeQuota.triageCapDaily} calls`
                 : 'gemini-2.5-flash-lite'}
             </div>
           </div>
@@ -952,17 +997,23 @@ export const SettingsPage: React.FC = () => {
           <div className="flex flex-col items-center text-center">
             <GlassOrb
               size="lg"
-              tone={chatRemainingPct > 20 ? 'accent' : 'warn'}
-              progress={chatRemainingPct}
-              label={`${chatRemainingPct}%`}
+              tone={
+                chatRemainingPct === null
+                  ? 'neutral'
+                  : chatRemainingPct > 20
+                    ? 'accent'
+                    : 'warn'
+              }
+              progress={chatRemainingPct ?? 0}
+              label={chatRemainingPct !== null ? `${chatRemainingPct}%` : '—'}
               sublabel="Chat Free"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
               Gemini Chat &amp; /why (30%)
             </div>
             <div className="tabular-nums font-mono text-[11px] text-secondary">
-              {serverHealth?.quota
-                ? `${serverHealth.quota.chatUsedToday} / ${serverHealth.quota.chatCapDaily} calls`
+              {activeQuota
+                ? `${activeQuota.chatUsedToday} / ${activeQuota.chatCapDaily} calls`
                 : 'Resets midnight PT'}
             </div>
           </div>
@@ -970,9 +1021,15 @@ export const SettingsPage: React.FC = () => {
           <div className="flex flex-col items-center text-center">
             <GlassOrb
               size="lg"
-              tone={ramMb <= 250 ? 'gain' : 'warn'}
-              progress={Math.min(100, Math.round((ramMb / 350) * 100))}
-              label={`${ramMb}MB`}
+              tone={
+                ramMb === null ? 'neutral' : ramMb <= 250 ? 'gain' : 'warn'
+              }
+              progress={
+                ramMb !== null
+                  ? Math.min(100, Math.round((ramMb / 350) * 100))
+                  : 0
+              }
+              label={ramMb !== null ? `${ramMb}MB` : '—'}
               sublabel="/ 350MB Cap"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
@@ -986,12 +1043,18 @@ export const SettingsPage: React.FC = () => {
           <div className="flex flex-col items-center text-center">
             <GlassOrb
               size="lg"
-              tone={serverHealth?.dbOk !== false ? 'gain' : 'loss'}
-              progress={100}
+              tone={
+                !serverHealth
+                  ? 'neutral'
+                  : serverHealth.dbOk !== false
+                    ? 'gain'
+                    : 'loss'
+              }
+              progress={serverHealth ? 100 : 0}
               pulseBead={
                 serverHealth?.discordConnected ? 'gain' : 'neutral'
               }
-              label={`${dbSizeMb}MB`}
+              label={dbSizeMb !== null ? `${dbSizeMb}MB` : '—'}
               sublabel="node:sqlite"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
@@ -999,7 +1062,10 @@ export const SettingsPage: React.FC = () => {
             </div>
             <div className="font-mono text-[11px] text-secondary">
               {serverHealth?.discordConnected
-                ? `Discord Online (${serverHealth.discordLatencyMs ?? 42}ms)`
+                ? serverHealth.discordLatencyMs !== null &&
+                  serverHealth.discordLatencyMs !== undefined
+                  ? `Discord Online (${serverHealth.discordLatencyMs}ms)`
+                  : 'Discord Online'
                 : 'Single-File WAL Active'}
             </div>
           </div>

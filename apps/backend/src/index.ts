@@ -25,19 +25,35 @@ async function main(): Promise<void> {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(config.port, () => {
+    server.listen(config.port, config.host, () => {
       console.log(
-        `[meridian-backend] listening on http://localhost:${config.port} (${config.nodeEnv})`,
+        `[meridian-backend] Meridian V2 listening on http://${config.host}:${config.port} (${config.nodeEnv})`,
       );
+      if (config.publicBaseUrl) {
+        console.log(
+          `[meridian-backend] Public Tailscale/Base URL: ${config.publicBaseUrl}`,
+        );
+      }
       resolve();
     });
   });
 
+  // Start optional Discord bot gracefully (never blocks or crashes if token is blank)
+  if (created.services.discord) {
+    void created.services.discord.start().catch((err) => {
+      console.error('[meridian-backend] Discord bot startup warning:', err);
+    });
+  }
+
   try {
-    console.log('[meridian-backend] bootstrapping 5Y history & live feeds...');
+    console.log(
+      '[meridian-backend] bootstrapping Top 12 + tracked history, macro, news & SEC feeds...',
+    );
     await created.bootstrap();
     scheduler = created.startSchedulers();
-    console.log('[meridian-backend] 60s central schedulers started.');
+    console.log(
+      `[meridian-backend] Adaptive 3-regime scheduler started (regime=${scheduler.getCurrentRegime()}).`,
+    );
   } catch (err) {
     console.error('[meridian-backend] bootstrap error:', err);
   }

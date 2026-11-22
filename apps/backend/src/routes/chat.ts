@@ -6,7 +6,6 @@ import type {
   ChatService,
   MarketService,
   NewsService,
-  ProjectionsService,
   SmartMoneyService,
 } from '../types/container.js';
 import { generateSuggestedQuestions } from '../ai/prompt.js';
@@ -16,7 +15,6 @@ export interface ChatRouterDeps {
   market: MarketService;
   news: NewsService;
   smartMoney: SmartMoneyService;
-  projections: ProjectionsService;
 }
 
 export interface ChatRouterOptions {
@@ -42,14 +40,19 @@ const impactTagSchema = z.enum([
   'Legal',
   'M&A',
   'Macro',
-  'Analyst Rating',
   'Smart Money',
   'Guidance',
+  'Executive',
+  'Supply Chain',
+  'Regulatory',
+  'Anomaly',
 ]);
+
+const provenanceSchema = z.enum(['live', 'cached', 'unavailable']);
 
 const screenContextSchema = z.object({
   route: z.string().min(1).max(300).optional().default('/'),
-  activeSymbol: z.string().min(1).max(16).optional(),
+  activeSymbol: z.string().min(1).max(20).optional(),
   chartRange: chartRangeSchema.optional(),
   primaryCurrency: z.enum(['USD', 'CAD']).optional(),
   quote: z
@@ -60,6 +63,7 @@ const screenContextSchema = z.object({
       changePct: z.number(),
       fxRate: z.number(),
       isStale: z.boolean(),
+      provenance: provenanceSchema.optional().default('live'),
     })
     .optional(),
   chartSummary: z
@@ -70,6 +74,54 @@ const screenContextSchema = z.object({
       startDate: z.string().optional(),
       endDate: z.string().optional(),
     })
+    .optional(),
+  portfolioSummary: z
+    .object({
+      totalMarketValueUsd: z.number(),
+      totalMarketValueCad: z.number(),
+      totalUnrealizedGainPct: z.number(),
+      totalDayChangePct: z.number(),
+      positionsCount: z.number(),
+      activeSymbolShares: z.number().optional(),
+      activeSymbolUnrealizedPct: z.number().nullable().optional(),
+    })
+    .optional(),
+  macroSummary: z
+    .array(
+      z.object({
+        symbol: z.string(),
+        label: z.string(),
+        price: z.number(),
+        changePct: z.number(),
+      }),
+    )
+    .max(20)
+    .optional(),
+  criticalAlertsSummary: z
+    .array(
+      z.object({
+        id: z.string(),
+        symbol: z.string().optional(),
+        severity: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NOISE']),
+        headline: z.string(),
+        catalystType: z.enum([
+          'executive_conduct',
+          'sec_8k_material',
+          'earnings_shock',
+          'regulatory_legal',
+          'supply_chain',
+          'ma_deal',
+          'macro_shock',
+          'price_anomaly',
+          'product_launch',
+          'insider_activity',
+          'general_news',
+        ]),
+        whyItMatters: z.string().nullable().optional(),
+        createdAt: z.string(),
+      }),
+    )
+    .max(20)
     .optional(),
   visibleNews: z
     .array(
@@ -91,19 +143,21 @@ const screenContextSchema = z.object({
       mentionCount24h: z.number(),
     })
     .optional(),
-  projectionsSummary: z
-    .object({
-      shortTermDirection: z.string().optional(),
-      analystTargetMeanUsd: z.number().optional(),
-      consensusLabel: z.string().optional(),
-    })
-    .optional(),
   smartMoneySummary: z
     .object({
+      sec8kCount: z.number().optional(),
       institutionalCount: z.number(),
       insiderCount: z.number(),
-      congressCount: z.number(),
       notableHighlights: z.array(z.string()).optional(),
+    })
+    .optional(),
+  quotaRemaining: z
+    .object({
+      chatRemaining: z.number(),
+      chatCapDaily: z.number(),
+      triageRemaining: z.number(),
+      triageCapDaily: z.number(),
+      chatPaused: z.boolean(),
     })
     .optional(),
   visibleFilingsCount: z.number().int().nonnegative().optional(),
@@ -127,9 +181,10 @@ const chatStreamRequestSchema = z.object({
   enableWebSearch: z.boolean().optional(),
 });
 
-const suggestionsRequestSchema = z.object({
-  screenContext: screenContextSchema,
-});
+const suggestionsRequestSchema = z.union([
+  z.object({ screenContext: screenContextSchema }),
+  z.object({ context: screenContextSchema }),
+]);
 
 export function createChatRouter(
   deps: ChatRouterDeps,
@@ -143,12 +198,10 @@ export function createChatRouter(
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     validate: { xForwardedForHeader: false, trustProxy: false },
-    keyGenerator: (req) => {
-      const clientId = req.header('x-client-id')?.trim();
-      return clientId || req.ip || 'anonymous';
-    },
+    keyGenerator: (req) => req.ip || 'owner',
     message: {
-      error: 'Rate limit exceeded for AI chat. Please wait a minute before trying again.',
+      error:
+        'Rate limit exceeded for AI chat. Please wait a minute before trying again.',
       code: 'RATE_LIMITED',
     },
   });
@@ -206,7 +259,8 @@ export function createChatRouter(
           res.write(
             `data: ${JSON.stringify({
               type: 'error',
-              error: 'Chat stream encountered an unexpected error. Please try again.',
+              error:
+                'Chat stream encountered an unexpected error. Please try again.',
               code: 'STREAM_ERROR',
             })}\n\n`,
           );
@@ -220,41 +274,52 @@ export function createChatRouter(
     },
   );
 
-  router.post('/suggestions', async (req: Request, res: Response): Promise<void> => {
-    const parsed = suggestionsRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: 'Invalid suggestions request',
-        details: parsed.error.flatten(),
-      });
-      return;
-    }
-
-    let screenContext: ScreenContextSnapshot = parsed.data.screenContext;
-    if (screenContext.activeSymbol && !screenContext.quote) {
-      try {
-        const quote = await deps.market.getQuote(screenContext.activeSymbol);
-        if (quote) {
-          screenContext = {
-            ...screenContext,
-            quote: {
-              symbol: quote.symbol,
-              priceUsd: quote.priceUsd,
-              priceCad: quote.priceCad,
-              changePct: quote.changePct,
-              fxRate: quote.fxRate,
-              isStale: quote.isStale,
-            },
-          };
-        }
-      } catch {
-        // Non-fatal: fall back to provided context snapshot
+  router.post(
+    '/suggestions',
+    async (req: Request, res: Response): Promise<void> => {
+      const parsed = suggestionsRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid suggestions request',
+          details: parsed.error.flatten(),
+        });
+        return;
       }
-    }
 
-    const suggestions = generateSuggestedQuestions(screenContext);
-    res.json({ suggestions });
-  });
+      let screenContext: ScreenContextSnapshot =
+        'screenContext' in parsed.data
+          ? parsed.data.screenContext
+          : parsed.data.context;
+
+      if (screenContext.activeSymbol && !screenContext.quote) {
+        try {
+          const quote = await deps.market.getQuote(screenContext.activeSymbol);
+          if (quote) {
+            screenContext = {
+              ...screenContext,
+              quote: {
+                symbol: quote.symbol,
+                priceUsd: quote.priceUsd,
+                priceCad: quote.priceCad,
+                changePct: quote.changePct,
+                fxRate: quote.fxRate,
+                isStale: quote.isStale,
+                provenance: quote.provenance,
+              },
+            };
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      const questions = deps.chat.getSuggestions
+        ? await deps.chat.getSuggestions(screenContext)
+        : generateSuggestedQuestions(screenContext);
+
+      res.json({ questions, suggestions: questions });
+    },
+  );
 
   return router;
 }

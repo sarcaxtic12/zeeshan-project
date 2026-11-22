@@ -199,7 +199,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           badge: item.isBenchmark ? 'INDEX' : item.isTop12 ? 'BELLWETHER' : 'EQUITY',
           route: `/stock/${encodeURIComponent(item.symbol)}`,
           changePct: quote?.changePct,
-          priceUsd: quote?.priceUsd ?? item.baselinePrice,
+          priceUsd:
+            quote?.priceUsd && Number.isFinite(quote.priceUsd) && quote.priceUsd > 0
+              ? quote.priceUsd
+              : undefined,
         };
       });
 
@@ -349,7 +352,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search tickers, executives (e.g. Jensen Huang), macro, or 13F funds..."
-            aria-label="Search tickers, funds, or politicians"
+            aria-label="Search tickers, executives, macro, or 13F funds"
             className="h-8 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
@@ -423,7 +426,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     </div>
                   </div>
 
-                  {hit.priceUsd !== undefined && (
+                  {hit.priceUsd !== undefined && hit.priceUsd > 0 ? (
                     <div className="shrink-0 text-right font-mono tabular-nums">
                       <div className="text-xs font-semibold text-[var(--text-primary)]">
                         {formatCurrency(hit.priceUsd, 'USD')}
@@ -444,7 +447,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         </div>
                       )}
                     </div>
-                  )}
+                  ) : hit.kind === 'ticker' ? (
+                    <span
+                      className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]"
+                      aria-label="Live price unavailable"
+                    >
+                      —
+                    </span>
+                  ) : null}
                 </button>
               );
             })

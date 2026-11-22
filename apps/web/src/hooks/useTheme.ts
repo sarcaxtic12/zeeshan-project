@@ -109,6 +109,7 @@ function loadInitialState(): PreferencesState {
       ...DEFAULT_APP_SETTINGS.discordCategories,
       ...(savedSettings.discordCategories ?? {}),
     },
+    updatedAt: savedSettings.updatedAt ?? new Date(0).toISOString(),
   };
 
   return {

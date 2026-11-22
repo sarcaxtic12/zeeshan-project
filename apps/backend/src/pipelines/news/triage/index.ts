@@ -682,7 +682,8 @@ export class CriticalNewsTriagePipeline {
       return false;
     }
 
-    let discordResult: { messageId?: string; channelId?: string } | void;
+    let discordResult: { messageId?: string; channelId?: string } | void =
+      undefined;
     if (this.discordDispatcher?.dispatchTriageAlert) {
       try {
         discordResult = await this.discordDispatcher.dispatchTriageAlert(

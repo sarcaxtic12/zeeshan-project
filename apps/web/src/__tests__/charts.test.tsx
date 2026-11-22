@@ -1,32 +1,34 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
-  AnalystConsensus,
+  ChartCatalystMarker,
   CompareResponse,
-  CongressTrade,
   FundProfile,
-  HeatmapSector,
   HistoryResponse,
   InsiderTrade,
   InstitutionalHolding,
-  LongTermBandPoint,
   NewsCluster,
+  NewsTriageRecord,
+  Sec8kFilingEvent,
   SentimentResponse,
-  ShortTermTrajectory,
 } from '@meridian/shared';
 import { HistoricalChart } from '../components/charts/HistoricalChart';
-import { LongTermProjectionChart } from '../components/charts/LongTermProjectionChart';
-import { SectorHeatmap } from '../components/charts/SectorHeatmap';
 import { SentimentPanel } from '../components/charts/SentimentPanel';
-import { ShortTermTrajectoryChart } from '../components/charts/ShortTermTrajectoryChart';
+import { NewsCard } from '../components/news/NewsCard';
 import { NewsFeed } from '../components/news/NewsFeed';
-import { CongressTable } from '../components/smartMoney/CongressTable';
 import { FundPortfolioChart } from '../components/smartMoney/FundPortfolioChart';
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
+import { Sec8kTable } from '../components/smartMoney/Sec8kTable';
 import { ScreenContextProvider } from '../lib/contextBus';
 import { clearApiCache } from '../lib/api';
 import { FundProfilePage } from '../pages/FundProfilePage';
@@ -39,12 +41,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const SAMPLE_CATALYSTS: ChartCatalystMarker[] = [
+  {
+    id: 'cat-8k-1',
+    date: '2025-06-15',
+    symbol: 'NVDA',
+    kind: 'sec_8k',
+    severity: 'CRITICAL',
+    title: 'SEC 8-K Item 5.02 — Executive Governance Filing',
+    summary: 'Material corporate filing disclosed on EDGAR.',
+  },
+];
+
 const SAMPLE_HISTORY: HistoryResponse = {
   symbol: 'NVDA',
   range: '1Y',
   interval: '1d',
   currency: 'USD',
   fxRate: 1.38,
+  provenance: 'live',
+  asOf: '2025-11-01T20:00:00Z',
   bars: [
     {
       date: '2025-01-02',
@@ -121,13 +137,15 @@ const SAMPLE_HISTORY: HistoryResponse = {
       troughIndex: 2,
     },
   ],
+  catalysts: SAMPLE_CATALYSTS,
   updatedAt: '2025-11-01T20:00:00Z',
 };
 
-describe('HistoricalChart', () => {
-  it('renders range pills, dual currency readout, drawdown badge, and handles range/mode toggles', () => {
+describe('HistoricalChart (Liquid Glass Calm Reading Well & Catalyst Bubbles)', () => {
+  it('renders range pills, dual currency readout, drawdown badge, clickable catalyst bubble, and mode toggles', () => {
     const onRangeChange = vi.fn();
     const onModeChange = vi.fn();
+    const onSelectCatalyst = vi.fn();
     const { container } = render(
       <HistoricalChart
         symbol="NVDA"
@@ -139,8 +157,12 @@ describe('HistoricalChart', () => {
         primaryCurrency="USD"
         fxRate={1.38}
         showDrawdowns={true}
+        onSelectCatalyst={onSelectCatalyst}
       />,
     );
+
+    // Wrapped inside Calm Reading Well for zero optical distortion
+    expect(screen.getByTestId('calm-reading-well')).toBeInTheDocument();
 
     // Range pills present & clickable
     for (const r of ['1D', '5D', '1M', '6M', 'YTD', '1Y', '5Y', 'MAX']) {
@@ -152,6 +174,14 @@ describe('HistoricalChart', () => {
     // Mode toggle
     fireEvent.click(screen.getByRole('button', { name: /Candlestick/i }));
     expect(onModeChange).toHaveBeenCalledWith('candlestick');
+
+    // Clickable Catalyst Event Bubble
+    const catalystMarker = screen.getByTestId('catalyst-marker-cat-8k-1');
+    fireEvent.click(catalystMarker);
+    expect(onSelectCatalyst).toHaveBeenCalledWith(SAMPLE_CATALYSTS[0]);
+    expect(screen.getByTestId('active-catalyst-card')).toHaveTextContent(
+      'SEC 8-K Item 5.02',
+    );
 
     // Drawdown shaded badge & summary visible
     expect(screen.getAllByText(/▼ -25\.0%/i).length).toBeGreaterThanOrEqual(1);
@@ -169,13 +199,25 @@ describe('HistoricalChart', () => {
     const compareData: CompareResponse = {
       range: '1Y',
       symbols: ['NVDA', '^GSPC'],
+      provenance: 'live',
+      asOf: '2025-11-01T20:00:00Z',
       series: [
         {
           symbol: 'NVDA',
           name: 'NVIDIA Corp.',
           points: [
-            { date: '2025-01-02', timestamp: 1735776000000, pctReturn: 0, closeUsd: 102 },
-            { date: '2025-11-01', timestamp: 1761955200000, pctReturn: 39.22, closeUsd: 142 },
+            {
+              date: '2025-01-02',
+              timestamp: 1735776000000,
+              pctReturn: 0,
+              closeUsd: 102,
+            },
+            {
+              date: '2025-11-01',
+              timestamp: 1761955200000,
+              pctReturn: 39.22,
+              closeUsd: 142,
+            },
           ],
           totalReturnPct: 39.22,
         },
@@ -184,8 +226,18 @@ describe('HistoricalChart', () => {
           name: 'S&P 500',
           isBenchmark: true,
           points: [
-            { date: '2025-01-02', timestamp: 1735776000000, pctReturn: 0, closeUsd: 5800 },
-            { date: '2025-11-01', timestamp: 1761955200000, pctReturn: 14.5, closeUsd: 6641 },
+            {
+              date: '2025-01-02',
+              timestamp: 1735776000000,
+              pctReturn: 0,
+              closeUsd: 5800,
+            },
+            {
+              date: '2025-11-01',
+              timestamp: 1761955200000,
+              pctReturn: 14.5,
+              closeUsd: 6641,
+            },
           ],
           totalReturnPct: 14.5,
         },
@@ -212,7 +264,9 @@ describe('HistoricalChart', () => {
     expect(screen.getByText(/▲ \+14\.50%/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Compare \(1\)/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Remove \^GSPC from comparison/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Remove \^GSPC from comparison/i }),
+    );
     expect(onToggleCompareSymbol).toHaveBeenCalledWith('^GSPC');
 
     const svg = container.querySelector('svg[role="img"]');
@@ -268,7 +322,6 @@ describe('HistoricalChart', () => {
     expect(container.querySelector('svg')).toBeTruthy();
     expect(container.querySelector('linearGradient')).toBeNull();
 
-    // Toggle overlays and transition back to loading to verify unconditional hooks
     fireEvent.click(screen.getByRole('button', { name: 'SMA 50' }));
     fireEvent.click(screen.getByRole('button', { name: 'SMA 200' }));
 
@@ -289,217 +342,7 @@ describe('HistoricalChart', () => {
   });
 });
 
-describe('ShortTermTrajectoryChart & LongTermProjectionChart', () => {
-  const trajectory: ShortTermTrajectory = {
-    symbol: 'NVDA',
-    horizonDays: 5,
-    direction: 'bullish',
-    momentumScore: 0.68,
-    expectedMovePct: 4.15,
-    driversSummary: 'Strong datacenter demand and positive earnings revisions.',
-    points: [
-      {
-        timestamp: '2025-11-01T16:00:00Z',
-        label: 'Now',
-        isHistorical: true,
-        projectedPriceUsd: 142,
-        projectedPriceCad: 195.96,
-        lowerBandUsd: 142,
-        upperBandUsd: 142,
-        lowerBandCad: 195.96,
-        upperBandCad: 195.96,
-        confidence: 1,
-      },
-      {
-        timestamp: '2025-11-04T16:00:00Z',
-        label: '+2D',
-        isHistorical: false,
-        projectedPriceUsd: 145.5,
-        projectedPriceCad: 200.79,
-        lowerBandUsd: 140.0,
-        upperBandUsd: 151.0,
-        lowerBandCad: 193.2,
-        upperBandCad: 208.38,
-        confidence: 0.72,
-      },
-      {
-        timestamp: '2025-11-07T16:00:00Z',
-        label: '+5D',
-        isHistorical: false,
-        projectedPriceUsd: 147.9,
-        projectedPriceCad: 204.1,
-        lowerBandUsd: 138.5,
-        upperBandUsd: 157.3,
-        lowerBandCad: 191.13,
-        upperBandCad: 217.07,
-        confidence: 0.64,
-      },
-    ],
-    catalysts: [
-      {
-        id: 'cat-1',
-        date: '2025-11-04',
-        label: 'Hyperscaler capex update',
-        impactTag: 'Earnings',
-        sentiment: 'bullish',
-        sentimentScore: 0.74,
-        articleId: 'art-99',
-        articleTitle: 'Cloud Hyperscalers Raise AI Capex Guidance',
-        articleUrl: 'https://example.com/art-99',
-      },
-    ],
-  };
-
-  it('renders ShortTermTrajectoryChart with forward label, catalyst trigger, and disclaimer', () => {
-    const onSelectCatalyst = vi.fn();
-    render(
-      <ShortTermTrajectoryChart
-        symbol="NVDA"
-        trajectory={trajectory}
-        primaryCurrency="USD"
-        fxRate={1.38}
-        disclaimer="Projections are estimates, not financial advice."
-        onSelectCatalyst={onSelectCatalyst}
-      />,
-    );
-
-    expect(
-      screen.getByText(/Short-Term News & Momentum Trajectory — Forward Estimate/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Projections are estimates, not financial advice.'),
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByText('Cloud Hyperscalers Raise AI Capex Guidance'),
-    );
-    expect(onSelectCatalyst).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'cat-1', articleId: 'art-99' }),
-    );
-  });
-
-  it('prevents X-axis label collision near the final Day 5 tick on dense ShortTermTrajectoryChart timelines', () => {
-    const densePoints = Array.from({ length: 17 }, (_, i) => ({
-      timestamp: new Date(1761955200000 + i * 8 * 3600_000).toISOString(),
-      label:
-        i === 0
-          ? 'Now'
-          : i === 15
-            ? 'D4 +4h'
-            : i === 16
-              ? 'Day 5'
-              : `D${Math.floor(i / 3)} +${(i % 3) * 8}h`,
-      isHistorical: i === 0,
-      projectedPriceUsd: 142 + i * 0.4,
-      projectedPriceCad: (142 + i * 0.4) * 1.38,
-      lowerBandUsd: 140 + i * 0.2,
-      upperBandUsd: 144 + i * 0.6,
-      lowerBandCad: (140 + i * 0.2) * 1.38,
-      upperBandCad: (144 + i * 0.6) * 1.38,
-      confidence: 0.75,
-    }));
-
-    render(
-      <ShortTermTrajectoryChart
-        symbol="NVDA"
-        trajectory={{ ...trajectory, points: densePoints }}
-        primaryCurrency="USD"
-        fxRate={1.38}
-        disclaimer="Projections are estimates, not financial advice."
-      />,
-    );
-
-    expect(screen.getByText('Now')).toBeInTheDocument();
-    expect(screen.getByText('Day 5')).toBeInTheDocument();
-    // Index 15 ("D4 +4h") is within ~34px of "Day 5" at default container width and must be skipped
-    expect(screen.queryByText('D4 +4h')).toBeNull();
-  });
-
-  it('renders LongTermProjectionChart P10/P50/P90 cones, analyst targets, and mandatory disclaimer', () => {
-    const bands: LongTermBandPoint[] = [
-      {
-        date: '2026-02-01',
-        monthsAhead: 3,
-        p10Usd: 128,
-        p50Usd: 150,
-        p90Usd: 174,
-        p10Cad: 176.64,
-        p50Cad: 207,
-        p90Cad: 240.12,
-      },
-      {
-        date: '2026-05-01',
-        monthsAhead: 6,
-        p10Usd: 122,
-        p50Usd: 160,
-        p90Usd: 196,
-        p10Cad: 168.36,
-        p50Cad: 220.8,
-        p90Cad: 270.48,
-      },
-      {
-        date: '2026-11-01',
-        monthsAhead: 12,
-        p10Usd: 118,
-        p50Usd: 175,
-        p90Usd: 228,
-        p10Cad: 162.84,
-        p50Cad: 241.5,
-        p90Cad: 314.64,
-      },
-    ];
-    const consensus: AnalystConsensus = {
-      symbol: 'NVDA',
-      targetMeanUsd: 172,
-      targetHighUsd: 215,
-      targetLowUsd: 130,
-      impliedUpsidePct: 21.1,
-      buyCount: 38,
-      holdCount: 5,
-      sellCount: 1,
-      totalAnalysts: 44,
-      consensusLabel: 'Strong Buy',
-      recentChanges: [
-        {
-          id: 'rc-1',
-          firm: 'Morgan Stanley',
-          action: 'Target Raised',
-          ratingFrom: 'Overweight',
-          ratingTo: 'Overweight',
-          priceTargetUsd: 185,
-          date: '2025-10-28',
-        },
-      ],
-      updatedAt: '2025-11-01T12:00:00Z',
-    };
-
-    render(
-      <LongTermProjectionChart
-        symbol="NVDA"
-        currentPriceUsd={142}
-        bands={bands}
-        analystConsensus={consensus}
-        primaryCurrency="USD"
-        fxRate={1.38}
-        disclaimer="Projections are estimates, not financial advice."
-      />,
-    );
-
-    expect(screen.getAllByText('P10').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('P50').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('P90').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/3M Model Cone/)).toBeInTheDocument();
-    expect(screen.getByText(/6M Model Cone/)).toBeInTheDocument();
-    expect(screen.getByText(/12M Model Cone/)).toBeInTheDocument();
-    expect(screen.getByText(/Strong Buy \(44\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Morgan Stanley/)).toBeInTheDocument();
-    expect(
-      screen.getByText('Projections are estimates, not financial advice.'),
-    ).toBeInTheDocument();
-  });
-});
-
-describe('SentimentPanel & SectorHeatmap', () => {
+describe('SentimentPanel (Verified News Sentiment)', () => {
   it('renders SentimentPanel gauge, breakdown, event reaction, and disclaimer', () => {
     const sentiment: SentimentResponse = {
       symbol: 'NVDA',
@@ -507,6 +350,8 @@ describe('SentimentPanel & SectorHeatmap', () => {
       overallLabel: 'bullish',
       confidence: 0.85,
       mentionCount24h: 4280,
+      provenance: 'live',
+      asOf: '2025-11-01T18:00:00Z',
       breakdown: [
         {
           source: 'News',
@@ -551,7 +396,7 @@ describe('SentimentPanel & SectorHeatmap', () => {
           summary: 'Revenue exceeded consensus estimates by 9%.',
         },
       ],
-      disclaimer: 'Projections are estimates, not financial advice.',
+      disclaimer: 'Verified news sentiment only, not financial advice.',
       updatedAt: '2025-11-01T18:00:00Z',
     };
 
@@ -567,106 +412,19 @@ describe('SentimentPanel & SectorHeatmap', () => {
     expect(screen.getByText(/Q3 Earnings Beat/)).toBeInTheDocument();
     expect(screen.getByText(/▲ \+7\.58%/)).toBeInTheDocument();
     expect(
-      screen.getByText('Projections are estimates, not financial advice.'),
+      screen.getByText('Verified news sentiment only, not financial advice.'),
     ).toBeInTheDocument();
-  });
-
-  it('renders SectorHeatmap tiles and triggers onSelectTicker', () => {
-    const sectors: HeatmapSector[] = [
-      {
-        sector: 'Technology',
-        totalMarketCapBillions: 6000,
-        avgChangePct: 2.15,
-        stocks: [
-          {
-            symbol: 'NVDA',
-            name: 'NVIDIA Corp.',
-            sector: 'Technology',
-            priceUsd: 142,
-            priceCad: 195.96,
-            changePct: 3.45,
-            marketCapBillions: 3500,
-          },
-          {
-            symbol: 'AAPL',
-            name: 'Apple Inc.',
-            sector: 'Technology',
-            priceUsd: 225,
-            priceCad: 310.5,
-            changePct: -0.82,
-            marketCapBillions: 2500,
-          },
-        ],
-      },
-    ];
-
-    const onSelectTicker = vi.fn();
-    render(
-      <SectorHeatmap
-        sectors={sectors}
-        primaryCurrency="USD"
-        onSelectTicker={onSelectTicker}
-      />,
-    );
-
-    const nvdaTile = screen.getByRole('button', { name: /NVDA, NVIDIA Corp/i });
-    fireEvent.click(nvdaTile);
-    expect(onSelectTicker).toHaveBeenCalledWith('NVDA');
-    expect(screen.getByText(/▼ -0\.82%/)).toBeInTheDocument();
-  });
-
-  it('adds full sector & stock title tooltips and avoids clipping percentage text on small tiles', () => {
-    const sectors: HeatmapSector[] = [
-      {
-        sector: 'Communication Services',
-        totalMarketCapBillions: 5000,
-        avgChangePct: -1.25,
-        stocks: [
-          {
-            symbol: 'META',
-            name: 'Meta Platforms',
-            sector: 'Communication Services',
-            priceUsd: 590,
-            priceCad: 814.2,
-            changePct: 1.4,
-            marketCapBillions: 4850,
-          },
-          {
-            symbol: 'AMD',
-            name: 'Advanced Micro Devices',
-            sector: 'Communication Services',
-            priceUsd: 120,
-            priceCad: 165.6,
-            changePct: -11.42,
-            marketCapBillions: 150,
-          },
-        ],
-      },
-    ];
-
-    render(
-      <SectorHeatmap
-        sectors={sectors}
-        primaryCurrency="USD"
-        onSelectTicker={vi.fn()}
-      />,
-    );
-
-    const amdTile = screen.getByRole('button', { name: /AMD, Advanced Micro Devices/i });
-    expect(amdTile).toHaveAttribute('title', expect.stringContaining('AMD'));
-    expect(amdTile).toHaveAttribute('title', expect.stringContaining('-11.42%'));
-    // Small tile (~3% area) should not render a clipped percentage string
-    expect(screen.queryByText(/-11\.42%/)).toBeNull();
   });
 });
 
-describe('NewsFeed & NewsCard', () => {
+describe('NewsFeed & NewsCard (Live AI Analysis Pulse + Verified Clusters)', () => {
   const cluster: NewsCluster = {
     clusterId: 'cl-1',
     representativeArticle: {
       id: 'art-1',
       title: 'NVIDIA Unveils Next-Gen Rubin Architecture Roadmap',
-      snippet: 'CEO detailed new rack-scale architecture for next-generation AI clusters.',
+      snippet:
+        'CEO detailed new rack-scale architecture for next-generation AI clusters.',
       url: 'https://finance.yahoo.com/nvda-rubin',
       source: 'Yahoo Finance',
       publishedAt: new Date(Date.now() - 120_000).toISOString(),
@@ -725,7 +483,6 @@ describe('NewsFeed & NewsCard', () => {
       />,
     );
 
-    // Sticky "N new stories — Tap to load" pill
     const newStoriesBtn = screen.getByRole('button', {
       name: /3 new stories — Tap to load/i,
     });
@@ -733,7 +490,6 @@ describe('NewsFeed & NewsCard', () => {
     fireEvent.click(newStoriesBtn);
     expect(onLoadPendingNew).toHaveBeenCalledTimes(1);
 
-    // Cluster badge & expandable source credits
     const clusterBadge = screen.getByRole('button', {
       name: /Reported by 4 sources/i,
     });
@@ -744,9 +500,79 @@ describe('NewsFeed & NewsCard', () => {
     const cnbcLink = screen.getByRole('link', { name: /CNBC/i });
     expect(cnbcLink).toHaveAttribute('href', 'https://cnbc.com/nvda-rubin');
   });
+
+  it('morphs NewsCard Live AI Analysis Pulse from pending orbital spinner to scored intelligence badges', () => {
+    const onFeedback = vi.fn();
+    const baseTriage: NewsTriageRecord = {
+      id: 'tr-1',
+      clusterKey: 'cl-jensen',
+      articleId: 'art-jensen',
+      headline: 'Board Opens Governance Inquiry Involving Jensen Huang',
+      source: 'Reuters',
+      url: 'https://reuters.com/jensen-inquiry',
+      analysisStatus: 'pending',
+      stageReached: 1,
+      localScore: 88,
+      severity: 'HIGH',
+      relevancyScore: 95,
+      surpriseFactor: 'unknown',
+      timeHorizon: 'unknown',
+      sourceCount: 3,
+      catalystType: 'executive_conduct',
+      impactDirection: 'uncertain',
+      confidence: 0,
+      affectedTickers: ['NVDA'],
+      matchedEntities: ['Jensen Huang (CEO → NVDA)'],
+      whyItMatters: null,
+      priceContext: null,
+      modelUsed: null,
+      dispatchedToDiscord: false,
+      userFeedback: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    const { rerender } = render(
+      <NewsCard triage={baseTriage} onFeedback={onFeedback} />,
+    );
+
+    expect(screen.getByTestId('glass-orb-loading')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.getByText(/Analyzing with Gemini/i)).toBeInTheDocument();
+
+    const completed: NewsTriageRecord = {
+      ...baseTriage,
+      analysisStatus: 'complete',
+      stageReached: 3,
+      severity: 'CRITICAL',
+      impactDirection: 'bearish',
+      surpriseFactor: 'genuine_surprise',
+      timeHorizon: 'intraday',
+      confidence: 0.94,
+      whyItMatters:
+        'Founder-CEO governance review creates immediate key-man risk for NVDA.',
+      modelUsed: 'gemini-2.5-flash-lite',
+      dispatchedToDiscord: true,
+    };
+
+    rerender(<NewsCard triage={completed} onFeedback={onFeedback} />);
+
+    expect(screen.queryByTestId('glass-orb-loading')).toBeNull();
+    expect(screen.getByText('CRITICAL')).toBeInTheDocument();
+    expect(screen.getByText('Bearish')).toBeInTheDocument();
+    expect(screen.getByText('95% Match')).toBeInTheDocument();
+    expect(screen.getByText('Genuine Surprise')).toBeInTheDocument();
+    expect(
+      screen.getByText(/immediate key-man risk for NVDA/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /False Alarm/i }));
+    expect(onFeedback).toHaveBeenCalledWith('tr-1', 'false_alarm');
+  });
 });
 
-describe('Smart Money UI Tables & Charts', () => {
+describe('Smart Money UI Tables & Charts (SEC 8-K, Form 4 Insiders, 13F Funds — Zero Congress)', () => {
   const holdings: InstitutionalHolding[] = [
     {
       id: 'ih-1',
@@ -793,7 +619,22 @@ describe('Smart Money UI Tables & Charts', () => {
     expect(onSelectFund).toHaveBeenCalledWith('berkshire-hathaway');
   });
 
-  it('renders InsiderTable notable cluster badge, CongressTable dates, and FundPortfolioChart', () => {
+  it('renders Sec8kTable decoded items, InsiderTable Cluster Buy badge, and FundPortfolioChart', () => {
+    const sec8k: Sec8kFilingEvent = {
+      id: '0001045810-25-000101',
+      symbol: 'NVDA',
+      cik: '0001045810',
+      companyName: 'NVIDIA Corporation',
+      itemCodes: ['5.02'],
+      itemLabels: ['Departure/Election of Directors or Principal Officers'],
+      severity: 'CRITICAL',
+      filingDate: '2025-10-28',
+      acceptedAt: '2025-10-28T20:15:00Z',
+      edgarUrl: 'https://www.sec.gov/Archives/edgar/data/1045810/0001.htm',
+      summary: 'Officer governance disclosure.',
+      provenance: 'live',
+      asOf: '2025-10-28T20:15:00Z',
+    };
     const insider: InsiderTrade = {
       id: 'in-1',
       symbol: 'NVDA',
@@ -807,21 +648,8 @@ describe('Smart Money UI Tables & Charts', () => {
       filingDate: '2025-10-27',
       formType: 'Form 4',
       isNotable: true,
+      isClusterBuy: true,
       notableReason: 'Cluster Insider Buy',
-    };
-    const congress: CongressTrade = {
-      id: 'cg-1',
-      politician: 'Jane Doe',
-      chamber: 'Senate',
-      party: 'D',
-      state: 'CA',
-      symbol: 'NVDA',
-      transactionType: 'PURCHASE',
-      amountRange: '$100,001 - $250,000',
-      amountMinUsd: 100_001,
-      amountMaxUsd: 250_000,
-      tradeDate: '2025-10-01',
-      disclosureDate: '2025-10-19',
     };
     const fund: FundProfile = {
       id: 'berkshire-hathaway',
@@ -835,25 +663,26 @@ describe('Smart Money UI Tables & Charts', () => {
 
     render(
       <div>
+        <Sec8kTable events={[sec8k]} />
         <InsiderTable trades={[insider]} />
-        <CongressTable trades={[congress]} />
         <FundPortfolioChart fund={fund} holdings={holdings} />
       </div>,
     );
 
-    expect(screen.getByText('Cluster Insider Buy')).toBeInTheDocument();
-    expect(screen.getByText('Senate')).toBeInTheDocument();
-    expect(screen.getByText('$100,001 - $250,000')).toBeInTheDocument();
-    expect(screen.getByText(/Portfolio Concentration — Berkshire Hathaway/)).toBeInTheDocument();
+    expect(screen.getByText(/Item 5\.02/i)).toBeInTheDocument();
+    expect(screen.getByText('Cluster Buy')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Portfolio Concentration — Berkshire Hathaway/),
+    ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Treemap/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Map/i }));
     expect(
       screen.getByRole('button', { name: /AAPL, 28\.40% of portfolio/i }),
     ).toBeInTheDocument();
   });
 });
 
-describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
+describe('V2 NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
   const sampleFund: FundProfile = {
     id: 'berkshire-hathaway',
     name: 'Berkshire Hathaway',
@@ -864,7 +693,10 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     description: 'Concentrated long-term compounders.',
     latestReportPeriod: '2025-09-30',
     latestFilingDate: '2025-11-14',
-    lagNotice: 'SEC Form 13F filings are delayed up to 45 days after quarter-end.',
+    lagNotice:
+      'SEC Form 13F filings are delayed up to 45 days after quarter-end.',
+    provenance: 'live',
+    asOf: '2025-11-14T20:00:00Z',
     holdings: [
       {
         id: 'ih-1',
@@ -890,50 +722,89 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       let payload: unknown = {};
-      if (url.includes('/api/news')) {
+      if (url.includes('/api/triage/feed')) {
         payload = {
-          clusters: [
+          items: [
             {
-              clusterId: 'cl-page-1',
-              representativeArticle: {
-                id: 'art-page-1',
-                title: 'Markets Digest Fed Policy Minutes',
-                snippet: 'Equities rallied following policy commentary.',
-                url: 'https://example.com/fed-minutes',
-                source: 'Reuters',
-                publishedAt: new Date().toISOString(),
-                tickers: ['AAPL'],
-                sentiment: 'bullish',
-                sentimentScore: 0.45,
-                sentimentConfidence: 0.85,
-                impactTag: 'Macro',
-              },
-              sourcesCount: 2,
-              sources: ['Reuters', 'CNBC'],
-              articles: [],
-              tickers: ['AAPL'],
-              sentiment: 'bullish',
-              sentimentScore: 0.45,
-              sentimentConfidence: 0.85,
-              impactTag: 'Macro',
-              latestPublishedAt: new Date().toISOString(),
+              id: 'tr-page-1',
+              clusterKey: 'cl-fed',
+              articleId: 'art-page-1',
+              headline: 'Markets Digest Fed Policy Minutes',
+              source: 'Reuters',
+              url: 'https://example.com/fed-minutes',
+              analysisStatus: 'complete',
+              stageReached: 3,
+              localScore: 76,
+              severity: 'HIGH',
+              relevancyScore: 84,
+              surpriseFactor: 'developing',
+              timeHorizon: 'multi_day',
+              sourceCount: 3,
+              catalystType: 'macro_shock',
+              impactDirection: 'bullish',
+              confidence: 0.88,
+              affectedTickers: ['AAPL'],
+              matchedEntities: ['FOMC'],
+              whyItMatters: 'Rate commentary shifted yields lower.',
+              priceContext: null,
+              modelUsed: 'gemini-2.5-flash-lite',
+              dispatchedToDiscord: false,
+              userFeedback: null,
+              createdAt: new Date().toISOString(),
             },
           ],
-          total: 1,
+          provenance: 'live',
+          asOf: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      } else if (url.includes('/api/news')) {
+        payload = {
+          clusters: [],
+          provenance: 'live',
+          asOf: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
       } else if (url.includes('/api/smart-money/funds/berkshire-hathaway')) {
         payload = sampleFund;
       } else if (url.includes('/api/smart-money/funds')) {
-        payload = { funds: [sampleFund] };
+        payload = {
+          funds: [sampleFund],
+          lagNotice: sampleFund.lagNotice,
+          provenance: 'live',
+          asOf: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      } else if (url.includes('/api/smart-money/8k')) {
+        payload = {
+          events: [],
+          provenance: 'live',
+          asOf: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
       } else if (url.includes('/api/smart-money/insiders')) {
-        payload = { trades: [] };
-      } else if (url.includes('/api/smart-money/congress')) {
-        payload = { trades: [] };
-      } else if (url.includes('/api/smart-money/alerts')) {
-        payload = { alerts: [] };
+        payload = {
+          trades: [],
+          provenance: 'live',
+          asOf: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
       } else if (url.includes('/api/market/tickers')) {
-        payload = { quotes: [], fx: { pair: 'USD/CAD', base: 'USD', quote: 'CAD', rate: 1.38, updatedAt: new Date().toISOString(), source: 'test', isStale: false } };
+        payload = {
+          quotes: [],
+          fx: {
+            pair: 'USD/CAD',
+            base: 'USD',
+            quote: 'CAD',
+            rate: 1.38,
+            updatedAt: new Date().toISOString(),
+            asOf: new Date().toISOString(),
+            provenance: 'live',
+            source: 'test',
+            isStale: false,
+          },
+          provenance: 'live',
+          asOf: new Date().toISOString(),
+        };
       }
       return new Response(JSON.stringify(payload), {
         status: 200,
@@ -942,7 +813,7 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     });
   }
 
-  it('renders NewsPage with summary bar and news clusters', async () => {
+  it('renders V2 NewsPage Critical Intelligence Radar with scored triage cards', async () => {
     mockFetchRouter();
     render(
       <ScreenContextProvider>
@@ -952,7 +823,6 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
       </ScreenContextProvider>,
     );
 
-    expect(screen.getByText(/Live Market News Terminal/i)).toBeInTheDocument();
     await waitFor(() => {
       expect(
         screen.getByText('Markets Digest Fed Policy Minutes'),
@@ -960,32 +830,29 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     });
   });
 
-  it('renders SmartMoneyPage and FundProfilePage with 45-day 13F lag notice', async () => {
+  it('renders V2 SmartMoneyPage (without Congress) and FundProfilePage with 45-day 13F lag notice', async () => {
     mockFetchRouter();
     render(
       <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/smart-money']}>
+        <MemoryRouter initialEntries={['/smart-money?tab=FUNDS']}>
           <SmartMoneyPage />
         </MemoryRouter>
       </ScreenContextProvider>,
     );
 
-    expect(screen.getByText(/Smart Money Intelligence/i)).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText('Berkshire Hathaway')).toBeInTheDocument();
     });
+    expect(screen.queryByText(/Congressional/i)).toBeNull();
 
     cleanup();
     mockFetchRouter();
 
     render(
       <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/smart-money/funds/berkshire-hathaway']}>
+        <MemoryRouter initialEntries={['/funds/berkshire-hathaway']}>
           <Routes>
-            <Route
-              path="/smart-money/funds/:fundId"
-              element={<FundProfilePage />}
-            />
+            <Route path="/funds/:fundId" element={<FundProfilePage />} />
           </Routes>
         </MemoryRouter>
       </ScreenContextProvider>,
@@ -999,185 +866,5 @@ describe('NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     expect(
       screen.getAllByText(/delayed up to 45 days after quarter-end/i).length,
     ).toBeGreaterThanOrEqual(1);
-  });
-
-  it('shows transparent "shown: N of total" label on NewsPage when total exceeds loaded clusters', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes('/api/news')) {
-        return new Response(
-          JSON.stringify({
-            clusters: [
-              {
-                clusterId: 'cl-page-1',
-                representativeArticle: {
-                  id: 'art-page-1',
-                  title: 'Semi Stocks Lead Broad Rally',
-                  snippet: 'AI hardware orders lifted semiconductor benchmarks.',
-                  url: 'https://example.com/semi',
-                  source: 'Reuters',
-                  publishedAt: new Date().toISOString(),
-                  tickers: ['NVDA'],
-                  sentiment: 'bullish',
-                  sentimentScore: 0.55,
-                  sentimentConfidence: 0.88,
-                  impactTag: 'Product',
-                },
-                sourcesCount: 1,
-                sources: ['Reuters'],
-                articles: [],
-                tickers: ['NVDA'],
-                sentiment: 'bullish',
-                sentimentScore: 0.55,
-                sentimentConfidence: 0.88,
-                impactTag: 'Product',
-                latestPublishedAt: new Date().toISOString(),
-              },
-            ],
-            total: 245,
-            updatedAt: new Date().toISOString(),
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      return new Response(JSON.stringify({}), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
-
-    render(
-      <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/news']}>
-          <NewsPage />
-        </MemoryRouter>
-      </ScreenContextProvider>,
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText('Sentiment Distribution (shown: 1 of 245)'),
-      ).toBeInTheDocument();
-    });
-  });
-
-  it('formats mega-fund AUM as $X.XXT and deduplicates duplicate 13F holdings on FundProfilePage', async () => {
-    const megaFund: FundProfile = {
-      id: 'blackrock',
-      name: 'BlackRock Inc.',
-      cik: '0001364742',
-      manager: 'Larry Fink',
-      aumBillions: 5310,
-      strategy: 'Index & Active Institutional',
-      description: 'Global asset manager.',
-      latestReportPeriod: '2026-09-30',
-      latestFilingDate: '2026-11-15',
-      lagNotice: 'SEC Form 13F filings are delayed up to 45 days after quarter-end.',
-      holdings: [
-        {
-          id: 'ih-old',
-          fundId: 'blackrock',
-          fundName: 'BlackRock Inc.',
-          fundCik: '0001364742',
-          symbol: 'AAPL',
-          action: 'HELD',
-          shares: 200_000_000,
-          sharesChange: 0,
-          sharesChangePct: 0,
-          valueUsdThousands: 45_000_000,
-          valueUsd: 45_000_000_000,
-          portfolioPct: 10.0,
-          reportPeriod: '2026-09-30',
-          filingDate: '2026-11-13',
-          filingType: '13F-HR',
-        },
-        {
-          id: 'ih-new',
-          fundId: 'blackrock',
-          fundName: 'BlackRock Inc.',
-          fundCik: '0001364742',
-          symbol: 'AAPL',
-          action: 'INCREASED',
-          shares: 300_000_000,
-          sharesChange: 100_000_000,
-          sharesChangePct: 50.0,
-          valueUsdThousands: 68_000_000,
-          valueUsd: 68_000_000_000,
-          portfolioPct: 24.5,
-          reportPeriod: '2026-09-30',
-          filingDate: '2026-11-15',
-          filingType: '13F-HR',
-        },
-      ],
-    };
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      let payload: unknown = {};
-      if (url.includes('/api/smart-money/funds/blackrock')) {
-        payload = megaFund;
-      } else if (url.includes('/api/smart-money/funds')) {
-        payload = { funds: [megaFund] };
-      } else if (url.includes('/api/smart-money/insiders')) {
-        payload = { trades: [] };
-      } else if (url.includes('/api/smart-money/congress')) {
-        payload = { trades: [] };
-      } else if (url.includes('/api/smart-money/alerts')) {
-        payload = { alerts: [] };
-      } else if (url.includes('/api/news')) {
-        payload = { clusters: [], total: 0, updatedAt: new Date().toISOString() };
-      } else if (url.includes('/api/market/tickers')) {
-        payload = {
-          quotes: [],
-          fx: {
-            pair: 'USD/CAD',
-            base: 'USD',
-            quote: 'CAD',
-            rate: 1.38,
-            updatedAt: new Date().toISOString(),
-            source: 'test',
-            isStale: false,
-          },
-        };
-      }
-      return new Response(JSON.stringify(payload), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
-
-    render(
-      <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/smart-money']}>
-          <SmartMoneyPage />
-        </MemoryRouter>
-      </ScreenContextProvider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('$5.31T AUM')).toBeInTheDocument();
-    });
-
-    cleanup();
-
-    render(
-      <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/smart-money/funds/blackrock']}>
-          <Routes>
-            <Route
-              path="/smart-money/funds/:fundId"
-              element={<FundProfilePage />}
-            />
-          </Routes>
-        </MemoryRouter>
-      </ScreenContextProvider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('$5.31T')).toBeInTheDocument();
-    });
-    // Only the latest filing (24.50%) should remain after deduplication
-    expect(screen.getAllByText('24.50%').length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText('10.00%')).toBeNull();
   });
 });

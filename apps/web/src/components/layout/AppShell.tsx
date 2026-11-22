@@ -191,13 +191,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           quotaStatus.chatRemainingPct,
         ),
       )
-    : 94;
+    : null;
   const quotaTone =
-    quotaRemainingPct < 20
-      ? 'warn'
-      : quotaRemainingPct < 50
-        ? 'accent'
-        : 'gain';
+    quotaRemainingPct === null
+      ? 'neutral'
+      : quotaRemainingPct < 20
+        ? 'warn'
+        : quotaRemainingPct < 50
+          ? 'accent'
+          : 'gain';
 
   const serverHealthy =
     (serverHealthSummary?.ok ?? true) && (isConnected || !isStale);
@@ -292,12 +294,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <GlassOrb
         size="xs"
         sizePx={36}
-        progress={quotaRemainingPct}
+        progress={quotaRemainingPct ?? 0}
         tone={quotaTone}
-        label={`${quotaRemainingPct}%`}
+        label={quotaRemainingPct !== null ? `${quotaRemainingPct}%` : '—'}
         onClick={() => navigate('/settings')}
-        ariaLabel={`Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining`}
-        title={`Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining until midnight PT`}
+        ariaLabel={
+          quotaRemainingPct !== null
+            ? `Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining`
+            : 'Gemini Free-Tier Quota: unavailable'
+        }
+        title={
+          quotaRemainingPct !== null
+            ? `Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining until midnight PT`
+            : 'Gemini Free-Tier Quota status unavailable'
+        }
         data-testid="gemini-quota-orb"
       />
 

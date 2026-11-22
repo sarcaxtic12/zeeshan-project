@@ -21,7 +21,7 @@ import {
   type StateSyncDomain,
   type WsServerMessage,
 } from '@meridian/shared';
-import { apiGet, buildApiUrl, getWsUrl } from '../lib/api';
+import { apiGet, buildApiUrl, getServerQuota, getWsUrl } from '../lib/api';
 import { syncPreferencesFromServer } from './useTheme';
 
 export type FlashDirection = 'up' | 'down';
@@ -392,6 +392,25 @@ let reconnectAttempt = 0;
 let activeSubscribers = 0;
 const subscribedSymbols = new Set<string>();
 
+async function fetchInitialQuota(): Promise<void> {
+  if (typeof window === 'undefined' || import.meta.env?.VITEST) return;
+  try {
+    const quota = await getServerQuota();
+    if (quota && typeof quota.triageRemainingPct === 'number') {
+      storeState = {
+        ...storeState,
+        quotaStatus: quota,
+      };
+      emit();
+      for (const listener of quotaListeners) {
+        listener(quota);
+      }
+    }
+  } catch {
+    // keep unavailable until next poll or WebSocket quota_update
+  }
+}
+
 async function fetchInitialQuotesAndFx(): Promise<void> {
   try {
     const res = await apiGet<{
@@ -537,11 +556,13 @@ function startSharedRealtime(): void {
   activeSubscribers += 1;
   if (activeSubscribers === 1) {
     void fetchInitialQuotesAndFx();
+    void fetchInitialQuota();
     connectRealtime();
 
     if (!pollTimer && typeof window !== 'undefined' && !import.meta.env?.VITEST) {
       pollTimer = setInterval(() => {
         void fetchInitialQuotesAndFx();
+        void fetchInitialQuota();
       }, 60_000);
     }
 
@@ -676,7 +697,7 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
     (secondsSinceUpdate !== null && secondsSinceUpdate > 120);
 
   const refreshNow = useCallback(async () => {
-    await fetchInitialQuotesAndFx();
+    await Promise.all([fetchInitialQuotesAndFx(), fetchInitialQuota()]);
   }, []);
 
   return {

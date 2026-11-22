@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 import {
   getTickerProfile,
+  normalizeTickerSymbol,
   type ChartRange,
   type CurrencyCode,
 } from '@meridian/shared';
@@ -98,6 +99,9 @@ export function createMarketRouter(marketService: MarketService): Router {
         quotes,
         fx: data.fx,
         marketStatus: data.marketStatus,
+        provenance: data.provenance,
+        asOf: data.asOf,
+        updatedAt: data.asOf,
       });
     }),
   );
@@ -105,7 +109,9 @@ export function createMarketRouter(marketService: MarketService): Router {
   router.get(
     '/tickers/:symbol',
     asyncHandler(async (req, res) => {
-      const symbol = decodeURIComponent(req.params.symbol);
+      const symbol = normalizeTickerSymbol(
+        decodeURIComponent(req.params.symbol),
+      );
       const detail = await marketService.getTickerDetail(symbol);
       if (!detail) {
         throw new HttpError(404, `Ticker ${symbol} not found`);
@@ -117,7 +123,9 @@ export function createMarketRouter(marketService: MarketService): Router {
   router.get(
     '/tickers/:symbol/history',
     asyncHandler(async (req, res) => {
-      const symbol = decodeURIComponent(req.params.symbol);
+      const symbol = normalizeTickerSymbol(
+        decodeURIComponent(req.params.symbol),
+      );
       const rawRange =
         typeof req.query.range === 'string'
           ? req.query.range.toUpperCase()
@@ -136,10 +144,12 @@ export function createMarketRouter(marketService: MarketService): Router {
     '/compare',
     asyncHandler(async (req, res) => {
       const rawSymbols =
-        typeof req.query.symbols === 'string' ? req.query.symbols : 'NVDA,^GSPC';
+        typeof req.query.symbols === 'string'
+          ? req.query.symbols
+          : 'NVDA,^GSPC';
       const symbols = rawSymbols
         .split(',')
-        .map((s) => decodeURIComponent(s).trim())
+        .map((s) => normalizeTickerSymbol(decodeURIComponent(s).trim()))
         .filter(Boolean);
 
       const rawRange =
@@ -166,9 +176,12 @@ export function createMarketRouter(marketService: MarketService): Router {
     '/earnings',
     asyncHandler(async (_req, res) => {
       const items = await marketService.getEarningsCalendar();
+      const nowIso = new Date().toISOString();
       res.json({
         items,
-        updatedAt: new Date().toISOString(),
+        provenance: items.length > 0 ? 'live' : 'unavailable',
+        asOf: nowIso,
+        updatedAt: nowIso,
       });
     }),
   );

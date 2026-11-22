@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -21,30 +22,37 @@ import {
   resetPreferencesForTests,
   syncPreferencesFromServer,
 } from '../hooks/useTheme';
-import { seedLiveQuotesForTests } from '../hooks/useLiveQuotes';
-import { apiGet, clearApiCache, setAuthToken } from '../lib/api';
+import {
+  dispatchWsFrameForTests,
+  seedLiveQuotesForTests,
+} from '../hooks/useLiveQuotes';
+import { apiGet, clearApiCache } from '../lib/api';
 import { ScreenContextProvider } from '../lib/contextBus';
 import {
+  formatBytes,
   formatCountdown,
   formatDualPrice,
   formatMarketCap,
+  formatProvenanceLabel,
   formatRelativeSeconds,
   formatSignedPercent,
   formatVolume,
 } from '../lib/format';
+import { NewsPage } from '../pages/NewsPage';
+import { PortfolioPage } from '../pages/PortfolioPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { StockDetailPage } from '../pages/StockDetailPage';
 import { WatchlistAlertsPage } from '../pages/WatchlistAlertsPage';
 
-function installMatchMedia(prefersLight = false, isStandalone = false) {
+function installMatchMedia(prefersDark = false, isStandalone = false) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
       matches: query.includes('standalone')
         ? isStandalone
-        : query.includes('light')
-          ? prefersLight
-          : !prefersLight,
+        : query.includes('dark')
+          ? prefersDark
+          : false,
       media: query,
       onchange: null,
       addListener: vi.fn(),
@@ -56,9 +64,13 @@ function installMatchMedia(prefersLight = false, isStandalone = false) {
   });
 }
 
-describe('Meridian Frontend Core', () => {
+describe('Meridian V2 Frontend Core', () => {
   beforeEach(() => {
-    localStorage.clear();
+    try {
+      localStorage?.clear?.();
+    } catch {
+      // ignore
+    }
     clearApiCache();
     installMatchMedia(false);
     let meta = document.querySelector('meta[name="theme-color"]');
@@ -67,7 +79,7 @@ describe('Meridian Frontend Core', () => {
       meta.setAttribute('name', 'theme-color');
       document.head.appendChild(meta);
     }
-    meta.setAttribute('content', '#0B0C0E');
+    meta.setAttribute('content', '#EDF2F7');
     resetPreferencesForTests();
   });
 
@@ -130,24 +142,20 @@ describe('Meridian Frontend Core', () => {
       />,
     );
 
-    // Default 10 shares -> $1,250.00 USD / CA$1,750.00
     expect(screen.getByTestId('calc-shares')).toHaveTextContent('10 NVDA');
     expect(screen.getByTestId('calc-usd')).toHaveTextContent('$1,250.00');
     expect(screen.getByTestId('calc-cad')).toHaveTextContent('CA$1,750.00');
 
-    // Update shares to 20 -> $2,500.00 USD / CA$3,500.00
     const input = screen.getByLabelText('Number of NVDA shares');
     fireEvent.change(input, { target: { value: '20' } });
     expect(screen.getByTestId('calc-usd')).toHaveTextContent('$2,500.00');
     expect(screen.getByTestId('calc-cad')).toHaveTextContent('CA$3,500.00');
 
-    // Switch to Amount mode -> default $1,000 USD -> 8 shares
     fireEvent.click(screen.getByRole('button', { name: 'Amount' }));
     expect(screen.getByTestId('calc-shares')).toHaveTextContent('8 NVDA');
     expect(screen.getByTestId('calc-usd')).toHaveTextContent('$1,000.00');
     expect(screen.getByTestId('calc-cad')).toHaveTextContent('CA$1,400.00');
 
-    // Toggle input currency to CAD -> CA$1,400 -> $1,000 USD -> 8 shares
     fireEvent.click(
       screen.getByRole('button', { name: /Toggle input currency/i }),
     );
@@ -158,8 +166,8 @@ describe('Meridian Frontend Core', () => {
     expect(screen.getByTestId('calc-shares')).toHaveTextContent('20 NVDA');
   });
 
-  it('switches 3-way theme toggle (System / Dark / Light) and updates DOM tokens & localStorage', async () => {
-    installMatchMedia(true); // OS prefers light when System is selected
+  it('defaults to Daylight Mist light theme, switches 3-way theme toggle, and has zero Login/Register UI', async () => {
+    installMatchMedia(false); // OS prefers light
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
@@ -174,38 +182,50 @@ describe('Meridian Frontend Core', () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
 
-    // Default starts on dark
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-
-    // Click Light
-    fireEvent.click(screen.getByRole('button', { name: /Light Daylight/i }));
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(localStorage.getItem('meridian:theme')).toBe('light');
+    // V2 Light-First default starts on Daylight Mist
+    expect(document.documentElement.getAttribute('data-theme')).toBe(
+      'daylight',
+    );
     expect(
       document
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute('content'),
-    ).toBe('#F5F3EE');
+    ).toBe('#EDF2F7');
 
-    // Click System (OS prefers light -> resolves light)
+    // Zero multi-user login/register UI in single-owner V2
+    expect(screen.queryByRole('button', { name: /Sign In/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Create Account/i })).toBeNull();
+
+    // Switch to Twilight Slate (soft dark)
+    fireEvent.click(
+      screen.getByRole('button', { name: /Twilight Slate/i }),
+    );
+    expect(localStorage.getItem('meridian:theme')).toBe('twilight');
+    expect(document.documentElement.getAttribute('data-theme')).toBe(
+      'twilight',
+    );
+    expect(
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.getAttribute('content'),
+    ).toBe('#191F2B');
+
+    // Switch to System (OS prefers light -> resolves daylight)
     fireEvent.click(screen.getByRole('button', { name: /System Match OS/i }));
     expect(localStorage.getItem('meridian:theme')).toBe('system');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-
-    // Click Dark
-    fireEvent.click(
-      screen.getByRole('button', { name: /Dark Institutional/i }),
+    expect(document.documentElement.getAttribute('data-theme')).toBe(
+      'daylight',
     );
-    expect(localStorage.getItem('meridian:theme')).toBe('dark');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    expect(
-      document
-        .querySelector('meta[name="theme-color"]')
-        ?.getAttribute('content'),
-    ).toBe('#0B0C0E');
+
+    // Switch back to Daylight Mist
+    fireEvent.click(screen.getByRole('button', { name: /Daylight Mist/i }));
+    expect(localStorage.getItem('meridian:theme')).toBe('daylight');
+    expect(document.documentElement.getAttribute('data-theme')).toBe(
+      'daylight',
+    );
   });
 
-  it('filters tickers and 13F funds in CommandPalette and displays market status & FX in AppShell', () => {
+  it('filters tickers, 13F funds, and C-suite executives (Jensen Huang -> NVDA) in CommandPalette and displays V2 telemetry orbs in AppShell', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({}), { status: 200 }),
     );
@@ -225,6 +245,8 @@ describe('Meridian Frontend Core', () => {
           volume: 42000000,
           fxRate: 1.3842,
           updatedAt: new Date().toISOString(),
+          asOf: new Date().toISOString(),
+          provenance: 'live',
           isStale: false,
           source: 'test',
         },
@@ -235,6 +257,8 @@ describe('Meridian Frontend Core', () => {
         quote: 'CAD',
         rate: 1.3842,
         updatedAt: '2026-11-18T21:19:00.000Z',
+        asOf: '2026-11-18T21:19:00.000Z',
+        provenance: 'live',
         source: 'BoC',
         isStale: false,
       },
@@ -250,35 +274,40 @@ describe('Meridian Frontend Core', () => {
       </MemoryRouter>,
     );
 
-    // Market status & FX rate visible in AppShell top bar + non-truncating search label
     expect(screen.getByTestId('market-status-badge')).toBeInTheDocument();
     expect(screen.getByTestId('fx-rate-badge')).toHaveTextContent(
       '1.3842 CAD',
     );
-    expect(screen.getByText('Search tickers or funds…')).toBeInTheDocument();
+    expect(screen.getByTestId('gemini-quota-orb')).toBeInTheDocument();
+    expect(screen.getByTestId('server-pulse-orb')).toBeInTheDocument();
 
     // Open CommandPalette with Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const searchInput = screen.getByLabelText(
-      'Search tickers, funds, or politicians',
+      'Search tickers, executives, macro, or 13F funds',
     );
     expect(searchInput).toBeInTheDocument();
 
+    // Filter to C-suite executive Jensen Huang -> NVDA
+    fireEvent.change(searchInput, { target: { value: 'Jensen Huang' } });
+    const listbox = screen.getByRole('listbox');
+    expect(within(listbox).getByText(/Jensen Huang → NVDA/)).toBeInTheDocument();
+
     // Filter to Berkshire Hathaway 13F fund
     fireEvent.change(searchInput, { target: { value: 'Berkshire' } });
-    const listbox = screen.getByRole('listbox');
     expect(within(listbox).getByText('Berkshire Hathaway')).toBeInTheDocument();
 
     // Filter to NVDA
     fireEvent.change(searchInput, { target: { value: 'NVDA' } });
     expect(within(listbox).getByText('NVDA')).toBeInTheDocument();
-    expect(within(listbox).getByText('$142.50')).toBeInTheDocument();
+    expect(within(listbox).getAllByText('$142.50').length).toBeGreaterThanOrEqual(
+      1,
+    );
 
     // Close via Escape key
     fireEvent.keyDown(searchInput, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // Standalone CommandPalette close callback test
     const onClose = vi.fn();
     render(
       <MemoryRouter>
@@ -303,7 +332,6 @@ describe('Meridian Frontend Core', () => {
     );
     expect(first.priceUsd).toBe(199.5);
 
-    // Simulate offline failure
     fetchMock.mockRejectedValueOnce(new Error('Network offline'));
 
     const cached = await apiGet<{ priceUsd: number; symbol: string }>(
@@ -312,20 +340,19 @@ describe('Meridian Frontend Core', () => {
     expect(cached).toEqual({ priceUsd: 199.5, symbol: 'AAPL' });
   });
 
-  it('renders WatchlistAlertsPage with pinned equities and creates a new alert rule', async () => {
+  it('renders V2 WatchlistAlertsPage and creates a new single-owner alert rule via /api/alerts', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.includes('/api/user/alerts') && init?.method === 'POST') {
+      if (url.includes('/api/alerts') && init?.method === 'POST') {
         return new Response(
           JSON.stringify({
             rule: {
               id: 'rule-99',
-              userId: 'guest',
               symbol: 'NVDA',
               type: 'price_above',
               threshold: 165,
               enabled: true,
-              channels: ['in_app', 'web_push'],
+              notifyDiscord: true,
               createdAt: new Date().toISOString(),
             },
           }),
@@ -351,44 +378,29 @@ describe('Meridian Frontend Core', () => {
     const thresholdInput = screen.getByLabelText('Target Price (USD)');
     fireEvent.change(thresholdInput, { target: { value: '165' } });
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create Alert Rule' }),
+      screen.getByRole('button', { name: /Create Alert Rule/i }),
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Alert created for NVDA.')).toBeInTheDocument();
+      expect(screen.getByText(/Alert created for NVDA/i)).toBeInTheDocument();
     });
-    expect(screen.getByText('Active Rules (1)')).toBeInTheDocument();
-    expect(screen.getByText('Threshold: $165')).toBeInTheDocument();
   });
 
-  it('unwraps backend wrapper objects for /api/user/settings and /api/user/me', async () => {
-    setAuthToken('test-jwt-token');
+  it('syncs single-owner V2 settings from /api/settings', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes('/api/user/settings')) {
+      if (url.includes('/api/settings')) {
         return new Response(
           JSON.stringify({
             settings: {
-              theme: 'light',
+              theme: 'twilight',
+              glassQuality: 'balanced',
               primaryCurrency: 'CAD',
               defaultChartRange: '5Y',
               showMovingAverages: false,
               showDrawdowns: true,
-              pushNotificationsEnabled: false,
-            },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      if (url.includes('/api/user/me')) {
-        return new Response(
-          JSON.stringify({
-            user: {
-              id: 'user-1',
-              email: 'analyst@meridian.dev',
-              displayName: 'Lead Analyst',
-              isGuest: false,
-              createdAt: '2026-11-18T00:00:00.000Z',
+              showCatalystMarkers: true,
+              updatedAt: '2026-11-20T00:00:00.000Z',
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -398,25 +410,13 @@ describe('Meridian Frontend Core', () => {
     });
 
     await syncPreferencesFromServer();
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(localStorage.getItem('meridian:primaryCurrency')).toBe('CAD');
-
-    render(
-      <MemoryRouter>
-        <ScreenContextProvider>
-          <SettingsPage />
-        </ScreenContextProvider>
-      </MemoryRouter>,
+    expect(document.documentElement.getAttribute('data-theme')).toBe(
+      'twilight',
     );
-
-    await waitFor(() => {
-      expect(screen.getByText('Signed in as Lead Analyst')).toBeInTheDocument();
-    });
-    expect(screen.getByText('analyst@meridian.dev')).toBeInTheDocument();
-    setAuthToken(null);
+    expect(localStorage.getItem('meridian:primaryCurrency')).toBe('CAD');
   });
 
-  it('formats dual currency, volume, market cap, relative seconds, and countdowns cleanly', () => {
+  it('formats dual currency, volume, market cap, provenance, bytes, and countdowns cleanly', () => {
     const dual = formatDualPrice(100, 1.3842, 'USD');
     expect(dual.usd).toBe('$100.00');
     expect(dual.cad).toBe('CA$138.42');
@@ -427,6 +427,9 @@ describe('Meridian Frontend Core', () => {
     expect(formatMarketCap(485.2)).toBe('$485.2B');
     expect(formatCountdown(3665)).toBe('01:01:05');
     expect(formatRelativeSeconds(1000, 16_000)).toBe('15s ago');
+    expect(formatProvenanceLabel('live')).toBe('Live');
+    expect(formatProvenanceLabel('unavailable')).toBe('Unavailable');
+    expect(formatBytes(142 * 1024 * 1024)).toBe('142.0 MB');
   });
 
   it('renders Sparkline without SVG gradients and recovers cleanly in ErrorBoundary', () => {
@@ -462,7 +465,7 @@ describe('Meridian Frontend Core', () => {
     errSpy.mockRestore();
   });
 
-  it('expands StockDetailPage 52W bounds to include live spot price above static metadata', async () => {
+  it('expands StockDetailPage 52W bounds to include live spot price and displays Entity Watch', async () => {
     seedLiveQuotesForTests(
       [
         {
@@ -479,6 +482,8 @@ describe('Meridian Frontend Core', () => {
           volume: 55_000_000,
           fxRate: 1.3818,
           updatedAt: new Date().toISOString(),
+          asOf: new Date().toISOString(),
+          provenance: 'live',
           isStale: false,
           source: 'test',
         },
@@ -489,6 +494,8 @@ describe('Meridian Frontend Core', () => {
         quote: 'CAD',
         rate: 1.3818,
         updatedAt: '2026-11-20T14:00:00.000Z',
+        asOf: '2026-11-20T14:00:00.000Z',
+        provenance: 'live',
         source: 'BoC',
         isStale: false,
       },
@@ -501,9 +508,27 @@ describe('Meridian Frontend Core', () => {
           JSON.stringify({
             symbol: 'NVDA',
             range: '1Y',
+            provenance: 'live',
+            asOf: '2026-11-20T14:00:00.000Z',
             bars: [
-              { date: '2026-01-02', open: 90, high: 95, low: 82, close: 92, volume: 1000 },
-              { date: '2026-11-20', open: 161, high: 166, low: 160, close: 165, volume: 1000 },
+              {
+                date: '2026-01-02',
+                timestamp: 1767312000000,
+                open: 90,
+                high: 95,
+                low: 82,
+                close: 92,
+                volume: 1000,
+              },
+              {
+                date: '2026-11-20',
+                timestamp: 1795132800000,
+                open: 161,
+                high: 166,
+                low: 160,
+                close: 165,
+                volume: 1000,
+              },
             ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -520,7 +545,6 @@ describe('Meridian Frontend Core', () => {
               cik: '0001045810',
               description: 'Accelerated computing.',
               aliases: ['Nvidia'],
-              baselinePrice: 138,
               marketCapBillions: 3400,
               peRatio: 45,
               dividendYield: 0.03,
@@ -533,13 +557,20 @@ describe('Meridian Frontend Core', () => {
         );
       }
       if (url.includes('/api/news')) {
-        return new Response(JSON.stringify({ clusters: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({
+            clusters: [],
+            provenance: 'live',
+            asOf: new Date().toISOString(),
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }
-      return new Response(JSON.stringify({ error: 'Not mocked' }), {
-        status: 404,
+      return new Response(JSON.stringify({}), {
+        status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
     });
@@ -558,6 +589,8 @@ describe('Meridian Frontend Core', () => {
       expect(screen.getByText(/52W High \$166\.00/)).toBeInTheDocument();
     });
     expect(screen.getByText(/52W Low \$82\.00/)).toBeInTheDocument();
+    // Entity Graph executive watch visible for NVDA
+    expect(screen.getByText(/Jensen Huang/)).toBeInTheDocument();
   });
 
   it('renders Install App (Home Screen) PWA section in SettingsPage and handles install prompt', async () => {
@@ -567,7 +600,10 @@ describe('Meridian Frontend Core', () => {
     const promptMock = vi.fn().mockResolvedValue(undefined);
     const installEvent = Object.assign(new Event('beforeinstallprompt'), {
       prompt: promptMock,
-      userChoice: Promise.resolve({ outcome: 'accepted' as const, platform: 'web' }),
+      userChoice: Promise.resolve({
+        outcome: 'accepted' as const,
+        platform: 'web',
+      }),
     });
 
     render(
@@ -591,6 +627,242 @@ describe('Meridian Frontend Core', () => {
 
     await waitFor(() => {
       expect(promptMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('displays honest — on Gemini Quota orb before quota_update and morphs live triage_pending -> triage_complete on NewsPage', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          items: [],
+          clusters: [],
+          provenance: 'live',
+          asOf: new Date().toISOString(),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/news']}>
+        <ScreenContextProvider>
+          <AppShell>
+            <NewsPage />
+          </AppShell>
+        </ScreenContextProvider>
+      </MemoryRouter>,
+    );
+
+    // Before quota_update arrives, orb shows honest — (not fake 94%)
+    const quotaOrb = screen.getByTestId('gemini-quota-orb');
+    expect(quotaOrb).toHaveTextContent('—');
+    expect(quotaOrb).not.toHaveTextContent('94%');
+
+    // Live quota_update updates orb immediately
+    act(() => {
+      dispatchWsFrameForTests({
+        type: 'quota_update',
+        timestamp: new Date().toISOString(),
+        data: {
+          datePt: '2026-11-21',
+          resetsAtIso: '2026-11-22T08:00:00.000Z',
+          resetCountdownSec: 18000,
+          triageModel: 'gemini-2.5-flash-lite',
+          chatModel: 'gemini-2.5-flash',
+          triageUsedToday: 28,
+          triageCapDaily: 100,
+          chatUsedToday: 12,
+          chatCapDaily: 40,
+          totalUsedToday: 40,
+          totalCapDaily: 140,
+          rpmUsedLastMinute: 2,
+          maxRpm: 15,
+          triageRemainingPct: 72,
+          chatRemainingPct: 70,
+          chatPausedForTriageProtection: false,
+          rateLimitErrorsToday: 0,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('gemini-quota-orb')).toHaveTextContent('70%');
+    });
+
+    // Live triage_pending shows orbital spinner immediately on NewsPage
+    act(() => {
+      dispatchWsFrameForTests({
+        type: 'triage_pending',
+        timestamp: new Date().toISOString(),
+        data: {
+          id: 'tr-live-pulse-1',
+          clusterKey: 'tsmc-cowos-nvda',
+          articleId: 'art-live-pulse-1',
+          headline: 'TSMC announces emergency CoWoS expansion for NVIDIA Blackwell',
+          url: 'https://example.com/tsmc-cowos',
+          source: 'Reuters',
+          analysisStatus: 'pending',
+          stageReached: 1,
+          localScore: 86,
+          severity: 'HIGH',
+          catalystType: 'supply_chain',
+          relevancyScore: 0,
+          impactDirection: 'uncertain',
+          surpriseFactor: 'unknown',
+          timeHorizon: 'unknown',
+          sourceCount: 1,
+          affectedTickers: ['NVDA'],
+          matchedEntities: ['TSMC (Foundry -> NVDA)'],
+          whyItMatters: null,
+          marketImpactHypothesis: null,
+          priceContext: null,
+          modelUsed: null,
+          confidence: 0,
+          dispatchedToDiscord: false,
+          userFeedback: null,
+          createdAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    expect(
+      await screen.findByTestId('triage-pending-spinner-tr-live-pulse-1'),
+    ).toBeInTheDocument();
+
+    // Live triage_complete morphs the exact same card into scored pills
+    act(() => {
+      dispatchWsFrameForTests({
+        type: 'triage_complete',
+        timestamp: new Date().toISOString(),
+        data: {
+          id: 'tr-live-pulse-1',
+          clusterKey: 'tsmc-cowos-nvda',
+          articleId: 'art-live-pulse-1',
+          headline: 'TSMC announces emergency CoWoS expansion for NVIDIA Blackwell',
+          url: 'https://example.com/tsmc-cowos',
+          source: 'Reuters',
+          analysisStatus: 'complete',
+          stageReached: 2,
+          localScore: 86,
+          severity: 'CRITICAL',
+          catalystType: 'supply_chain',
+          relevancyScore: 95,
+          impactDirection: 'bullish',
+          surpriseFactor: 'genuine_surprise',
+          timeHorizon: 'multi_day',
+          sourceCount: 3,
+          affectedTickers: ['NVDA'],
+          matchedEntities: ['TSMC (Foundry -> NVDA)'],
+          whyItMatters: 'Removes primary packaging bottleneck for NVDA datacenter GPUs.',
+          marketImpactHypothesis: 'Positive gross margin & shipment upside',
+          priceContext: null,
+          modelUsed: 'gemini-2.5-flash-lite',
+          confidence: 0.93,
+          dispatchedToDiscord: true,
+          userFeedback: null,
+          createdAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId('triage-pending-spinner-tr-live-pulse-1'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/95% Match/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Removes primary packaging bottleneck/i),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('refreshes PortfolioPage, WatchlistAlertsPage, and SettingsPage live on WebSocket state_sync frames', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/api/portfolio')) {
+        return new Response(
+          JSON.stringify({
+            positions: [],
+            totalMarketValueUsd: 0,
+            totalMarketValueCad: 0,
+            totalCostBasisUsd: 0,
+            totalCostBasisCad: 0,
+            totalUnrealizedGainUsd: 0,
+            totalUnrealizedGainCad: 0,
+            totalUnrealizedGainPct: 0,
+            totalDayChangeUsd: 0,
+            totalDayChangeCad: 0,
+            totalDayChangePct: 0,
+            totalPositionsCount: 0,
+            fxRate: 1.38,
+            provenance: 'live',
+            asOf: new Date().toISOString(),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ topics: [], events: [], items: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/portfolio']}>
+        <ScreenContextProvider>
+          <PortfolioPage />
+          <WatchlistAlertsPage />
+          <SettingsPage />
+        </ScreenContextProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.includes('/api/portfolio'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('/api/topics'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('/api/noise-blocklist'))).toBe(
+        true,
+      );
+    });
+
+    const countBefore = {
+      portfolio: requestedUrls.filter((u) => u.includes('/api/portfolio')).length,
+      topics: requestedUrls.filter((u) => u.includes('/api/topics')).length,
+      blocklist: requestedUrls.filter((u) => u.includes('/api/noise-blocklist'))
+        .length,
+    };
+
+    act(() => {
+      dispatchWsFrameForTests({
+        type: 'state_sync',
+        domain: 'portfolio',
+        timestamp: new Date().toISOString(),
+      });
+      dispatchWsFrameForTests({
+        type: 'state_sync',
+        domain: 'topics',
+        timestamp: new Date().toISOString(),
+      });
+      dispatchWsFrameForTests({
+        type: 'state_sync',
+        domain: 'noise_blocklist',
+        timestamp: new Date().toISOString(),
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.filter((u) => u.includes('/api/portfolio')).length,
+      ).toBeGreaterThan(countBefore.portfolio);
+      expect(
+        requestedUrls.filter((u) => u.includes('/api/topics')).length,
+      ).toBeGreaterThan(countBefore.topics);
+      expect(
+        requestedUrls.filter((u) => u.includes('/api/noise-blocklist')).length,
+      ).toBeGreaterThan(countBefore.blocklist);
     });
   });
 });

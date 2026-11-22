@@ -1,5 +1,11 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import { z } from 'zod';
+import { normalizeTickerSymbol } from '@meridian/shared';
 import type { NewsService } from '../types/container.js';
 import type { NewsServiceExtended } from '../pipelines/news/service.js';
 import { clusterArticles } from '../pipelines/news/dedup.js';
@@ -11,9 +17,12 @@ const impactTagEnum = z.enum([
   'Legal',
   'M&A',
   'Macro',
-  'Analyst Rating',
   'Smart Money',
   'Guidance',
+  'Executive',
+  'Supply Chain',
+  'Regulatory',
+  'Anomaly',
 ]);
 
 function normalizeSinceQuery(raw?: string): string | undefined {
@@ -38,7 +47,7 @@ const optionalInt = (min: number, max: number) =>
   );
 
 const newsFeedQuerySchema = z.object({
-  ticker: z.string().trim().min(1).max(16).optional(),
+  ticker: z.string().trim().min(1).max(20).optional(),
   source: z.string().trim().min(1).max(64).optional(),
   sentiment: sentimentEnum.optional(),
   impactTag: impactTagEnum.optional(),
@@ -49,7 +58,7 @@ const newsFeedQuerySchema = z.object({
 
 const countsQuerySchema = z.object({
   since: z.string().trim().optional(),
-  ticker: z.string().trim().min(1).max(16).optional(),
+  ticker: z.string().trim().min(1).max(20).optional(),
 });
 
 function getSingleQueryParam(value: unknown): string | undefined {
@@ -63,13 +72,15 @@ export function createNewsRouter(
 ): Router {
   const router = Router();
 
-  // GET /api/news -> { clusters, total, updatedAt }
+  // GET /api/news -> { clusters, total, provenance, asOf, updatedAt }
   router.get(
     '/news',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const parsed = newsFeedQuerySchema.safeParse({
-          ticker: getSingleQueryParam(req.query.ticker),
+          ticker:
+            getSingleQueryParam(req.query.ticker) ??
+            getSingleQueryParam(req.query.symbol),
           source: getSingleQueryParam(req.query.source),
           sentiment: getSingleQueryParam(req.query.sentiment),
           impactTag: getSingleQueryParam(req.query.impactTag),
@@ -95,7 +106,9 @@ export function createNewsRouter(
         }
 
         const result = await newsService.getGlobalFeed({
-          ticker: parsed.data.ticker,
+          ticker: parsed.data.ticker
+            ? normalizeTickerSymbol(parsed.data.ticker)
+            : undefined,
           source: parsed.data.source,
           sentiment: parsed.data.sentiment,
           impactTag: parsed.data.impactTag,
@@ -104,21 +117,36 @@ export function createNewsRouter(
           offset: parsed.data.offset ?? 0,
         });
 
-        res.json(result);
+        const provenance =
+          'provenance' in result && result.provenance
+            ? result.provenance
+            : result.clusters.length > 0
+              ? 'live'
+              : 'unavailable';
+        const asOf =
+          'asOf' in result && result.asOf ? result.asOf : result.updatedAt;
+
+        res.json({
+          ...result,
+          provenance,
+          asOf,
+        });
       } catch (err) {
         next(err);
       }
     },
   );
 
-  // GET /api/news/counts -> { newCount } (MUST be registered before /news/:id)
+  // GET /api/news/counts -> { newCount } (registered before /news/:id)
   router.get(
     '/news/counts',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const parsed = countsQuerySchema.safeParse({
           since: getSingleQueryParam(req.query.since),
-          ticker: getSingleQueryParam(req.query.ticker),
+          ticker:
+            getSingleQueryParam(req.query.ticker) ??
+            getSingleQueryParam(req.query.symbol),
         });
 
         if (!parsed.success) {
@@ -137,15 +165,19 @@ export function createNewsRouter(
           return;
         }
 
+        const ticker = parsed.data.ticker
+          ? normalizeTickerSymbol(parsed.data.ticker)
+          : undefined;
+
         let newCount = 0;
         if (
           'getNewCount' in newsService &&
           typeof newsService.getNewCount === 'function'
         ) {
-          newCount = await newsService.getNewCount(sinceIso, parsed.data.ticker);
+          newCount = await newsService.getNewCount(sinceIso, ticker);
         } else {
           const feed = await newsService.getGlobalFeed({
-            ticker: parsed.data.ticker,
+            ticker,
             sinceIso,
             limit: 100,
             offset: 0,
@@ -160,6 +192,42 @@ export function createNewsRouter(
     },
   );
 
+  const handleSentimentRequest = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const symbol = normalizeTickerSymbol(
+        decodeURIComponent(req.params.symbol ?? ''),
+      );
+      if (!symbol || symbol.length > 20) {
+        res.status(400).json({ error: 'Invalid ticker symbol' });
+        return;
+      }
+
+      const sentiment = await newsService.getSentiment(symbol);
+      res.json(sentiment);
+    } catch (err) {
+      if (
+        err &&
+        typeof err === 'object' &&
+        'statusCode' in err &&
+        (err as { statusCode?: number }).statusCode === 404
+      ) {
+        res.status(404).json({
+          error: err instanceof Error ? err.message : 'Ticker not found',
+        });
+        return;
+      }
+      next(err);
+    }
+  };
+
+  // Mount BOTH /api/news/sentiment/:symbol (V2 frontend) and /api/sentiment/:symbol
+  router.get('/news/sentiment/:symbol', handleSentimentRequest);
+  router.get('/sentiment/:symbol', handleSentimentRequest);
+
   // GET /api/news/:id -> { article, cluster }
   router.get(
     '/news/:id',
@@ -173,7 +241,9 @@ export function createNewsRouter(
 
         let found: {
           article: Awaited<ReturnType<NewsService['getInvestorNews']>>[number];
-          cluster: Awaited<ReturnType<NewsService['getGlobalFeed']>>['clusters'][number];
+          cluster: Awaited<
+            ReturnType<NewsService['getGlobalFeed']>
+          >['clusters'][number];
         } | null = null;
 
         if (
@@ -182,7 +252,10 @@ export function createNewsRouter(
         ) {
           found = await newsService.getArticleById(id);
         } else {
-          const feed = await newsService.getGlobalFeed({ limit: 100, offset: 0 });
+          const feed = await newsService.getGlobalFeed({
+            limit: 100,
+            offset: 0,
+          });
           for (const cluster of feed.clusters) {
             const match = cluster.articles.find((a) => a.id === id);
             if (match) {
@@ -209,36 +282,6 @@ export function createNewsRouter(
 
         res.json(found);
       } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  // GET /api/sentiment/:symbol -> SentimentResponse
-  router.get(
-    '/sentiment/:symbol',
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const symbol = req.params.symbol?.trim().toUpperCase();
-        if (!symbol || symbol.length > 16) {
-          res.status(400).json({ error: 'Invalid ticker symbol' });
-          return;
-        }
-
-        const sentiment = await newsService.getSentiment(symbol);
-        res.json(sentiment);
-      } catch (err) {
-        if (
-          err &&
-          typeof err === 'object' &&
-          'statusCode' in err &&
-          (err as { statusCode?: number }).statusCode === 404
-        ) {
-          res.status(404).json({
-            error: err instanceof Error ? err.message : 'Ticker not found',
-          });
-          return;
-        }
         next(err);
       }
     },
