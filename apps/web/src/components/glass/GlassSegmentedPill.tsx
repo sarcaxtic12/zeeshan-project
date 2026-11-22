@@ -84,7 +84,7 @@ export function GlassSegmentedPill<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       data-testid={dataTestId}
-      className={`lg-surface lg-surface-subtle relative inline-flex items-center gap-1 rounded-full p-1 ${
+      className={`lg-surface lg-surface-subtle no-scrollbar relative inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1 ${
         fullWidth ? 'w-full' : ''
       } ${className}`}
     >
@@ -117,7 +117,7 @@ export function GlassSegmentedPill<T extends string = string>({
               }
             }}
             onKeyDown={(e) => handleKeyDown(e, index)}
-            className={`relative z-10 inline-flex select-none items-center justify-center gap-1.5 rounded-full font-medium transition-colors ${sizeClass} ${
+            className={`relative z-10 inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium transition-colors ${sizeClass} ${
               fullWidth ? 'flex-1' : ''
             } ${
               isSelected

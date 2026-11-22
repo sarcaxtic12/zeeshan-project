@@ -17,7 +17,10 @@ import {
   type Quote,
 } from '@meridian/shared';
 import { GlassBadge, GlassSheet } from '../glass';
+import { useTheme } from '../../hooks/useTheme';
+import { useLiveQuotes } from '../../hooks/useLiveQuotes';
 import { search as apiSearch, type SearchResponse } from '../../lib/api';
+import { convertUsdToCad } from '@meridian/shared';
 import { formatCurrency, formatSignedPercent } from '../../lib/format';
 
 export interface CommandPaletteProps {
@@ -49,6 +52,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   quotesBySymbol = {},
 }) => {
   const navigate = useNavigate();
+  const { primaryCurrency } = useTheme();
+  const { fx } = useLiveQuotes();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
@@ -108,6 +113,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         if (Array.isArray(res?.tickers)) {
           for (const tk of res.tickers) {
+            const quote = quotesBySymbol[tk.symbol.toUpperCase()];
             hits.push({
               id: `remote-ticker:${tk.symbol}`,
               kind: 'ticker',
@@ -115,6 +121,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               subtitle: `${tk.name}${tk.sector ? ` · ${tk.sector}` : ''}`,
               badge: tk.symbol.endsWith('.TO') ? 'TSX' : 'EQUITY',
               route: `/stock/${encodeURIComponent(tk.symbol)}`,
+              priceUsd:
+                quote?.priceUsd && Number.isFinite(quote.priceUsd) && quote.priceUsd > 0
+                  ? quote.priceUsd
+                  : undefined,
+              changePct: quote?.changePct,
             });
           }
         }
@@ -267,7 +278,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       ];
     }
 
-    // Deduplicate by title/route
+    // Deduplicate by kind + normalized key (preferring earlier local priced items over remote hits)
     const seen = new Set<string>();
     const list: SearchHit[] = [];
     for (const hit of [
@@ -277,7 +288,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       ...fundMatches,
       ...remoteHits,
     ]) {
-      const key = `${hit.kind}:${hit.title}`;
+      const normalizedTitle =
+        hit.kind === 'executive'
+          ? hit.title.split('→')[0].trim().toLowerCase()
+          : hit.title.trim().toLowerCase();
+      const key = `${hit.kind}:${normalizedTitle}`;
       if (!seen.has(key)) {
         seen.add(key);
         list.push(hit);
@@ -351,7 +366,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tickers, executives (e.g. Jensen Huang), macro, or 13F funds..."
+            placeholder="Search tickers, execs, macro, or 13F funds…"
             aria-label="Search tickers, executives, macro, or 13F funds"
             className="h-8 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
@@ -429,7 +444,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   {hit.priceUsd !== undefined && hit.priceUsd > 0 ? (
                     <div className="shrink-0 text-right font-mono tabular-nums">
                       <div className="text-xs font-semibold text-[var(--text-primary)]">
-                        {formatCurrency(hit.priceUsd, 'USD')}
+                        {formatCurrency(
+                          primaryCurrency === 'CAD'
+                            ? convertUsdToCad(hit.priceUsd, fx.rate)
+                            : hit.priceUsd,
+                          primaryCurrency,
+                        )}
                       </div>
                       {hit.changePct !== undefined && (
                         <div

@@ -231,6 +231,14 @@ export const SettingsPage: React.FC = () => {
     };
   }, [loadDiagnosticsAndSettings]);
 
+  useEffect(() => {
+    setV2Settings((prev) => ({
+      ...prev,
+      theme,
+      primaryCurrency,
+    }));
+  }, [theme, primaryCurrency]);
+
   const saveV2SettingsPatch = async (patch: Partial<AppSettings>) => {
     const next = {
       ...v2Settings,
@@ -422,8 +430,7 @@ export const SettingsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setTheme('light' as never);
-              void saveV2SettingsPatch({ theme: 'daylight' });
+              setTheme('daylight');
             }}
             aria-pressed={
               String(theme) === 'light' || String(theme) === 'daylight'
@@ -449,8 +456,7 @@ export const SettingsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setTheme('dark' as never);
-              void saveV2SettingsPatch({ theme: 'twilight' });
+              setTheme('twilight');
             }}
             aria-pressed={
               String(theme) === 'dark' || String(theme) === 'twilight'
@@ -477,7 +483,6 @@ export const SettingsPage: React.FC = () => {
             type="button"
             onClick={() => {
               setTheme('system');
-              void saveV2SettingsPatch({ theme: 'system' });
             }}
             aria-pressed={theme === 'system'}
             className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-all ${
@@ -1206,7 +1211,7 @@ export const SettingsPage: React.FC = () => {
               <GlassButton
                 type="button"
                 size="sm"
-                variant="ghost"
+                variant="subtle"
                 onClick={() => {
                   setApiUrlInput('');
                   setApiBaseUrlOverride(null);

@@ -364,59 +364,70 @@ export const StockDetailPage: React.FC = () => {
 
   // Synthesize real catalyst markers from history.catalysts, SEC 8-K, Form 4 Insider Buys, and Critical Triage
   const catalystMarkers = useMemo<ChartCatalystMarker[]>(() => {
+    const rawMarkers: ChartCatalystMarker[] = [];
+
     if (history?.catalysts && history.catalysts.length > 0) {
-      return history.catalysts;
-    }
-    const markers: ChartCatalystMarker[] = [];
+      rawMarkers.push(...history.catalysts);
+    } else {
+      for (const ev of smartMoney?.sec8k ?? []) {
+        rawMarkers.push({
+          id: `8k-${ev.id}`,
+          date: ev.filingDate.slice(0, 10),
+          symbol,
+          kind: 'sec_8k',
+          severity: ev.severity,
+          title: `SEC 8-K (${ev.itemCodes.join(', ')}): ${ev.itemLabels[0] ?? 'Material Event'}`,
+          summary: ev.summary,
+          url: ev.edgarUrl,
+          filingId: ev.id,
+        });
+      }
 
-    for (const ev of smartMoney?.sec8k ?? []) {
-      markers.push({
-        id: `8k-${ev.id}`,
-        date: ev.filingDate.slice(0, 10),
-        symbol,
-        kind: 'sec_8k',
-        severity: ev.severity,
-        title: `SEC 8-K (${ev.itemCodes.join(', ')}): ${ev.itemLabels[0] ?? 'Material Event'}`,
-        summary: ev.summary,
-        url: ev.edgarUrl,
-        filingId: ev.id,
-      });
+      for (const tr of (smartMoney?.insiders ?? []).filter(
+        (i) => i.transactionType === 'BUY',
+      )) {
+        rawMarkers.push({
+          id: `ins-${tr.id}`,
+          date: tr.transactionDate.slice(0, 10),
+          symbol,
+          kind: 'insider_buy',
+          severity: tr.isClusterBuy ? 'CRITICAL' : 'HIGH',
+          title: `Form 4 Insider Buy: ${tr.insiderName} (${formatCurrency(tr.totalValueUsd, 'USD', { compact: true })})`,
+          summary: tr.notableReason ?? `${tr.shares.toLocaleString()} shares`,
+          impactDirection: 'bullish',
+          url: tr.edgarUrl,
+        });
+      }
+
+      for (const t of triageRecords.filter(
+        (r) => r.severity === 'CRITICAL' || r.severity === 'HIGH',
+      )) {
+        rawMarkers.push({
+          id: `tr-${t.id}`,
+          date: t.createdAt.slice(0, 10),
+          symbol,
+          kind: t.severity === 'CRITICAL' ? 'critical_news' : 'high_news',
+          severity: t.severity === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
+          title: t.headline,
+          summary: t.whyItMatters,
+          impactDirection: t.impactDirection,
+          url: t.url,
+          triageId: t.id,
+        });
+      }
     }
 
-    for (const tr of (smartMoney?.insiders ?? []).filter(
-      (i) => i.transactionType === 'BUY',
-    )) {
-      markers.push({
-        id: `ins-${tr.id}`,
-        date: tr.transactionDate.slice(0, 10),
-        symbol,
-        kind: 'insider_buy',
-        severity: tr.isClusterBuy ? 'CRITICAL' : 'HIGH',
-        title: `Form 4 Insider Buy: ${tr.insiderName} (${formatCurrency(tr.totalValueUsd, 'USD', { compact: true })})`,
-        summary: tr.notableReason ?? `${tr.shares.toLocaleString()} shares`,
-        impactDirection: 'bullish',
-        url: tr.edgarUrl,
-      });
+    const deduped: ChartCatalystMarker[] = [];
+    const seenKeys = new Set<string>();
+    for (const m of rawMarkers) {
+      const normKey = `${m.date}:${m.title.trim().toLowerCase().slice(0, 64)}`;
+      if (!seenKeys.has(normKey)) {
+        seenKeys.add(normKey);
+        deduped.push(m);
+      }
     }
 
-    for (const t of triageRecords.filter(
-      (r) => r.severity === 'CRITICAL' || r.severity === 'HIGH',
-    )) {
-      markers.push({
-        id: `tr-${t.id}`,
-        date: t.createdAt.slice(0, 10),
-        symbol,
-        kind: t.severity === 'CRITICAL' ? 'critical_news' : 'high_news',
-        severity: t.severity === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
-        title: t.headline,
-        summary: t.whyItMatters,
-        impactDirection: t.impactDirection,
-        url: t.url,
-        triageId: t.id,
-      });
-    }
-
-    return markers.slice(0, 20);
+    return deduped.slice(0, 20);
   }, [history?.catalysts, smartMoney, triageRecords, symbol]);
 
   // Handle AI citation deep links
@@ -868,10 +879,10 @@ export const StockDetailPage: React.FC = () => {
           </div>
 
           {/* Key Fundamentals Calm Reading Well */}
-          <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[450px]">
-            <div>
+          <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[460px]">
+            <div className="col-span-2 sm:col-span-1">
               <div className="text-[11px] text-muted">Day Range</div>
-              <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
+              <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
                 {effectiveQuote && effectiveQuote.lowUsd > 0
                   ? `${formatCurrency(
                       primaryCurrency === 'CAD'
@@ -933,9 +944,25 @@ export const StockDetailPage: React.FC = () => {
 
             {effective52High > effective52Low && (
               <div className="col-span-2 pt-1.5 sm:col-span-3">
-                <div className="tabular-nums flex justify-between font-mono text-[10px] text-muted">
-                  <span>52W Low {formatCurrency(effective52Low, 'USD')}</span>
-                  <span>52W High {formatCurrency(effective52High, 'USD')}</span>
+                <div className="tabular-nums flex justify-between gap-2 font-mono text-[10px] text-muted">
+                  <span>
+                    52W Low{' '}
+                    {formatCurrency(
+                      primaryCurrency === 'CAD'
+                        ? convertUsdToCad(effective52Low, effectiveFxRate)
+                        : effective52Low,
+                      primaryCurrency,
+                    )}
+                  </span>
+                  <span>
+                    52W High{' '}
+                    {formatCurrency(
+                      primaryCurrency === 'CAD'
+                        ? convertUsdToCad(effective52High, effectiveFxRate)
+                        : effective52High,
+                      primaryCurrency,
+                    )}
+                  </span>
                 </div>
                 <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-[var(--border-subtle)]">
                   <div

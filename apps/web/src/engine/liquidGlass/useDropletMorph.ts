@@ -155,6 +155,13 @@ export function useDropletMorph(
 
   useEffect(() => {
     syncGeometry(false);
+    if (typeof requestAnimationFrame !== 'function') return;
+    const raf = requestAnimationFrame(() => syncGeometry(false));
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(raf);
+      }
+    };
   }, [activeKey, syncGeometry]);
 
   useEffect(() => {

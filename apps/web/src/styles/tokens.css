@@ -440,8 +440,12 @@
 .meridian-select {
   height: 2.5rem;
   min-height: 2.5rem;
-  padding: 0 1rem;
-  line-height: 2.375rem;
+  max-width: 100%;
+  padding: 0 2rem 0 0.875rem;
+  line-height: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background-color: var(--bg-input);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -454,8 +458,23 @@
   .meridian-select {
     height: 2.25rem;
     min-height: 2.25rem;
-    line-height: 2.125rem;
+    line-height: normal;
   }
+}
+
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .touch-target {

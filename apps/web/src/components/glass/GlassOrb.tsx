@@ -189,15 +189,23 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
       )}
 
       {/* Interior Content */}
-      <div className="relative z-10 flex flex-col items-center justify-center px-1.5 leading-tight">
+      <div
+        className={`relative z-10 flex flex-col items-center justify-center leading-tight ${
+          diameter >= 96 ? 'px-3' : 'px-1.5'
+        }`}
+      >
         {children}
         {label !== undefined && (
-          <span className="tabular-nums font-semibold text-[var(--text-primary)] text-xs md:text-sm">
+          <span
+            className={`tabular-nums font-semibold text-[var(--text-primary)] ${
+              diameter >= 96 ? 'text-xs md:text-sm' : 'text-[11px] md:text-xs'
+            }`}
+          >
             {label}
           </span>
         )}
         {sublabel !== undefined && (
-          <span className="tabular-nums text-[10px] font-medium text-[var(--text-secondary)]">
+          <span className="tabular-nums max-w-full truncate text-[9px] font-medium text-[var(--text-secondary)]">
             {sublabel}
           </span>
         )}
@@ -208,7 +216,11 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         <span
           aria-hidden="true"
           data-testid="glass-orb-pulse-bead"
-          className={`lg-breathing-pulse absolute right-1 top-1 z-20 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--bg-canvas)] ${BEAD_BG_MAP[pulseBead]}`}
+          className={`lg-breathing-pulse absolute z-20 rounded-full ring-2 ring-[var(--bg-canvas)] ${
+            diameter <= 40
+              ? '-right-0.5 -top-0.5 h-2 w-2'
+              : 'right-1 top-1 h-2.5 w-2.5'
+          } ${BEAD_BG_MAP[pulseBead]}`}
         />
       )}
     </Component>

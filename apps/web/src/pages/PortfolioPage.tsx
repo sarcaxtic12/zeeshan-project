@@ -408,7 +408,7 @@ export const PortfolioPage: React.FC = () => {
               <div className="tabular-nums mt-0.5 font-mono text-xs text-secondary">
                 {formatSignedDollar(totalDaySecondary, secondaryCode)} (
                 {formatSignedPercent(liveSummary.totalDayChangePct, {
-                  withArrow: true,
+                  withArrow: Math.abs(liveSummary.totalDayChangePct) >= 1e-9,
                 })}
                 )
               </div>
@@ -430,7 +430,8 @@ export const PortfolioPage: React.FC = () => {
                 <span className="text-sm">
                   (
                   {formatSignedPercent(liveSummary.totalUnrealizedGainPct, {
-                    withArrow: true,
+                    withArrow:
+                      Math.abs(liveSummary.totalUnrealizedGainPct) >= 1e-9,
                   })}
                   )
                 </span>
@@ -497,8 +498,13 @@ export const PortfolioPage: React.FC = () => {
               No portfolio positions logged yet.
             </p>
             <p className="mt-1 text-xs text-secondary">
-              Track US equities (`NVDA`, `AAPL`), Canadian TSX stocks/ETFs
-              (`XEQT.TO`, `VFV.TO`, `SHOP.TO`), or US ETFs (`SPY`, `QQQ`).
+              Track US equities (<code className="font-mono">NVDA</code>,{' '}
+              <code className="font-mono">AAPL</code>), Canadian TSX stocks/ETFs
+              (<code className="font-mono">XEQT.TO</code>,{' '}
+              <code className="font-mono">VFV.TO</code>,{' '}
+              <code className="font-mono">SHOP.TO</code>), or US ETFs (
+              <code className="font-mono">SPY</code>,{' '}
+              <code className="font-mono">QQQ</code>).
             </p>
             <div className="mt-4">
               <GlassButton

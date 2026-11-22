@@ -565,7 +565,7 @@ export const WatchlistAlertsPage: React.FC = () => {
             type="text"
             value={customTickerInput}
             onChange={(e) => setCustomTickerInput(e.target.value.toUpperCase())}
-            placeholder="Enter ticker (e.g. XEQT.TO, VFV.TO, SHOP.TO, SPY, QQQ)"
+            placeholder="Add ticker (e.g. XEQT.TO, SPY)"
             aria-label="Custom US, TSX, or ETF ticker symbol"
             className="h-10 min-w-[240px] flex-1 rounded-full border border-strong bg-input px-4 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
           />
@@ -769,7 +769,7 @@ export const WatchlistAlertsPage: React.FC = () => {
             }
           >
             <form onSubmit={handleCreateRule} className="space-y-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
                 <div>
                   <label
                     htmlFor="alert-symbol"

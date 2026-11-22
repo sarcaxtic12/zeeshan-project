@@ -451,9 +451,9 @@ export const NewsPage: React.FC = () => {
                 type="text"
                 value={tickerFilter}
                 onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
-                placeholder="Filter ticker (e.g. NVDA)"
+                placeholder="Ticker (e.g. NVDA)"
                 aria-label="Filter news by ticker"
-                className="h-9 w-48 rounded-full border border-strong bg-input pl-8 pr-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+                className="h-9 w-44 rounded-full border border-strong bg-input pl-8 pr-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
               />
             </div>
 

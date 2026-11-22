@@ -77,7 +77,7 @@ const DockTrack: React.FC<DockTrackProps> = ({
       aria-label={ariaLabel}
       data-testid={testId}
       className={`relative flex items-center ${
-        compactMobile ? 'w-full justify-around gap-1' : 'gap-1'
+        compactMobile ? 'w-full justify-between gap-0.5' : 'gap-0.5 xl:gap-1'
       }`}
     >
       {/* Liquid Droplet sliding active indicator */}
@@ -104,10 +104,10 @@ const DockTrack: React.FC<DockTrackProps> = ({
             type="button"
             aria-current={isActive ? 'page' : undefined}
             onClick={() => onSelect(item.id, item)}
-            className={`relative z-10 inline-flex select-none items-center justify-center gap-2 rounded-full transition-colors ${
+            className={`relative z-10 inline-flex select-none items-center justify-center rounded-full whitespace-nowrap transition-colors ${
               compactMobile
-                ? 'min-h-[44px] flex-1 flex-col px-2.5 py-1.5 text-[11px]'
-                : 'min-h-[38px] px-4 py-1.5 text-sm'
+                ? 'min-h-[46px] min-w-0 flex-1 flex-col gap-0.5 px-1 py-1 text-[10px]'
+                : 'min-h-[36px] gap-1.5 px-2.5 py-1.5 text-xs lg:px-3 lg:text-[13px]'
             } font-medium ${
               isActive
                 ? 'font-semibold text-[var(--text-primary)]'
@@ -119,12 +119,14 @@ const DockTrack: React.FC<DockTrackProps> = ({
                 {item.icon}
               </span>
             )}
-            <span className="truncate">
+            <span className="max-w-full truncate">
               {compactMobile && item.shortLabel ? item.shortLabel : item.label}
             </span>
             {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
               <span
-                className={`tabular-nums inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${BADGE_TONE_CLASS[badgeTone]}`}
+                className={`tabular-nums inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none ${
+                  compactMobile ? 'absolute right-1 top-0.5' : ''
+                } ${BADGE_TONE_CLASS[badgeTone]}`}
               >
                 {item.badgeCount > 99 ? '99+' : item.badgeCount}
               </span>
@@ -138,7 +140,7 @@ const DockTrack: React.FC<DockTrackProps> = ({
 
 /**
  * Floating Liquid Glass capsule navigation dock:
- * - Desktop: Floating frosted capsule centered near the top (`top-3.5`, `rounded-full`)
+ * - Desktop: Floating frosted capsule centered near the top (`top-3`, `rounded-full`)
  * - Mobile PWA: Floating thumb-zone pill bar at the bottom with `env(safe-area-inset-bottom)`
  * Both tracks feature a velocity-deforming Liquid Droplet indicator (`useDropletMorph`).
  */
@@ -169,38 +171,44 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
       {showTop && (
         <header
           data-testid="glass-pill-dock-desktop"
+          style={{
+            background:
+              'linear-gradient(to bottom, var(--bg-canvas) 0%, var(--bg-canvas) 55%, transparent 100%)',
+          }}
           className={`${
-            placement === 'responsive' ? 'hidden md:flex' : 'flex'
-          } sticky top-3.5 z-40 mx-auto w-full max-w-6xl items-center justify-between gap-3 px-4 ${className}`}
+            placement === 'responsive' ? 'hidden md:block' : 'block'
+          } sticky top-0 z-40 w-full pt-3 pb-2 ${className}`}
         >
-          <div
-            ref={topSurfaceRef}
-            className="lg-surface lg-surface-elevated relative flex w-full items-center justify-between gap-3 rounded-full px-3.5 py-2 shadow-dock"
-          >
-            <span aria-hidden="true" className="lg-specular-layer rounded-full" />
-            <span aria-hidden="true" className="lg-specular-rim rounded-full" />
+          <div className="mx-auto w-full max-w-[1380px] px-3 lg:px-4">
+            <div
+              ref={topSurfaceRef}
+              className="lg-surface lg-surface-elevated relative flex w-full items-center justify-between gap-2 rounded-full px-3 py-1.5 shadow-dock"
+            >
+              <span aria-hidden="true" className="lg-specular-layer rounded-full" />
+              <span aria-hidden="true" className="lg-specular-rim rounded-full" />
 
-            {leftSlot && (
-              <div className="relative z-10 flex shrink-0 items-center pl-1.5">
-                {leftSlot}
+              {leftSlot && (
+                <div className="relative z-10 flex shrink-0 items-center pl-1">
+                  {leftSlot}
+                </div>
+              )}
+
+              <div className="relative z-10 flex min-w-0 flex-1 items-center justify-center">
+                <DockTrack
+                  items={items}
+                  activeId={activeId}
+                  onSelect={onSelect}
+                  ariaLabel={ariaLabel}
+                  testId="glass-dock-track-top"
+                />
               </div>
-            )}
 
-            <div className="relative z-10 flex flex-1 items-center justify-center">
-              <DockTrack
-                items={items}
-                activeId={activeId}
-                onSelect={onSelect}
-                ariaLabel={ariaLabel}
-                testId="glass-dock-track-top"
-              />
+              {rightSlot && (
+                <div className="relative z-10 flex shrink-0 items-center gap-1.5 pr-0.5">
+                  {rightSlot}
+                </div>
+              )}
             </div>
-
-            {rightSlot && (
-              <div className="relative z-10 flex shrink-0 items-center gap-2 pr-1">
-                {rightSlot}
-              </div>
-            )}
           </div>
         </header>
       )}
@@ -213,11 +221,11 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
           }}
           className={`${
             placement === 'responsive' ? 'flex md:hidden' : 'flex'
-          } fixed inset-x-0 bottom-0 z-40 justify-center px-3 pt-1.5 pointer-events-none`}
+          } fixed inset-x-0 bottom-0 z-40 justify-center px-2.5 pt-1.5 pointer-events-none`}
         >
           <div
             ref={bottomSurfaceRef}
-            className="lg-surface lg-surface-elevated pointer-events-auto relative flex w-full max-w-md items-center rounded-full px-2 py-1.5 shadow-dock"
+            className="lg-surface lg-surface-elevated pointer-events-auto relative flex w-full max-w-md items-center rounded-full px-1.5 py-1.5 shadow-dock"
           >
             <span aria-hidden="true" className="lg-specular-layer rounded-full" />
             <span aria-hidden="true" className="lg-specular-rim rounded-full" />

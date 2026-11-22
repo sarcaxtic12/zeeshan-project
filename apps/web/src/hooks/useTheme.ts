@@ -150,8 +150,13 @@ function applyDomTheme(next: PreferencesState): void {
   }
 }
 
+let lastLocalMutationAt = 0;
+
 function emitState(next: PreferencesState, persistBackend = false): void {
   state = next;
+  if (persistBackend) {
+    lastLocalMutationAt = Date.now();
+  }
   safeSet(THEME_STORAGE_KEY, next.theme);
   safeSet(QUALITY_STORAGE_KEY, next.glassQuality);
   safeSet(CURRENCY_STORAGE_KEY, next.primaryCurrency);
@@ -208,9 +213,17 @@ function getSnapshot(): PreferencesState {
 let serverSyncStarted = false;
 
 export async function syncPreferencesFromServer(): Promise<void> {
+  const startedAt = Date.now();
   try {
     const serverSettings = await getSettings({ skipCache: true });
     if (!serverSettings) return;
+    if (
+      lastLocalMutationAt > 0 &&
+      Date.now() - lastLocalMutationAt < 3000 &&
+      lastLocalMutationAt >= startedAt - 2500
+    ) {
+      return;
+    }
     const theme = normalizeThemeMode(serverSettings.theme ?? state.theme);
     const glassQuality = serverSettings.glassQuality ?? state.glassQuality;
     const primaryCurrency =
@@ -247,6 +260,7 @@ export async function syncPreferencesFromServer(): Promise<void> {
 
 export function resetPreferencesForTests(): void {
   state = loadInitialState();
+  lastLocalMutationAt = 0;
   applyDomTheme(state);
   serverSyncStarted = false;
   for (const listener of listeners) {

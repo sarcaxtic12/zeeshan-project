@@ -437,23 +437,35 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
     if (activeMode !== 'sector') return [];
     const map = new Map<
       string,
-      { sector: string; count: number; avgChange: number; x: number; y: number }
+      {
+        sector: string;
+        count: number;
+        avgChange: number;
+        x: number;
+        y: number;
+        minY: number;
+      }
     >();
     for (const node of packedNodes) {
       const existing = map.get(node.sector);
+      const topEdge = node.y - node.radius;
       if (!existing) {
         map.set(node.sector, {
           sector: node.sector,
           count: 1,
           avgChange: node.item.changePct,
-          x: node.focalX,
-          y: node.focalY,
+          x: node.x,
+          y: node.y,
+          minY: topEdge,
         });
       } else {
         const nextCount = existing.count + 1;
         existing.avgChange =
           (existing.avgChange * existing.count + node.item.changePct) /
           nextCount;
+        existing.x = (existing.x * existing.count + node.x) / nextCount;
+        existing.y = (existing.y * existing.count + node.y) / nextCount;
+        existing.minY = Math.min(existing.minY, topEdge);
         existing.count = nextCount;
       }
     }
@@ -531,6 +543,31 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
         style={{ height: `${dimensions.height}px` }}
         className="lg-reading-well relative w-full overflow-hidden rounded-[22px] select-none"
       >
+        {activeMode === 'sector' &&
+          dimensions.width >= 560 &&
+          sectorGroups.map((group) => {
+            const labelLeft = clamp(
+              group.x,
+              76,
+              Math.max(80, dimensions.width - 76),
+            );
+            const labelTop = clamp(
+              group.minY - 22,
+              8,
+              Math.max(12, dimensions.height - 32),
+            );
+            return (
+              <div
+                key={`sector-header-${group.sector}`}
+                data-testid={`sector-cluster-label-${group.sector}`}
+                style={{ left: `${labelLeft}px`, top: `${labelTop}px` }}
+                className="pointer-events-none absolute z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--glass-border-outer)] bg-[var(--glass-fill-solid)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] shadow-orb backdrop-blur-md"
+              >
+                {group.sector} · {formatSignedPct(group.avgChange)}
+              </div>
+            );
+          })}
+
         {packedNodes.length === 0 ? (
           <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
             No tracked equities in this view.
@@ -551,20 +588,20 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
               const dist = Math.hypot(dx, dy);
               const influenceRadius = (hoveredNode.radius + radius) * 2.8;
               if (dist > 0.001 && dist < influenceRadius) {
-                const falloff = Math.pow(1 - dist / influenceRadius, 1.5);
+                const falloff = Math.pow(1 - dist / influenceRadius, 1.4);
                 const pushMagnitude = Math.min(
-                  14,
-                  (hoveredNode.radius * 0.16 + 5) * falloff,
+                  18,
+                  (hoveredNode.radius * 0.18 + 7) * falloff,
                 );
                 offsetX = (dx / dist) * pushMagnitude;
                 offsetY = (dy / dist) * pushMagnitude;
               }
             }
 
-            const scale = isHovered ? 1.13 : isSelected ? 1.06 : 1;
+            const scale = isHovered ? 1.07 : isSelected ? 1.04 : 1;
             const diameter = radius * 2;
-            const showPrice = radius >= 33 || isHovered;
-            const showPct = radius >= 24 || isHovered;
+            const showPrice = radius >= 30 || isHovered;
+            const showPct = radius >= 20 || isHovered;
 
             return (
               <button
@@ -610,14 +647,16 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                   isSelected ? 'ring-2 ring-[var(--accent)]' : ''
                 }`}
               >
-                {/* Specular crescent highlight on top rim of every bubble */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-[16%] top-[7%] h-[22%] rounded-full bg-gradient-to-b from-white/55 to-transparent opacity-80"
-                />
+                {/* Specular crescent highlight on top rim of larger bubbles only (keeps small text legible) */}
+                {radius >= 34 && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-[20%] top-[6%] h-[14%] rounded-full bg-gradient-to-b from-white/35 to-transparent opacity-60"
+                  />
+                )}
 
                 <span
-                  className={`font-mono font-bold tracking-tight text-[var(--text-primary)] ${
+                  className={`relative z-10 font-mono font-bold tracking-tight text-[var(--text-primary)] ${
                     radius >= 48
                       ? 'text-sm md:text-base'
                       : radius >= 32
@@ -629,14 +668,14 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                 </span>
 
                 {showPrice && (
-                  <span className="tabular-nums font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="relative z-10 tabular-nums font-mono text-[10px] font-medium text-[var(--text-secondary)]">
                     {formatCompactPrice(item, primaryCurrency, fxRate)}
                   </span>
                 )}
 
                 {showPct && (
                   <span
-                    className={`tabular-nums font-mono text-[10px] font-semibold ${tint.textTone}`}
+                    className={`relative z-10 tabular-nums font-mono text-[10px] font-semibold ${tint.textTone}`}
                   >
                     {formatSignedPct(item.changePct)}
                   </span>
@@ -650,7 +689,7 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
         {hoveredNode && (
           <div
             data-testid="bubble-hover-pill"
-            className="lg-surface lg-surface-elevated pointer-events-none absolute bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-1.5 text-xs shadow-dock"
+            className="lg-surface lg-surface-elevated pointer-events-none absolute bottom-3 left-1/2 z-40 flex max-w-[92%] -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs shadow-dock"
           >
             <span className="font-mono font-bold text-[var(--text-primary)]">
               {hoveredNode.item.symbol}

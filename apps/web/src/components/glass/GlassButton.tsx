@@ -93,6 +93,8 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
         ? `aspect-square p-0 ${CIRCLE_SIZE_CLASSES[size]}`
         : CAPSULE_SIZE_CLASSES[size];
 
+    const hasExplicitPosition = /\b(fixed|absolute|sticky)\b/.test(className);
+
     return (
       <button
         ref={(node) => {
@@ -126,7 +128,7 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
           pressHandlers.onBlur();
           onBlur?.(e);
         }}
-        className={`relative inline-flex select-none items-center justify-center rounded-full font-medium transition-colors ${sizeClass} ${VARIANT_CLASSES[variant]} ${
+        className={`${hasExplicitPosition ? '' : 'relative '}inline-flex select-none items-center justify-center rounded-full font-medium transition-colors ${sizeClass} ${VARIANT_CLASSES[variant]} ${
           active ? 'ring-2 ring-[var(--accent)]/40 font-semibold' : ''
         } ${
           isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'

@@ -345,16 +345,28 @@ export function formatAxisMoney(
   });
 }
 
-export function formatAxisDate(dateStr: string, includeTime = false): string {
+export function formatAxisDate(
+  dateStr: string,
+  includeTime = false,
+  includeDateWithTime = false,
+): string {
   const parsed = Date.parse(dateStr);
   if (!Number.isFinite(parsed)) return dateStr;
   const d = new Date(parsed);
   if (includeTime) {
-    return d.toLocaleTimeString('en-US', {
+    const timePart = d.toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
     });
+    if (includeDateWithTime) {
+      const datePart = d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      });
+      return `${datePart} ${timePart}`;
+    }
+    return timePart;
   }
   return d.toLocaleDateString('en-US', {
     month: 'short',

@@ -809,10 +809,17 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
                   rows={1}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Ask about quotes, catalysts, SEC 8-K, or your portfolio…"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setOpen(false);
+                      return;
+                    }
+                    handleKeyDown(e);
+                  }}
+                  placeholder="Ask about quotes, 8-K, or portfolio…"
                   aria-label="Ask Meridian Research AI"
-                  className="max-h-28 min-h-[42px] flex-1 resize-none rounded-[20px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                  className="max-h-28 min-h-[44px] flex-1 resize-none rounded-[22px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                 />
 
                 <GlassButton

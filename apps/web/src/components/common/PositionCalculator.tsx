@@ -134,7 +134,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
             value={rawInput}
             onChange={(e) => setRawInput(e.target.value)}
             placeholder={mode === 'shares' ? 'Enter shares' : 'Enter amount'}
-            className="h-11 w-full rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] px-4 pr-20 font-mono text-sm tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="h-11 w-full min-w-[140px] rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] pl-4 pr-16 font-mono text-sm tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
           {mode === 'shares' ? (
             <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-medium uppercase text-[var(--text-muted)]">

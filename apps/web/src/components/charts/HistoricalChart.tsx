@@ -497,17 +497,37 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
 
   const xTickIndices = useMemo(() => {
     if (countForX <= 1) return [0];
-    const desired = svgWidth < 520 ? 4 : 6;
-    const step = Math.max(1, Math.floor((countForX - 1) / (desired - 1)));
-    const indices: number[] = [];
+    const minGapPx = svgWidth < 520 ? 58 : range === '5D' ? 84 : 68;
+    const maxTicks = Math.max(2, Math.floor(plotWidth / minGapPx) + 1);
+    const desired = Math.min(svgWidth < 520 ? 4 : 6, maxTicks);
+    const step = Math.max(1, Math.floor((countForX - 1) / Math.max(1, desired - 1)));
+    const raw: number[] = [];
     for (let i = 0; i < countForX; i += step) {
-      indices.push(i);
+      raw.push(i);
     }
-    if (indices[indices.length - 1] !== countForX - 1) {
-      indices.push(countForX - 1);
+    if (raw[raw.length - 1] !== countForX - 1) {
+      raw.push(countForX - 1);
     }
-    return indices;
-  }, [countForX, svgWidth]);
+
+    const xPos = (i: number) =>
+      margin.left + (i / Math.max(1, countForX - 1)) * plotWidth;
+    const filtered: number[] = [raw[0]];
+    const lastIdx = raw[raw.length - 1];
+    const lastX = xPos(lastIdx);
+
+    for (let k = 1; k < raw.length - 1; k++) {
+      const idx = raw[k];
+      const cx = xPos(idx);
+      const prevX = xPos(filtered[filtered.length - 1]);
+      if (cx - prevX >= minGapPx && lastX - cx >= minGapPx) {
+        filtered.push(idx);
+      }
+    }
+    if (lastIdx !== filtered[filtered.length - 1]) {
+      filtered.push(lastIdx);
+    }
+    return filtered;
+  }, [countForX, margin.left, plotWidth, range, svgWidth]);
 
   if (isLoading && bars.length === 0) {
     return (
@@ -567,11 +587,11 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
       header={
         <div className="space-y-2.5">
           {/* Top Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {/* Capsule Range Selector with Liquid Droplet Morph */}
             <div
               ref={rangeGroupRef}
-              className="lg-surface lg-surface-subtle relative inline-flex flex-wrap items-center gap-0.5 rounded-full p-1"
+              className="lg-surface lg-surface-subtle no-scrollbar relative inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full p-1"
               role="group"
               aria-label="Chart time range"
             >
@@ -592,7 +612,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                     type="button"
                     onClick={() => onRangeChange(r)}
                     aria-pressed={active}
-                    className={`relative z-10 min-h-[32px] rounded-full px-3 py-1 font-mono text-xs transition-colors ${
+                    className={`relative z-10 min-h-[30px] shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-xs transition-colors sm:px-3 ${
                       active
                         ? 'font-bold text-[var(--text-primary)]'
                         : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -605,7 +625,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
               {history?.provenance && (
                 <GlassBadge
                   variant="provenance"
@@ -814,9 +834,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                       type="text"
                       value={compareQuery}
                       onChange={(e) => setCompareQuery(e.target.value)}
-                      placeholder="Add ticker (e.g. ^GSPC)"
+                      placeholder="Compare (e.g. ^GSPC)"
                       aria-label="Search ticker to compare"
-                      className="w-36 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-1 text-xs text-[var(--text-primary)] outline-none"
+                      className="w-40 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-1 text-xs text-[var(--text-primary)] outline-none"
                     />
                     {tickerSuggestions.map((t) => {
                       const selected = compareSymbols.includes(t.symbol);
@@ -1409,7 +1429,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                     fill="var(--text-secondary)"
                     style={TABULAR_STYLE}
                   >
-                    {formatAxisDate(labelDate, isIntraday)}
+                    {formatAxisDate(labelDate, isIntraday, range === '5D')}
                   </text>
                 );
               })}

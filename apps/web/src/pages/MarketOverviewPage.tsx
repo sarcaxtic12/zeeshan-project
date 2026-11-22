@@ -606,7 +606,7 @@ export const MarketOverviewPage: React.FC = () => {
         >
           <div
             data-testid="macro-pulse-strip"
-            className="flex gap-2.5 overflow-x-auto pb-1 pt-0.5"
+            className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1 pt-0.5"
           >
             {macroStripItems.map((item) => {
               const isGain = item.changePct > 0.05;
@@ -711,7 +711,7 @@ export const MarketOverviewPage: React.FC = () => {
                     data-testid={`overview-triage-card-${item.id}`}
                     className="lg-surface lg-surface-subtle rounded-[20px] p-3.5 transition-all"
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isPending ? (
@@ -791,9 +791,9 @@ export const MarketOverviewPage: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="shrink-0 text-right font-mono text-[11px] text-muted">
+                      <div className="flex shrink-0 items-center justify-between gap-2 font-mono text-[11px] text-muted sm:block sm:text-right">
                         <div>{item.source}</div>
-                        <div className="mt-0.5">
+                        <div className="sm:mt-0.5">
                           {formatRelativeSeconds(item.createdAt)}
                         </div>
                       </div>

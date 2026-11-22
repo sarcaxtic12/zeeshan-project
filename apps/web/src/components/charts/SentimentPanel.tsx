@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { SentimentLabel, SentimentPanelProps } from '@meridian/shared';
+import { convertUsdToCad } from '@meridian/shared';
 import {
   AlertCircle,
   MessageSquare,
@@ -8,6 +9,7 @@ import {
 } from 'lucide-react';
 import { GlassBadge, GlassVessel } from '../glass';
 import {
+  formatCurrency,
   formatDualPrice,
   formatSignedPercent,
   formatVolume,
@@ -647,8 +649,21 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                             withArrow: true,
                           })}
                           <span className="font-normal text-[var(--text-secondary)]">
-                            (${ev.priceBeforeUsd.toFixed(2)} → $
-                            {ev.priceAfterUsd.toFixed(2)})
+                            (
+                            {formatCurrency(
+                              primaryCurrency === 'CAD'
+                                ? convertUsdToCad(ev.priceBeforeUsd, safeFx)
+                                : ev.priceBeforeUsd,
+                              primaryCurrency,
+                            )}{' '}
+                            →{' '}
+                            {formatCurrency(
+                              primaryCurrency === 'CAD'
+                                ? convertUsdToCad(ev.priceAfterUsd, safeFx)
+                                : ev.priceAfterUsd,
+                              primaryCurrency,
+                            )}
+                            )
                           </span>
                         </div>
                       </div>
