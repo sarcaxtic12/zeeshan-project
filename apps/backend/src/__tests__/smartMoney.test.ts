@@ -3,6 +3,7 @@ import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import {
   FUNDS,
+  getTickerProfile,
   type FundProfile,
   type InsiderTrade,
   type InstitutionalHolding,
@@ -240,9 +241,9 @@ describe('SEC Rate Limiter & Backoff Retry', () => {
     let now = 1_000;
     const sleeps: number[] = [];
     const limiter = new TokenBucketRateLimiter({
-      maxPerSecond: 8,
-      nowFn: () => now,
-      sleepFn: async (ms) => {
+      maxRequestsPerSecond: 8,
+      now: () => now,
+      sleep: async (ms) => {
         sleeps.push(ms);
         now += ms;
       },
@@ -269,7 +270,7 @@ describe('SEC Rate Limiter & Backoff Retry', () => {
       {
         maxRetries: 3,
         baseDelayMs: 10,
-        sleepFn: async (ms) => {
+        sleep: async (ms) => {
           sleeps.push(ms);
         },
       },
@@ -341,27 +342,27 @@ describe('SEC EDGAR Form 4, 13F-HR & Form 8-K Decoding', () => {
         </infoTable>
       </informationTable>`;
 
-    const currentRows = parse13FInfoTableXml(xml);
-    expect(currentRows).toHaveLength(1);
-    expect(currentRows[0].shares).toBe(10_000_000);
-
     const fund = FUNDS[0]!;
-    const diffed = diff13FHoldings({
-      fund,
-      currentEntries: currentRows,
-      previousEntries: [
-        {
-          symbol: 'NVDA',
-          issuerName: 'NVIDIA CORP',
-          cusip: '67066G104',
-          shares: 8_000_000,
-          valueUsdThousands: 1_000_000,
-        },
-      ],
+    const currentRows = parse13FInfoTableXml(xml, {
+      fundId: fund.id,
+      fundName: fund.name,
+      fundCik: fund.cik,
       reportPeriod: '2026-09-30',
       filingDate: '2026-11-14',
       edgarUrl: 'https://www.sec.gov/edgar/test',
     });
+    expect(currentRows).toHaveLength(1);
+    expect(currentRows[0].shares).toBe(10_000_000);
+
+    const diffed = diff13FHoldings(currentRows, [
+      {
+        ...currentRows[0],
+        id: 'prev-nvda',
+        shares: 8_000_000,
+        reportPeriod: '2026-06-30',
+        filingDate: '2026-08-14',
+      },
+    ]);
 
     expect(diffed).toHaveLength(1);
     expect(diffed[0].action).toBe('INCREASED');
@@ -422,7 +423,7 @@ describe('SEC EDGAR Form 4, 13F-HR & Form 8-K Decoding', () => {
       userAgent: 'MeridianResearch/2.0 (owner@meridian.local)',
       fetchImpl: mockFetch as unknown as typeof fetch,
     });
-    await edgar.fetchForm4ForTicker('NVDA', '0001045810');
+    await edgar.fetchForm4TradesForTicker(getTickerProfile('NVDA')!);
     expect(headersSeen[0]).toContain('MeridianResearch');
   });
 });
@@ -582,6 +583,27 @@ describe('V2 SmartMoneyService & Express Router (SEC 8-K, Form 4, Lazy 13F — Z
       realtime,
       newsService: mockNewsService,
       config,
+      orchestrator: {
+        loadSnapshot: async () => ({
+          funds: [...FUNDS],
+          institutional: [],
+          insiders: [],
+          sec8k: [],
+          lagNotice: SEC_13F_LAG_NOTICE,
+          sources: {
+            edgarLiveCount: 0,
+            sec8kLiveCount: 0,
+            usedFallback: false,
+          },
+        }),
+        fetchTickerLive: async () => ({
+          institutional: [],
+          insiders: [],
+          sec8k: [],
+        }),
+        fetchFund13FLive: async () => [],
+        fetchRecent8kLive: async () => [],
+      },
     });
 
     const app = express();

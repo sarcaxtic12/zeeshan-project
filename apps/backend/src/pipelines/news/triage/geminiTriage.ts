@@ -307,7 +307,12 @@ export class Stage2GeminiTriageClassifier {
       pendingRecord,
     };
 
-    // 1. Immediately notify persistence & WebSocket listeners of `triage_pending`
+    // 1. Enqueue synchronously BEFORE any await so immediate batch flushes never miss this candidate
+    const completionPromise = new Promise<NewsTriageRecord>((resolve) => {
+      this.queue.push({ candidate: envelope, resolve });
+    });
+
+    // 2. Immediately notify persistence & WebSocket listeners of `triage_pending`
     if (this.onTriagePending) {
       await this.onTriagePending(pendingRecord);
     }
@@ -315,11 +320,6 @@ export class Stage2GeminiTriageClassifier {
       type: 'triage_pending',
       timestamp: nowIso,
       data: pendingRecord,
-    });
-
-    // 2. Enqueue into micro-batch buffer
-    const completionPromise = new Promise<NewsTriageRecord>((resolve) => {
-      this.queue.push({ candidate: envelope, resolve });
     });
 
     if (

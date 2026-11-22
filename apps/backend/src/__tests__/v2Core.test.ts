@@ -201,26 +201,30 @@ describe('V2 3-Stage Critical News Triage Funnel', () => {
   it('catches "Jensen Huang faces governance probe" without NVDA ticker, drops clickbait at Stage 0/1 with 0 Gemini calls, fast-tracks SEC 8-K 5.02, and enforces cooldown/feedback', async () => {
     const broadcasts: WsServerMessage[] = [];
     const dispatched: NewsTriageRecord[] = [];
-    const geminiMock = vi.fn(async () => ({
-      text: JSON.stringify([
-        {
-          id: 'cand_0',
-          severity: 'CRITICAL',
-          relevancyScore: 96,
-          surpriseFactor: 'genuine_surprise',
-          timeHorizon: 'intraday',
-          catalystType: 'executive_conduct',
-          impactDirection: 'bearish',
-          confidence: 0.94,
-          affectedTickers: ['NVDA'],
-          matchedEntities: ['Jensen Huang'],
-          whyItMatters:
-            'Governance investigation involving NVIDIA CEO Jensen Huang poses immediate leadership risk.',
-          marketImpactHypothesis:
-            'High likelihood of sharp intraday volatility on NVDA and AI chip peers.',
-        },
-      ]),
-    }));
+    const geminiMock = vi.fn(async (params: { contents: string }) => {
+      const idMatch = /"id":"(tr_[^"]+)"/.exec(params.contents);
+      const echoedId = idMatch?.[1] ?? 'tr_mock_0';
+      return {
+        text: JSON.stringify([
+          {
+            id: echoedId,
+            severity: 'CRITICAL',
+            relevancyScore: 96,
+            surpriseFactor: 'genuine_surprise',
+            timeHorizon: 'intraday',
+            catalystType: 'executive_conduct',
+            impactDirection: 'bearish',
+            confidence: 0.94,
+            affectedTickers: ['NVDA'],
+            matchedEntities: ['Jensen Huang'],
+            whyItMatters:
+              'Governance investigation involving NVIDIA CEO Jensen Huang poses immediate leadership risk.',
+            marketImpactHypothesis:
+              'High likelihood of sharp intraday volatility on NVDA and AI chip peers.',
+          },
+        ]),
+      };
+    });
 
     const pipeline = createTriagePipeline({
       apiKey: 'mock-gemini-key',
