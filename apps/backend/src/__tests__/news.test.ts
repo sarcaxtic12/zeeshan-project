@@ -722,7 +722,7 @@ describe('V2 News Adapters (RSS, SEC Atom, Finnhub, Social — Zero Fake Fallbac
     });
     const res = await agg.fetchAll();
     expect(res.items).toEqual([]);
-    expect(res.provenance).toBe('unavailable');
+    expect(res.usedFallback).toBe(false);
 
     const failingSocialFetch = (async () => {
       throw new Error('Blocked');

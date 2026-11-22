@@ -60,7 +60,11 @@ function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
   };
 }
 
-function buildTestDailyBars(count: number, startPrice = 100): OhlcvBar[] {
+function buildTestDailyBars(
+  count: number,
+  startPrice = 100,
+  dataSource = 'yahoo',
+): OhlcvBar[] {
   const bars: OhlcvBar[] = [];
   const startMs = Date.UTC(2024, 0, 2);
   let price = startPrice;
@@ -80,7 +84,7 @@ function buildTestDailyBars(count: number, startPrice = 100): OhlcvBar[] {
       low,
       close,
       volume: 35_000_000 + i * 1000,
-      dataSource: 'yahoo',
+      dataSource,
     });
     price = close;
   }
@@ -225,11 +229,11 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
     const tickers = await storage.getTickers();
     expect(tickers.length).toBeGreaterThanOrEqual(5);
 
-    const realBars = buildTestDailyBars(300, 120);
+    const realBars = buildTestDailyBars(300, 120, 'yahoo');
     await storage.upsertOhlcvBars('NVDA', realBars, 'yahoo');
     await storage.upsertOhlcvBars(
       'AAPL',
-      buildTestDailyBars(20, 200),
+      buildTestDailyBars(20, 200, 'synthetic'),
       'synthetic',
     );
     const purged = await storage.purgeNonYahooOhlcvBars();
@@ -486,7 +490,7 @@ describe('V2 Market & FX Adapters (Zero Fake Data)', () => {
     const offlineAdapter = createMarketDataAdapter(makeTestConfig(), {
       disableLiveNetwork: true,
     });
-    const offlineQuotes = await offlineAdapter.fetchBatchQuotes([brkb]);
+    const offlineQuotes = await offlineAdapter.fetchQuotes([brkb]);
     expect(offlineQuotes).toEqual([]);
     const offlineBars = await offlineAdapter.fetchDailyHistory(brkb, 5);
     expect(offlineBars).toEqual([]);
@@ -495,27 +499,40 @@ describe('V2 Market & FX Adapters (Zero Fake Data)', () => {
   it('detects intraday price/volume anomalies using rolling baseline', () => {
     const detector = new AnomalyDetector();
     const baseMs = Date.UTC(2026, 10, 18, 15, 0, 0);
-    const first = detector.recordAndEvaluate({
+    const makeQuote = (priceUsd: number, volume: number) => ({
       symbol: 'NVDA',
-      priceUsd: 140,
-      volume: 10_000_000,
-      avgDailyVolume: 40_000_000,
-      timestampMs: baseMs,
+      priceUsd,
+      priceCad: priceUsd * 1.385,
+      changeUsd: 0,
+      changeCad: 0,
+      changePct: 0,
+      previousCloseUsd: 140,
+      openUsd: 140,
+      highUsd: priceUsd,
+      lowUsd: priceUsd,
+      volume,
+      avgVolume: 40_000_000,
+      fxRate: 1.385,
+      updatedAt: new Date(baseMs).toISOString(),
+      asOf: new Date(baseMs).toISOString(),
+      provenance: 'live' as const,
+      isStale: false,
+      source: 'yahoo',
     });
-    expect(first).toBeNull();
 
-    const spike = detector.recordAndEvaluate({
-      symbol: 'NVDA',
-      priceUsd: 133.5, // -4.64% drop in 10m
-      volume: 15_000_000,
-      avgDailyVolume: 40_000_000,
-      timestampMs: baseMs + 10 * 60_000,
+    const first = detector.ingestQuotes([makeQuote(140, 10_000_000)], {
+      nowMs: baseMs,
+    });
+    expect(first).toEqual([]);
+
+    const spikes = detector.ingestQuotes([makeQuote(133.5, 15_000_000)], {
+      nowMs: baseMs + 10 * 60_000,
       pctThreshold: 2.5,
     });
-    expect(spike).not.toBeNull();
-    expect(spike?.symbol).toBe('NVDA');
-    expect(spike?.direction).toBe('down');
-    expect(spike?.pctMove).toBeLessThan(-4);
+    expect(spikes).toHaveLength(1);
+    expect(spikes[0].symbol).toBe('NVDA');
+    expect(spikes[0].direction).toBe('down');
+    expect(spikes[0].pctMove).toBeLessThan(-4);
   });
 });
 
@@ -536,7 +553,11 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
       ['^GSPC', buildTestDailyBars(320, 5100)],
     ]);
 
-    const makeRawQuote = (sym: string, price: number, changePct: number): RawQuote => ({
+    const makeRawQuote = (
+      sym: string,
+      price: number,
+      changePct: number,
+    ): RawQuote => ({
       symbol: sym,
       priceUsd: price,
       changeUsd: Number(((price * changePct) / 100).toFixed(2)),
@@ -548,14 +569,14 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
       volume: 42_000_000,
       avgVolume: 38_000_000,
       updatedAt: '2026-11-18T19:00:00.000Z',
-      asOf: '2026-11-18T19:00:00.000Z',
       isStale: false,
-      provenance: 'live',
+      isDelayed: false,
       source: 'yahoo',
     });
 
     return {
-      fetchBatchQuotes: async (profiles) =>
+      name: 'mock-market',
+      fetchQuotes: async (profiles) =>
         profiles.map((p, idx) =>
           makeRawQuote(
             p.symbol,
@@ -579,7 +600,7 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
         })),
       fetchDailyHistory: async (profile) =>
         dailyBarsBySym.get(profile.symbol) ?? buildTestDailyBars(260, 100),
-      fetchIntradayBars: async (_profile, range) =>
+      fetchIntradayHistory: async (_profile, range) =>
         buildTestDailyBars(range === '1D' ? 24 : 60, 140),
       lookupCustomSymbol: async (symbol) => ({
         profile: {
@@ -601,6 +622,7 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
           isCustom: true,
         },
         quote: makeRawQuote(symbol.toUpperCase(), 34.2, 0.75),
+        bars: buildTestDailyBars(20, 33),
       }),
     };
   }
@@ -616,10 +638,14 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
     const marketAdapter = createMockMarketAdapter();
     const fxAdapter = {
       fetchUsdCad: async () => ({
+        pair: 'USD/CAD' as const,
+        base: 'USD' as const,
+        quote: 'CAD' as const,
         rate: 1.385,
         updatedAt: '2026-11-18T19:00:00.000Z',
         asOf: '2026-11-18T19:00:00.000Z',
         source: 'Bank of Canada Valet',
+        isStale: false,
         isDelayed: false,
         provenance: 'live' as const,
       }),

@@ -452,7 +452,7 @@ describe('V2 Discord Bot, Embeds, Interactive Buttons & PNG Chart Renderer', () 
       publicBaseUrl: 'https://meridian.tailnet.ts.net',
     });
 
-    const embedJson = msg.embed.toJSON();
+    const embedJson = msg.embeds[0].toJSON();
     expect(embedJson.title).toContain('CRITICAL');
     expect(
       embedJson.fields?.some(
