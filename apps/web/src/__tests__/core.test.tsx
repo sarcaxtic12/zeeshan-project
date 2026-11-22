@@ -804,6 +804,23 @@ describe('Meridian V2 Frontend Core', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (url.includes('/api/noise-blocklist')) {
+        return new Response(
+          JSON.stringify({
+            entries: [
+              {
+                id: 'nb-1',
+                kind: 'domain',
+                pattern: 'fool.com',
+                reason: 'Clickbait domain',
+                hitCount: 3,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       return new Response(
         JSON.stringify({ topics: [], events: [], items: [] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -826,6 +843,7 @@ describe('Meridian V2 Frontend Core', () => {
       expect(requestedUrls.some((u) => u.includes('/api/noise-blocklist'))).toBe(
         true,
       );
+      expect(screen.getByText('fool.com')).toBeInTheDocument();
     });
 
     const countBefore = {

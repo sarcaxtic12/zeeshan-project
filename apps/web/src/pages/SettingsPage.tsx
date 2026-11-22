@@ -55,6 +55,7 @@ import {
   clearApiCache,
   getApiBaseUrl,
   getApiBaseUrlOverride,
+  getNoiseBlocklist,
   getWsUrl,
   setApiBaseUrlOverride,
 } from '../lib/api';
@@ -184,11 +185,11 @@ export const SettingsPage: React.FC = () => {
 
   const loadDiagnosticsAndSettings = useCallback(async () => {
     const [settingsRes, healthRes, blocklistRes] = await Promise.allSettled([
-      apiGet<AppSettings | { settings: AppSettings }>('/api/settings'),
+      apiGet<AppSettings | { settings: AppSettings }>('/api/settings', {
+        skipCache: true,
+      }),
       apiGet<ServerHealthMetrics>('/api/server/health', { skipCache: true }),
-      apiGet<NoiseBlocklistEntry[] | { items: NoiseBlocklistEntry[] }>(
-        '/api/noise-blocklist',
-      ),
+      getNoiseBlocklist({ skipCache: true }),
     ]);
 
     if (settingsRes.status === 'fulfilled' && settingsRes.value) {
@@ -203,11 +204,8 @@ export const SettingsPage: React.FC = () => {
     if (healthRes.status === 'fulfilled' && healthRes.value) {
       setServerHealth(healthRes.value);
     }
-    if (blocklistRes.status === 'fulfilled' && blocklistRes.value) {
-      const items = Array.isArray(blocklistRes.value)
-        ? blocklistRes.value
-        : (blocklistRes.value.items ?? []);
-      setBlocklist(items);
+    if (blocklistRes.status === 'fulfilled' && Array.isArray(blocklistRes.value)) {
+      setBlocklist(blocklistRes.value);
     }
   }, []);
 
