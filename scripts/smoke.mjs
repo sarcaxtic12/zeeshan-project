@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -11,48 +12,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-const DEFAULT_SMOKE_PORT = 4029;
-const MIN_OHLCV_ROWS = 100_000;
-const MIN_TICKER_SYMBOLS = 101;
-const EXPECTED_PROJECTION_DISCLAIMER =
-  'Projections are estimates, not financial advice.';
-
-function parseEnvFile(filePath) {
-  const result = {};
-  if (!fs.existsSync(filePath)) {
-    return result;
-  }
-  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const eqIndex = line.indexOf('=');
-    if (eqIndex <= 0) continue;
-    const key = line.slice(0, eqIndex).trim();
-    let value = line.slice(eqIndex + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    result[key] = value;
-  }
-  return result;
-}
-
-function resolveSqlitePath() {
-  const envMap = parseEnvFile(path.join(REPO_ROOT, '.env'));
-  const raw =
-    process.env.SQLITE_PATH?.trim() ||
-    envMap.SQLITE_PATH?.trim() ||
-    './data/meridian.db';
-  return path.isAbsolute(raw) ? raw : path.resolve(REPO_ROOT, raw);
-}
+const DEFAULT_SMOKE_PORT = 4109;
 
 function isSharedBuilt() {
   return (
-    fs.existsSync(path.join(REPO_ROOT, 'packages', 'shared', 'dist', 'src', 'index.js')) ||
+    fs.existsSync(
+      path.join(REPO_ROOT, 'packages', 'shared', 'dist', 'src', 'index.js'),
+    ) ||
     fs.existsSync(path.join(REPO_ROOT, 'packages', 'shared', 'dist', 'index.js'))
   );
 }
@@ -88,50 +54,6 @@ function assert(condition, message) {
   }
 }
 
-function inspectDatabase(sqlitePath) {
-  if (!fs.existsSync(sqlitePath)) {
-    return { exists: false, companies: 0, equities: 0, hasBenchmark: false, ohlcvRows: 0, ohlcvSymbols: 0, nvdaBars: 0, sp500Bars: 0 };
-  }
-  let db;
-  try {
-    db = new DatabaseSync(sqlitePath, { readOnly: true });
-    const companiesRow = db
-      .prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN is_benchmark = 0 THEN 1 ELSE 0 END) AS equities FROM companies')
-      .get();
-    const benchmarkRow = db
-      .prepare("SELECT symbol FROM companies WHERE symbol = '^GSPC'")
-      .get();
-    const ohlcvRow = db
-      .prepare('SELECT COUNT(*) AS rows, COUNT(DISTINCT symbol) AS symbols FROM ohlcv_daily')
-      .get();
-    const nvdaRow = db
-      .prepare("SELECT COUNT(*) AS bars FROM ohlcv_daily WHERE symbol = 'NVDA'")
-      .get();
-    const sp500Row = db
-      .prepare("SELECT COUNT(*) AS bars FROM ohlcv_daily WHERE symbol = '^GSPC'")
-      .get();
-
-    return {
-      exists: true,
-      companies: Number(companiesRow?.total ?? 0),
-      equities: Number(companiesRow?.equities ?? 0),
-      hasBenchmark: benchmarkRow?.symbol === '^GSPC',
-      ohlcvRows: Number(ohlcvRow?.rows ?? 0),
-      ohlcvSymbols: Number(ohlcvRow?.symbols ?? 0),
-      nvdaBars: Number(nvdaRow?.bars ?? 0),
-      sp500Bars: Number(sp500Row?.bars ?? 0),
-    };
-  } catch {
-    return { exists: true, companies: 0, equities: 0, hasBenchmark: false, ohlcvRows: 0, ohlcvSymbols: 0, nvdaBars: 0, sp500Bars: 0 };
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // ignore close errors
-    }
-  }
-}
-
 function isPortAvailable(port) {
   return new Promise((resolve) => {
     const server = net.createServer();
@@ -149,7 +71,8 @@ function getFreePort() {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      const port = typeof addr === 'object' && addr ? addr.port : DEFAULT_SMOKE_PORT;
+      const port =
+        typeof addr === 'object' && addr ? addr.port : DEFAULT_SMOKE_PORT;
       server.close((err) => (err ? reject(err) : resolve(port)));
     });
   });
@@ -172,7 +95,9 @@ async function fetchJson(url, init) {
   try {
     body = text.length > 0 ? JSON.parse(text) : null;
   } catch {
-    throw new Error(`Invalid JSON from ${url} (HTTP ${res.status}): ${text.slice(0, 200)}`);
+    throw new Error(
+      `Invalid JSON from ${url} (HTTP ${res.status}): ${text.slice(0, 200)}`,
+    );
   }
   assert(
     res.ok,
@@ -224,7 +149,6 @@ async function probeWebSocket(wsUrl) {
   const ws = await createWsClient(wsUrl);
   return new Promise((resolve, reject) => {
     let settled = false;
-    let sawWelcome = false;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
@@ -261,14 +185,13 @@ async function probeWebSocket(wsUrl) {
 
     const onMessage = (event) => {
       try {
-        const raw = typeof event === 'object' && event !== null && 'data' in event ? event.data : event;
+        const raw =
+          typeof event === 'object' && event !== null && 'data' in event
+            ? event.data
+            : event;
         const msg = JSON.parse(String(raw));
         if (msg?.type === 'heartbeat') {
-          if (!sawWelcome) {
-            sawWelcome = true;
-            // Expect either the welcome heartbeat or ping response; once we get a heartbeat after open, pass cleanly.
-            finish(null);
-          }
+          finish(null);
         }
       } catch (err) {
         finish(err instanceof Error ? err : new Error(String(err)));
@@ -334,6 +257,41 @@ async function stopChildProcess(child, childState) {
   });
 }
 
+function inspectV2Tables(sqlitePath) {
+  assert(fs.existsSync(sqlitePath), `SQLite DB not created at ${sqlitePath}`);
+  const db = new DatabaseSync(sqlitePath, { readOnly: true });
+  try {
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+      .all()
+      .map((r) => String(r.name));
+    const required = [
+      'app_settings',
+      'watchlist',
+      'portfolio_positions',
+      'custom_watch_topics',
+      'news_triage_log',
+      'alert_cooldowns',
+      'noise_blocklist',
+      'gemini_quota_usage',
+      'macro_quotes',
+      'sec_8k_events',
+      'calendar_events',
+      'feed_etag_cache',
+    ];
+    for (const t of required) {
+      assert(tables.includes(t), `Missing V2 SQLite table: ${t}`);
+    }
+    const wlCount = Number(
+      db.prepare('SELECT COUNT(*) AS c FROM watchlist').get()?.c ?? 0,
+    );
+    assert(wlCount >= 12, `Expected >= 12 seeded Top 12 watchlist rows, got ${wlCount}`);
+    return { tablesCount: tables.length, watchlistCount: wlCount };
+  } finally {
+    db.close();
+  }
+}
+
 function formatMs(ms) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`;
 }
@@ -348,7 +306,7 @@ async function main() {
   const steps = [];
 
   async function runStep(name, fn) {
-    console.log(`\n=== [SMOKE ${steps.length + 1}/5] ${name} ===`);
+    console.log(`\n=== [MERIDIAN V2 SMOKE ${steps.length + 1}/4] ${name} ===`);
     const start = performance.now();
     try {
       const detail = await fn();
@@ -367,199 +325,186 @@ async function main() {
   try {
     await runStep('Workspace Typecheck (shared, backend, web)', async () => {
       if (!isSharedBuilt()) {
-        console.log('[smoke] Building @meridian/shared before typecheck...');
         await runCommand('npm run build -w @meridian/shared');
       }
       await runCommand('npm run typecheck');
       return 'All 3 workspaces typechecked with 0 errors';
     });
 
-    await runStep('Workspace Test Suites (shared, backend, web)', async () => {
+    await runStep('Workspace Unit & Integration Tests', async () => {
       await runCommand('npm test');
-      return 'All test suites passed';
+      return 'All Vitest suites passed';
     });
 
-    await runStep('Web PWA Build & Manifest / Service Worker Verification', async () => {
-      await runCommand('npm run build -w @meridian/web');
-      const manifestPath = path.join(REPO_ROOT, 'apps', 'web', 'dist', 'manifest.webmanifest');
-      const swPath = path.join(REPO_ROOT, 'apps', 'web', 'dist', 'sw.js');
-      assert(fs.existsSync(manifestPath), `Missing PWA manifest at ${manifestPath}`);
-      assert(fs.existsSync(swPath), `Missing PWA service worker at ${swPath}`);
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      assert(manifest?.short_name === 'Meridian', 'Invalid manifest.webmanifest short_name');
-      assert(fs.statSync(swPath).size > 0, 'dist/sw.js is empty');
-      return 'dist/manifest.webmanifest + dist/sw.js verified';
-    });
-
-    await runStep('SQLite 5-Year 100-Ticker + ^GSPC Database Verification', async () => {
-      const sqlitePath = resolveSqlitePath();
-      let stats = inspectDatabase(sqlitePath);
-      if (
-        !stats.exists ||
-        stats.equities < 100 ||
-        !stats.hasBenchmark ||
-        stats.ohlcvRows < MIN_OHLCV_ROWS ||
-        stats.ohlcvSymbols < MIN_TICKER_SYMBOLS
-      ) {
-        console.log('[smoke] SQLite database incomplete; running npm run backfill...');
-        await runCommand('npm run backfill');
-        stats = inspectDatabase(sqlitePath);
-      }
-
-      assert(stats.exists, `Database not found at ${sqlitePath}`);
-      assert(stats.equities >= 100, `Expected >= 100 equities, found ${stats.equities}`);
-      assert(stats.hasBenchmark, 'Missing ^GSPC benchmark in companies table');
-      assert(
-        stats.ohlcvRows >= MIN_OHLCV_ROWS,
-        `Expected >= ${MIN_OHLCV_ROWS} OHLCV bars, found ${stats.ohlcvRows}`,
+    await runStep('Production Builds (shared, web PWA, backend)', async () => {
+      await runCommand('npm run build');
+      const webIndex = path.join(REPO_ROOT, 'apps', 'web', 'dist', 'index.html');
+      const backendEntry = path.join(
+        REPO_ROOT,
+        'apps',
+        'backend',
+        'dist',
+        'index.js',
       );
+      assert(fs.existsSync(webIndex), `Missing built PWA at ${webIndex}`);
       assert(
-        stats.ohlcvSymbols >= MIN_TICKER_SYMBOLS,
-        `Expected >= ${MIN_TICKER_SYMBOLS} OHLCV symbols, found ${stats.ohlcvSymbols}`,
+        fs.existsSync(backendEntry),
+        `Missing built backend entry at ${backendEntry}`,
       );
-      assert(stats.nvdaBars >= 1250, `Expected >= 1250 NVDA bars, found ${stats.nvdaBars}`);
-      assert(stats.sp500Bars >= 1250, `Expected >= 1250 ^GSPC bars, found ${stats.sp500Bars}`);
-
-      return `${stats.equities} equities + ^GSPC, ${stats.ohlcvRows.toLocaleString()} OHLCV rows`;
+      return 'apps/web/dist/index.html + apps/backend/dist/index.js verified';
     });
 
-    await runStep('Live Backend Boot, REST API Probe & WebSocket Check', async () => {
-      await runCommand('npm run build -w @meridian/backend');
-      const port = await chooseBackendPort();
-      const baseUrl = `http://127.0.0.1:${port}`;
-      const wsUrl = `ws://127.0.0.1:${port}/ws`;
-      const backendEntry = path.join(REPO_ROOT, 'apps', 'backend', 'dist', 'index.js');
-      assert(fs.existsSync(backendEntry), `Missing built backend entry at ${backendEntry}`);
-
-      const childState = { exited: false, code: null, logs: [] };
-      const child = spawn(process.execPath, [backendEntry], {
-        cwd: REPO_ROOT,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: {
-          ...process.env,
-          PORT: String(port),
-          NODE_ENV: 'test',
-        },
-      });
-
-      const captureLog = (chunk) => {
-        childState.logs.push(chunk.toString('utf8'));
-        if (childState.logs.length > 80) {
-          childState.logs.shift();
-        }
-      };
-      child.stdout?.on('data', captureLog);
-      child.stderr?.on('data', captureLog);
-      child.on('exit', (code) => {
-        childState.exited = true;
-        childState.code = code;
-      });
-
-      try {
-        const health = await waitForHealth(baseUrl, childState);
-        assert(health?.ok === true, '/api/health ok !== true');
-        assert(health?.service === 'meridian-backend', 'Unexpected /api/health service name');
-
-        const status = await fetchJson(`${baseUrl}/api/market/status`);
-        assert(typeof status?.session === 'string' && status.session.length > 0, '/api/market/status missing session');
-        assert(typeof status?.isTradingDay === 'boolean', '/api/market/status missing isTradingDay');
-
-        const fx = await fetchJson(`${baseUrl}/api/market/fx`);
-        assert(fx?.pair === 'USD/CAD' && Number.isFinite(fx?.rate) && fx.rate > 0, '/api/market/fx invalid');
-
-        const tickers = await fetchJson(`${baseUrl}/api/market/tickers`);
-        assert(Array.isArray(tickers?.quotes) && tickers.quotes.length >= 100, '/api/market/tickers < 100 quotes');
-
-        const history = await fetchJson(`${baseUrl}/api/market/tickers/NVDA/history?range=5Y`);
-        assert(history?.symbol === 'NVDA', '/api/market/tickers/NVDA/history symbol mismatch');
-        assert(Array.isArray(history?.bars) && history.bars.length >= 1200, 'NVDA 5Y history < 1200 bars');
-
-        const overview = await fetchJson(`${baseUrl}/api/market/overview`);
-        assert(overview?.benchmark?.symbol === '^GSPC', '/api/market/overview missing ^GSPC benchmark');
-        assert(Array.isArray(overview?.sectors) && overview.sectors.length > 0, '/api/market/overview missing sectors');
-        assert(
-          Array.isArray(overview?.gainers) && Array.isArray(overview?.losers),
-          '/api/market/overview missing gainers/losers',
+    await runStep(
+      'Single-Process V2 Server Boot, Static PWA, REST API & WebSocket Check',
+      async () => {
+        const port = await chooseBackendPort();
+        const baseUrl = `http://127.0.0.1:${port}`;
+        const wsUrl = `ws://127.0.0.1:${port}/ws`;
+        const backendEntry = path.join(
+          REPO_ROOT,
+          'apps',
+          'backend',
+          'dist',
+          'index.js',
+        );
+        const tmpDb = path.join(
+          os.tmpdir(),
+          `meridian-v2-smoke-${Date.now()}.db`,
         );
 
-        const news = await fetchJson(`${baseUrl}/api/news`);
-        assert(Array.isArray(news?.clusters) && news.clusters.length > 0, '/api/news returned 0 clusters');
-
-        const sentiment = await fetchJson(`${baseUrl}/api/sentiment/NVDA`);
-        assert(sentiment?.symbol === 'NVDA', '/api/sentiment/NVDA symbol mismatch');
-        assert(
-          sentiment?.disclaimer === EXPECTED_PROJECTION_DISCLAIMER,
-          '/api/sentiment/NVDA missing mandatory disclaimer',
-        );
-
-        const projections = await fetchJson(`${baseUrl}/api/projections/NVDA`);
-        assert(projections?.symbol === 'NVDA', '/api/projections/NVDA symbol mismatch');
-        assert(
-          Array.isArray(projections?.shortTerm?.points) && projections.shortTerm.points.length > 0,
-          'Missing shortTerm trajectory points',
-        );
-        assert(
-          Array.isArray(projections?.longTermBands) && projections.longTermBands.length > 0,
-          'Missing longTermBands',
-        );
-        assert(
-          typeof projections?.analystConsensus?.targetMeanUsd === 'number',
-          'Missing analystConsensus targetMeanUsd',
-        );
-        assert(
-          projections?.disclaimer === EXPECTED_PROJECTION_DISCLAIMER,
-          '/api/projections/NVDA missing mandatory disclaimer',
-        );
-
-        const tickerSmartMoney = await fetchJson(`${baseUrl}/api/smart-money/tickers/NVDA`);
-        assert(tickerSmartMoney?.symbol === 'NVDA', '/api/smart-money/tickers/NVDA symbol mismatch');
-        assert(
-          typeof tickerSmartMoney?.lagNotice === 'string' && tickerSmartMoney.lagNotice.includes('45 days'),
-          '/api/smart-money/tickers/NVDA missing 45-day lagNotice',
-        );
-
-        const fundProfile = await fetchJson(`${baseUrl}/api/smart-money/funds/berkshire-hathaway`);
-        assert(fundProfile?.id === 'berkshire-hathaway', 'Berkshire fund ID mismatch');
-        assert(Array.isArray(fundProfile?.holdings) && fundProfile.holdings.length > 0, 'Berkshire holdings empty');
-        assert(
-          typeof fundProfile?.lagNotice === 'string' && fundProfile.lagNotice.includes('45 days'),
-          'Berkshire missing 45-day lagNotice',
-        );
-        const uniqueSymbols = new Set(fundProfile.holdings.map((h) => h.symbol));
-        assert(
-          uniqueSymbols.size === fundProfile.holdings.length,
-          `Duplicate symbols found in Berkshire holdings (${fundProfile.holdings.length} rows vs ${uniqueSymbols.size} unique)`,
-        );
-
-        const chatSuggestions = await fetchJson(`${baseUrl}/api/chat/suggestions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            screenContext: {
-              route: '/stock/NVDA',
-              activeSymbol: 'NVDA',
-              chartRange: '5Y',
-              primaryCurrency: 'USD',
-            },
-          }),
+        const childState = { exited: false, code: null, logs: [] };
+        const child = spawn(process.execPath, [backendEntry], {
+          cwd: REPO_ROOT,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: {
+            ...process.env,
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            SQLITE_PATH: tmpDb,
+            SERVE_STATIC_WEB: 'true',
+            SERVER_ACCESS_TOKEN: '',
+            DISCORD_BOT_TOKEN: '',
+            NODE_ENV: 'production',
+          },
         });
-        assert(
-          Array.isArray(chatSuggestions?.suggestions) && chatSuggestions.suggestions.length > 0,
-          '/api/chat/suggestions returned empty suggestions',
-        );
 
-        await probeWebSocket(wsUrl);
+        const captureLog = (chunk) => {
+          childState.logs.push(chunk.toString('utf8'));
+          if (childState.logs.length > 80) childState.logs.shift();
+        };
+        child.stdout?.on('data', captureLog);
+        child.stderr?.on('data', captureLog);
+        child.on('exit', (code) => {
+          childState.exited = true;
+          childState.code = code;
+        });
 
-        return `12 REST endpoints + WS /ws verified on port ${port}`;
-      } finally {
-        await stopChildProcess(child, childState);
-      }
-    });
+        try {
+          const health = await waitForHealth(baseUrl, childState);
+          assert(health?.ok === true, '/api/health ok !== true');
+          assert(health?.dbOk === true, '/api/health dbOk !== true');
+
+          // Static PWA single-process delivery
+          const htmlRes = await fetch(`${baseUrl}/`, {
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert(htmlRes.ok, `GET / static PWA failed with HTTP ${htmlRes.status}`);
+          const htmlText = await htmlRes.text();
+          assert(
+            htmlText.toLowerCase().includes('<!doctype html'),
+            'GET / did not return SPA index.html',
+          );
+
+          // Server telemetry & Gemini quota
+          const serverHealth = await fetchJson(`${baseUrl}/api/server/health`);
+          assert(serverHealth?.ok === true, '/api/server/health ok !== true');
+          assert(
+            typeof serverHealth?.memoryRssBytes === 'number',
+            '/api/server/health missing memoryRssBytes',
+          );
+          const quota = await fetchJson(`${baseUrl}/api/server/quota`);
+          assert(
+            typeof quota?.datePt === 'string' && quota.triageCapDaily > 0,
+            '/api/server/quota invalid',
+          );
+
+          // Single-owner settings, watchlist, portfolio, topics, blocklist
+          const settings = await fetchJson(`${baseUrl}/api/settings`);
+          assert(
+            typeof settings?.discordAlertProfile === 'string',
+            '/api/settings missing discordAlertProfile',
+          );
+
+          const watchlist = await fetchJson(`${baseUrl}/api/watchlist`);
+          const wlItems = Array.isArray(watchlist)
+            ? watchlist
+            : watchlist?.items ?? [];
+          assert(
+            wlItems.length >= 12,
+            `/api/watchlist expected >= 12 Top 12 items, got ${wlItems.length}`,
+          );
+
+          const portfolio = await fetchJson(`${baseUrl}/api/portfolio`);
+          assert(
+            Array.isArray(portfolio?.positions),
+            '/api/portfolio missing positions array',
+          );
+
+          // Macro, Calendar, Triage, Smart Money 8-K, Entity Search
+          const macro = await fetchJson(`${baseUrl}/api/macro`);
+          assert(
+            typeof macro?.provenance === 'string',
+            '/api/macro missing provenance',
+          );
+
+          const calendar = await fetchJson(`${baseUrl}/api/calendar?daysAhead=180`);
+          assert(
+            Array.isArray(calendar?.events) && calendar.events.length > 0,
+            '/api/calendar returned 0 macro events',
+          );
+
+          const triage = await fetchJson(`${baseUrl}/api/triage/feed`);
+          assert(Array.isArray(triage?.items), '/api/triage/feed missing items');
+
+          const sec8k = await fetchJson(`${baseUrl}/api/smart-money/8k`);
+          assert(Array.isArray(sec8k?.events), '/api/smart-money/8k missing events');
+
+          const search = await fetchJson(`${baseUrl}/api/search?q=Jensen`);
+          assert(
+            Array.isArray(search?.executives) && search.executives.length > 0,
+            '/api/search?q=Jensen missing executive matches',
+          );
+
+          // Verify V1 dead routes are genuinely gone (404)
+          const deadProj = await fetch(`${baseUrl}/api/projections/NVDA`);
+          assert(deadProj.status === 404, 'Removed /api/projections should 404');
+          const deadCong = await fetch(`${baseUrl}/api/smart-money/congress`);
+          assert(
+            deadCong.status === 404,
+            'Removed /api/smart-money/congress should 404',
+          );
+
+          await probeWebSocket(wsUrl);
+          const dbInfo = inspectV2Tables(tmpDb);
+
+          return `Single-process PWA + 12 V2 API endpoints + WS /ws + ${dbInfo.tablesCount} SQLite tables verified on 127.0.0.1:${port}`;
+        } finally {
+          await stopChildProcess(child, childState);
+          for (const suffix of ['', '-wal', '-shm']) {
+            try {
+              fs.unlinkSync(`${tmpDb}${suffix}`);
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        }
+      },
+    );
   } finally {
     const totalMs = performance.now() - suiteStart;
     const divider = '─'.repeat(72);
     console.log(`\n${divider}`);
-    console.log('  MERIDIAN SMOKE SUITE SUMMARY');
+    console.log('  MERIDIAN V2 SMOKE SUITE SUMMARY');
     console.log(divider);
     for (const step of steps) {
       const tag = step.ok ? 'PASS' : 'FAIL';

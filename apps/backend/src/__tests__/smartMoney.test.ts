@@ -1,6 +1,6 @@
-import { EventEmitter } from 'node:events';
 import { IncomingMessage, ServerResponse } from 'node:http';
-import { Socket } from 'node:net';
+import type { Socket } from 'node:net';
+import { PassThrough } from 'node:stream';
 import {
   FUNDS,
   getTickerProfile,
@@ -183,13 +183,10 @@ async function invokeExpressGet(
   url: string,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   return new Promise((resolve, reject) => {
-    const socket = new EventEmitter() as unknown as Socket;
+    const socket = new PassThrough() as unknown as Socket & PassThrough;
     Object.assign(socket, {
-      writable: true,
-      readable: true,
       remoteAddress: '127.0.0.1',
-      destroy() {},
-      end() {},
+      encrypted: false,
     });
 
     const req = new IncomingMessage(socket);
@@ -201,38 +198,49 @@ async function invokeExpressGet(
     const chunks: Buffer[] = [];
     const origWrite = res.write.bind(res);
     const origEnd = res.end.bind(res);
+    res.assignSocket(socket);
+
+    const record = (chunk: unknown): void => {
+      if (chunk === undefined || chunk === null) return;
+      chunks.push(
+        Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8'),
+      );
+    };
 
     res.write = ((chunk: unknown, ...rest: unknown[]) => {
-      if (chunk) {
-        chunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
-      }
+      record(chunk);
       return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
     }) as typeof res.write;
 
     res.end = ((chunk?: unknown, ...rest: unknown[]) => {
-      if (chunk && typeof chunk !== 'function') {
-        chunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
+      if (typeof chunk !== 'function') record(chunk);
+      const out = (origEnd as (...args: unknown[]) => typeof res)(
+        chunk,
+        ...rest,
+      );
+      const rawText = Buffer.concat(chunks).toString('utf8');
+      const headerEnd = rawText.indexOf('\r\n\r\n');
+      const bodyText =
+        rawText.startsWith('HTTP/1.1 ') && headerEnd >= 0
+          ? rawText.slice(headerEnd + 4)
+          : rawText;
+      let parsed: Record<string, unknown> = {};
+      if (bodyText.trim().startsWith('{') || bodyText.trim().startsWith('[')) {
+        try {
+          parsed = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          parsed = { raw: bodyText };
+        }
       }
-      return (origEnd as (...args: unknown[]) => typeof res)(chunk, ...rest);
+      resolve({ status: res.statusCode, body: parsed });
+      return out;
     }) as typeof res.end;
 
-    res.on('finish', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      try {
-        resolve({
-          status: res.statusCode,
-          body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {},
-        });
-      } catch (err) {
-        reject(err);
-      }
-    });
-
+    res.on('error', reject);
     app(req, res);
+    queueMicrotask(() => {
+      req.push(null);
+    });
   });
 }
 
