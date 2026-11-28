@@ -219,9 +219,13 @@ else
   log "No existing SQLite DB at ${SQLITE_PATH}; skipping pre-deploy backup."
 fi
 
-# 5. Install workspace dependencies (use npm install so Linux native optional deps resolve cleanly even when lockfile was updated on Windows)
+# 5. Install workspace dependencies (bypass Windows-generated lockfile optional-dep bug npm/cli#4828)
 log "Installing workspace dependencies..."
-NODE_ENV=development npm install --include=dev --no-audit --no-fund
+rm -f "${REPO_DIR}/package-lock.json"
+NODE_ENV=development npm install --no-package-lock --include=dev --no-audit --no-fund
+if [[ -d "${REPO_DIR}/.git" ]]; then
+  git checkout -- package-lock.json 2>/dev/null || true
+fi
 
 # 6. Build all V2 workspaces in dependency order
 log "Building @meridian/shared..."
