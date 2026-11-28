@@ -18,7 +18,7 @@
     "@meridian/shared": "*",
     "@resvg/resvg-js": "^2.6.2",
     "cors": "^2.8.5",
-    "discord.js": "^14.18.0",
+    "discord.js": "^14.28.1",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
