@@ -104,7 +104,7 @@ export interface CreatedApp {
   close: () => Promise<void>;
 }
 
-function isOriginAllowed(
+export function isOriginAllowed(
   origin: string | undefined,
   allowedOrigins: readonly string[],
   publicBaseUrl?: string,
@@ -113,8 +113,16 @@ function isOriginAllowed(
   if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
     return true;
   }
-  if (publicBaseUrl && origin.startsWith(publicBaseUrl.replace(/\/+$/, ''))) {
-    return true;
+  if (publicBaseUrl) {
+    try {
+      const expectedOrigin = new URL(publicBaseUrl).origin.toLowerCase();
+      const requestOrigin = new URL(origin).origin.toLowerCase();
+      if (requestOrigin === expectedOrigin) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed origin or publicBaseUrl
+    }
   }
   if (
     origin.startsWith('http://localhost:') ||
@@ -125,7 +133,7 @@ function isOriginAllowed(
       origin,
     ) ||
     /^https?:\/\/[a-z0-9-]+\.(local|lan|home)(?::\d+)?$/i.test(origin) ||
-    /^https?:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d+)?$/i.test(origin)
+    /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d+)?$/i.test(origin)
   ) {
     return true;
   }
@@ -685,7 +693,7 @@ export async function createApp(
 
   // 7. Express Application & Middleware
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', 'loopback');
 
   app.use(
     helmet({
@@ -807,9 +815,20 @@ export async function createApp(
       express.static(webDistDir, {
         index: false,
         maxAge: '10m',
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
       }),
     );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(webIndexHtml);
     });
   }

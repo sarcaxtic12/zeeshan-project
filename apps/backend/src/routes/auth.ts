@@ -49,7 +49,7 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
 }
 
 function isHttpsRequest(req: Request): boolean {
-  return Boolean(req.secure || req.header('x-forwarded-proto') === 'https');
+  return Boolean(req.secure);
 }
 
 function setSessionCookie(
@@ -64,10 +64,11 @@ function setSessionCookie(
   );
 }
 
-function clearSessionCookie(res: Response): void {
+function clearSessionCookie(req: Request, res: Response): void {
+  const secureAttr = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureAttr}`,
   );
 }
 
@@ -113,6 +114,11 @@ export interface AuthRouterDeps {
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
   const { storage } = deps;
+
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   router.get('/me', (req, res) => {
     const payload: AuthSessionResponse = {
@@ -245,7 +251,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         }
       }
 
-      clearSessionCookie(res);
+      clearSessionCookie(req, res);
       const payload: AuthSessionResponse = {
         authenticated: false,
         user: null,

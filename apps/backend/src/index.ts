@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createApp } from './app.js';
+import { createApp, isOriginAllowed } from './app.js';
 import { config } from './config.js';
 import type { MarketSchedulerHandle } from './pipelines/market/scheduler.js';
 
@@ -13,6 +13,17 @@ async function main(): Promise<void> {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname !== '/ws') {
+        socket.destroy();
+        return;
+      }
+      if (
+        !isOriginAllowed(
+          req.headers.origin,
+          config.corsOrigins,
+          config.publicBaseUrl,
+        )
+      ) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }

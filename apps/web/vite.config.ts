@@ -15,7 +15,7 @@ export default defineConfig({
         name: 'Meridian V2 — Personal Market Intelligence & News Sentinel',
         short_name: 'Meridian',
         description:
-          'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and Liquid Glass PWA.',
+          'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and installable PWA.',
         theme_color: '#F6F8FB',
         background_color: '#F6F8FB',
         display: 'standalone',
@@ -50,9 +50,30 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/') &&
-              !url.pathname.startsWith('/api/stream') &&
-              !url.pathname.startsWith('/api/chat/stream'),
+              url.pathname.startsWith('/api/auth/') ||
+              url.pathname.startsWith('/api/unlock/') ||
+              url.pathname === '/api/health' ||
+              url.pathname.startsWith('/api/server/') ||
+              url.pathname.startsWith('/api/stream') ||
+              url.pathname.startsWith('/api/chat/stream') ||
+              url.pathname.startsWith('/api/settings') ||
+              url.pathname.startsWith('/api/watchlist') ||
+              url.pathname.startsWith('/api/portfolio') ||
+              url.pathname.startsWith('/api/alerts') ||
+              url.pathname.startsWith('/api/topics') ||
+              url.pathname.startsWith('/api/noise-blocklist'),
+            handler: 'NetworkOnly',
+          },
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/market/') ||
+              url.pathname === '/api/macro' ||
+              url.pathname.startsWith('/api/calendar') ||
+              url.pathname.startsWith('/api/news') ||
+              url.pathname.startsWith('/api/sentiment/') ||
+              url.pathname.startsWith('/api/triage/') ||
+              url.pathname.startsWith('/api/smart-money/') ||
+              url.pathname.startsWith('/api/search'),
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'meridian-v2-api-cache',

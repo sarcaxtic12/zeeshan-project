@@ -1,8 +1,8 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.3.0` (auto-bumped by CI/CD on every push to `master`)
+> **Current App Version:** `v0.4.0` (auto-bumped by CI/CD on every push to `master`)
 > **Last Updated:** `2026-11-28`
-> **Handbook facts last verified against code:** `2026-11-28` (`v0.3.0`)
+> **Handbook facts last verified against code:** `2026-11-28` (`v0.4.0`)
 > **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
 
@@ -128,7 +128,7 @@ Root uses npm workspaces (`package.json`, Node `>= 22.0.0`, npm `>= 10.0.0`):
 | `apps/backend/` | `@meridian/backend` | Express REST API, WebSocket/SSE hub, `node:sqlite` WAL storage, in-memory cache, free market/FX/RSS/SEC adapters, 3-stage Critical News Funnel, Gemini quota governor & Research AI chat, optional Discord bot, backfill/backup CLI scripts. |
 | `apps/web/` | `@meridian/web` | React 18 + Vite 6 + Tailwind CSS + `vite-plugin-pwa` frontend. Flat 2D pill-shaped UI, dual USD/CAD pricing, interactive SVG charts, Bubble Market Map, Research AI slide-over sheet, Command Palette (`Ctrl/Cmd+K`). |
 | `scripts/` | — | `auto-version.mjs` (automatic semantic versioner for CI/CD), `smoke.mjs` (E2E backend smoke test), `quickstart.mjs`. |
-| `ops/` | — | `deploy-ubuntu.sh` (idempotent Ubuntu build/backup/systemd reload script), `meridian.service` (systemd unit with coexistence resource caps), `setup-github-runner.sh` (GitHub self-hosted runner + scoped sudoers bootstrap), `ecosystem.config.cjs`, `install-windows-task.ps1`. |
+| `ops/` | — | `deploy-ubuntu.sh` (idempotent Ubuntu build/backup/systemd reload script), `setup-tailscale-remote.sh` (idempotent private Tailscale Serve `:8443` HTTPS, UFW `tailscale0`, & 24/7 laptop power-hardening script), `meridian.service` (systemd unit with coexistence resource caps), `setup-github-runner.sh` (GitHub self-hosted runner + scoped sudoers bootstrap), `ecosystem.config.cjs`, `install-windows-task.ps1`. |
 | `.github/workflows/` | — | `ci.yml` — full 3-stage CI/CD pipeline (`ci` → `release` auto-version → `deploy` on `labserver`). |
 
 ---
@@ -168,9 +168,9 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
    - `GeminiQuotaGovernor` (`ai/quotaGovernor.ts`).
    - External adapters: Market (Yahoo v8 + optional Finnhub), FX (Bank of Canada Valet → Open ER → Yahoo FX), News (Google News RSS + PR Newswire RSS + optional Finnhub + StockTwits social sentiment), SEC EDGAR (rate-limited to <= 10 req/s).
    - Services: `OwnerStateService`, `MarketService`, `CalendarService`, `NewsService`, `TriagePipeline`, `SmartMoneyService`, `ChatService`, `DiscordBotService`.
-   - Express middleware: `helmet` (`hsts: false`, `crossOriginOpenerPolicy: false`, `crossOriginResourcePolicy: false`, `contentSecurityPolicy: false` so HTTP LAN & mobile Chrome work cleanly without forced HTTPS), `cors` (`isOriginAllowed` allows `localhost`, `127.0.0.1`, RFC-1918 private LAN IPs `10.x.x.x` / `192.168.x.x` / `172.16-31.x.x`, `.local`/`.lan`/`.home`, and `*.ts.net`), `express.json`, rate limiting, optional `createAccessGateMiddleware(cfg)` (ONLY active when `SERVER_ACCESS_TOKEN` is set!).
+   - Express middleware: `trust proxy: 'loopback'` (so `req.secure` / `X-Forwarded-Proto` is trusted ONLY from local loopback proxies like Tailscale Serve, never spoofable by direct LAN clients), `helmet` (`hsts: false`, `crossOriginOpenerPolicy: false`, `crossOriginResourcePolicy: false`, `contentSecurityPolicy: false` so HTTP LAN & mobile Chrome work cleanly without forced HTTPS), `cors` (`isOriginAllowed` allows `localhost`, `127.0.0.1`, RFC-1918 private LAN IPs `10.x.x.x` / `192.168.x.x` / `172.16-31.x.x`, `.local`/`.lan`/`.home`, exact `PUBLIC_BASE_URL` origin, and HTTPS-only `https://*.ts.net`), `express.json`, rate limiting, optional `createAccessGateMiddleware(cfg)` (ONLY active when `SERVER_ACCESS_TOKEN` is set!), `Cache-Control: no-store` on `/api/auth/*` and `/api/unlock/*`, and `Cache-Control: no-cache` on `sw.js`, `registerSW.js`, `manifest.webmanifest`, and SPA fallback `index.html`.
    - Mounts all REST routers + `/api/health` + `/api/stream` (SSE) + static `apps/web/dist` SPA fallback (when `SERVE_STATIC_WEB !== 'false'`).
-3. `index.ts` attaches HTTP `upgrade` handler strictly for pathname `/ws`, binds `server.listen(config.port, config.host)`, starts optional Discord bot (non-blocking), calls `created.bootstrap()` (seeds initial quotes, macro, news, SEC feeds), and launches `created.startSchedulers()`.
+3. `index.ts` attaches HTTP `upgrade` handler strictly for pathname `/ws` with `isOriginAllowed()` origin validation (`403 Forbidden` on disallowed `Origin`), binds `server.listen(config.port, config.host)`, starts optional Discord bot (non-blocking), calls `created.bootstrap()` (seeds initial quotes, macro, news, SEC feeds), and launches `created.startSchedulers()`.
 4. Graceful shutdown on `SIGINT` / `SIGTERM`: stops scheduler, closes WS/Discord/SQLite cleanly with a 3s force-exit timeout.
 
 ### 4.2 Environment Variables (`apps/backend/src/config.ts`)
@@ -319,7 +319,7 @@ When `useAuth().isAuthenticated` is `false`, `App.tsx` gates the workspace behin
 - **`apps/web/src/lib/contextBus.tsx`**:
   - Tracks current screen context (`route`, `activeSymbol`, `chartRange`, `quote`, `portfolioSummary`, `quotaRemaining`) and feeds it into `ChatWidget.tsx` so the Research AI always knows what the user is looking at, plus handles citation deep-link navigation.
 - **PWA Service Worker (`vite-plugin-pwa`, `apps/web/vite.config.ts`):**
-  - Generates `dist/sw.js` precaching built assets. **Bug-tracing note:** After deploying a new frontend build, an already-open browser tab may briefly serve cached assets from the old Service Worker until reloaded once.
+  - Generates `dist/sw.js` precaching built assets, with Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/chat/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** After deploying a new frontend build, an already-open browser tab may briefly serve cached assets from the old Service Worker until reloaded once.
 
 ---
 
@@ -469,19 +469,29 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
 - **GitHub Actions Self-Hosted Runner:** `/home/hyder/actions-runner` (v2.338.2, name `labserver-meridian`, labels `self-hosted,Linux,X64,meridian-laptop`).
 
 ### 9.4 Systemd Services, Power-Loss Auto-Recovery & Networking
-- **Meridian Service:** `/etc/systemd/system/meridian.service` — `enabled`, `WantedBy=multi-user.target`, `After=network-online.target`, `Restart=on-failure`, `RestartSec=5`, `MemoryHigh=300M`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`.
+- **Meridian Service:** `/etc/systemd/system/meridian.service` — `enabled`, `WantedBy=multi-user.target`, `After=network-online.target tailscaled.service`, `Restart=on-failure`, `RestartSec=5`, `MemoryHigh=300M`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`.
 - **GitHub Runner Service:** `/etc/systemd/system/actions.runner.sarcaxtic12-zeeshan-project.labserver-meridian.service` — `enabled`, runs as `hyder` (~1.5 MB idle RAM).
-- **Sudden Power Loss Behavior:** Once Ubuntu boots back up, **both** services auto-start without login, and SQLite WAL mode protects `./data/meridian.db` from corruption. *(Hardware note: automatic power-on after full battery drain depends on BIOS "Restore on AC Power Loss → Power On".)*
-- **Home LAN Access (Windows & Android):**
-  - URL: `http://10.0.0.180:4100`
-  - Requires UFW LAN rule on `labserver`: `sudo ufw allow from 10.0.0.0/24 to any port 4100 proto tcp`
-  - Android Chrome: open `http://10.0.0.180:4100` → `⋮` → **Add to Home screen**.
-  - Optional future upgrades: DHCP static reservation for `10.0.0.180`, Pi-hole Local DNS (`meridian.home`), or Tailscale Serve (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`) for encrypted off-network PWA access.
+- **24/7 Laptop Reliability & Power-Loss Recovery (`ops/setup-tailscale-remote.sh`):**
+  - Once Ubuntu boots back up, `tailscaled.service`, `meridian.service`, and the GitHub runner auto-start without login, and SQLite WAL mode protects `./data/meridian.db` from corruption. *(Hardware note: automatic power-on after full battery drain depends on BIOS "Restore on AC Power Loss → Power On".)*
+  - `setup-tailscale-remote.sh` hardens `labserver` for 24/7 headless operation: `/etc/systemd/logind.conf.d/99-meridian-24x7.conf` (`HandleLidSwitch=ignore`, `HandleLidSwitchExternalPower=ignore`, `HandleLidSwitchDocked=ignore`, `IdleAction=ignore`), masked `sleep.target`/`suspend.target`/`hibernate.target`/`hybrid-sleep.target`, and `/etc/modprobe.d/iwlwifi-24x7.conf` (`options iwlwifi power_save=0`, `options iwlmvm power_scheme=1`) so closed-lid Wi-Fi never sleeps.
+- **Side-by-Side Access (Home LAN HTTP + Private Remote Tailscale HTTPS):**
+  - **Home LAN HTTP:** `http://10.0.0.180:4100` (requires UFW LAN rule `sudo ufw allow from 10.0.0.0/24 to any port 4100 proto tcp`; `hsts: false` and dynamic `req.secure` cookie flags keep HTTP LAN working cleanly without breaking HTTPS).
+  - **Private Remote HTTPS ($0/month, personal tailnet devices only):**
+    - Provisioned via `sudo bash ~/meridian/ops/setup-tailscale-remote.sh` using `tailscale serve --bg --https=8443 http://127.0.0.1:4100` (with `tailscale funnel --https=8443 off`).
+    - Terminates automatic Let's Encrypt TLS on `:8443` (`https://<node>.<tailnet>.ts.net:8443`) without touching Pi-hole's `:443`/`:80`/`:53` or SSH `:4422`.
+    - Proxies both HTTPS REST requests (`X-Forwarded-Proto: https` trusted via `trust proxy: 'loopback'` so `meridian_session` gets `; Secure`) and realtime WebSockets (`wss://.../ws`).
+    - Sets `PUBLIC_BASE_URL` in `/home/hyder/meridian/.env` and configures UFW rules on `tailscale0` (`8443/tcp`, `4422/tcp`) + `41641/udp` without modifying existing Pi-hole/Samba/LAN/Docker rules.
+    - **Tailscale Admin Console Checklist:** Enable **MagicDNS** & **HTTPS Certificates** (`login.tailscale.com/admin/dns`), **Disable Key Expiry** for `labserver` (`login.tailscale.com/admin/machines`), and never enable Funnel.
+  - **PWA Install:** Open the remote HTTPS URL (or LAN URL on Android) → browser menu → **Install app** / **Add to Home screen**.
 
 ### 9.5 Quick Server Diagnostics & Operations Commands
 ```bash
 # Check live health & version on labserver
 curl -fsS http://127.0.0.1:4100/api/health
+
+# Check Tailscale & private Serve status (confirm Funnel is NOT enabled)
+tailscale status
+tailscale serve status
 
 # Service status & live logs
 systemctl status meridian.service --no-pager
@@ -547,9 +557,9 @@ npm run start:server
 Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
 ```
 
-**Test Suites (101 total passing):**
+**Test Suites (103 total passing):**
 - `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (48 tests): `auth.test.ts` (5), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
+- `@meridian/backend` (50 tests): `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
 - `@meridian/web` (33 tests): `auth.test.tsx` (4), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (3 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
 
 ---
@@ -580,11 +590,19 @@ Record notable external documentation checks, API limit verifications, or best-p
 `- YYYY-MM-DD — topic — finding — source URL — decision`
 
 - `2026-11-28` — `handbook restructure` — `No external research needed; added official documentation starting points (§7) and research-first workflow (§0.3) for future feature/dependency work.` — `N/A` — `Added §7, §13, and §14 to AI_PROJECT_HANDBOOK.md.`
+- `2026-11-28` — `Tailscale Serve private HTTPS & key expiry` — `tailscale serve --bg --https=8443 proxies HTTPS + WebSockets cleanly over loopback with X-Forwarded-Proto: https and automated *.ts.net Let's Encrypt certs without conflicting with Pi-hole on :443; MagicDNS + HTTPS Certificates must be enabled in Tailscale DNS admin, Funnel kept OFF, and key expiry disabled on server machines to avoid 180-day lockouts.` — `https://tailscale.com/kb/1312/serve · https://tailscale.com/kb/1028/key-expiry` — `Adopted Tailscale Serve :8443 -> http://127.0.0.1:4100 via ops/setup-tailscale-remote.sh.`
+- `2026-11-28` — `Express trust proxy security` — `Setting trust proxy to 'loopback' trusts X-Forwarded-Proto/For strictly from local proxies (127.0.0.1/::1) and prevents direct LAN clients from spoofing X-Forwarded-Proto: https to trigger Secure cookies over HTTP.` — `https://expressjs.com/en/guide/behind-proxies.html` — `Changed app.set('trust proxy', 1) to 'loopback' and relied strictly on req.secure in auth.ts and owner.ts.`
+- `2026-11-28` — `Ubuntu 24.04 laptop 24/7 power & Wi-Fi reliability` — `systemd-logind drop-in (HandleLidSwitch*=ignore, IdleAction=ignore), masking sleep/suspend/hibernate/hybrid-sleep targets, and modprobe iwlwifi/iwlmvm power-save overrides keep headless Ubuntu laptops awake on AC with lid closed without dropping Wi-Fi.` — `https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html` — `Automated persistent 24/7 power hardening in ops/setup-tailscale-remote.sh.`
 
 ---
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
+- **`2026-11-28` (`v0.4.0` → next release, remote HTTPS & 24/7 hardening):**
+  - Hardened backend proxy, cookie, CORS, WebSocket, and PWA caching (`apps/backend/src/app.ts`, `index.ts`, `routes/auth.ts`, `routes/owner.ts`): switched Express `trust proxy` to `'loopback'`, relied strictly on `req.secure` (blocking `X-Forwarded-Proto` spoofing from LAN clients while issuing `; Secure` cookies over Tailscale Serve HTTPS), preserved `; Secure` on logout cookie clearing, added `Cache-Control: no-store` on `/api/auth/*` and `/api/unlock/*`, tightened `isOriginAllowed()` to exact `PUBLIC_BASE_URL` origin equality and HTTPS-only `https://*.ts.net`, enforced origin validation on `/ws` WebSocket upgrades (`403` on disallowed `Origin`), and set `Cache-Control: no-cache` on `sw.js`/`registerSW.js`/`manifest.webmanifest`/SPA fallback.
+  - Updated `apps/web/vite.config.ts` Workbox `runtimeCaching` so `/api/auth/*`, `/api/unlock/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/chat/stream`, and user-scoped endpoints (`/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, `/api/noise-blocklist`) always use `NetworkOnly` over HTTPS PWA instead of `StaleWhileRevalidate`.
+  - Added 2 backend security & proxy tests in `apps/backend/src/__tests__/auth.test.ts` (verifying loopback proxy HTTPS `; Secure` + `no-store`, LAN HTTP spoof resistance, and strict `isOriginAllowed` origin checks).
+  - Added `ops/setup-tailscale-remote.sh` to idempotently install/enable Tailscale, configure private `tailscale serve --bg --https=8443` (Funnel OFF), populate `PUBLIC_BASE_URL`, add UFW `tailscale0` coexistence rules, and harden `labserver` 24/7 lid-close/sleep/Wi-Fi settings. Updated `AI_PROJECT_HANDBOOK.md` (§2, §4.1, §5.3, §9.4–9.5, §11, §14, §15).
 - **`2026-11-28` (`v0.3.0` → next release, CI fix):**
   - Fixed `.github/workflows/ci.yml` (`release` job, `Commit version bump and push tag atomically`) to pass `TARGET_BRANCH`, `RELEASE_VERSION`, `RELEASE_TAG`, `RELEASE_BUMP`, and `RELEASE_REASON` via `env:` instead of interpolating `${{ steps.bump.outputs.* }}` directly into bash double quotes, preventing bash syntax errors when commit subjects contain double quotes or parentheses.
 - **`2026-11-28` (`v0.2.2` + local accounts):**

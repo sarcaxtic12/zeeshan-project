@@ -14,7 +14,7 @@ import {
   type PortfolioSummary,
   type WatchlistItem,
 } from '@meridian/shared';
-import { createApp } from '../app.js';
+import { createApp, isOriginAllowed } from '../app.js';
 import { createMarketDataAdapter } from '../adapters/market/index.js';
 import { loadConfig, type AppConfig } from '../config.js';
 import { hashSessionToken, SESSION_COOKIE_NAME } from '../routes/auth.js';
@@ -48,6 +48,7 @@ async function dispatchExpress<T = Record<string, unknown>>(
     path: string;
     headers?: Record<string, string>;
     body?: unknown;
+    remoteAddress?: string;
   },
 ): Promise<{
   status: number;
@@ -58,7 +59,7 @@ async function dispatchExpress<T = Record<string, unknown>>(
   return await new Promise((resolve, reject) => {
     const socket = new PassThrough() as unknown as Socket & PassThrough;
     Object.assign(socket, {
-      remoteAddress: '127.0.0.1',
+      remoteAddress: opts.remoteAddress ?? '127.0.0.1',
       encrypted: false,
     });
 
@@ -654,5 +655,132 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(await storage.getCustomWatchTopics(freshUser.id)).toEqual([]);
     expect(await storage.getAlertRules(undefined, freshUser.id)).toEqual([]);
     expect(await storage.getAlertEvents(100, freshUser.id)).toEqual([]);
+  });
+
+  it('sets Secure + Cache-Control: no-store for loopback reverse-proxy HTTPS, omits Secure for direct LAN HTTP even with spoofed X-Forwarded-Proto', async () => {
+    const created = await createApp({
+      config: makeTestConfig(),
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+    cleanups.push(() => created.close());
+
+    // 1. Loopback proxy (e.g., Tailscale Serve on 127.0.0.1) forwarding HTTPS
+    const proxyReg = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/register',
+      remoteAddress: '127.0.0.1',
+      headers: { 'X-Forwarded-Proto': 'https' },
+      body: { username: 'proxy_user' },
+    });
+    expect(proxyReg.status).toBe(201);
+    expect(proxyReg.headers['cache-control']).toBe('no-store');
+    const proxyRegCookie = extractSessionCookiePair(proxyReg.headers);
+    expect(proxyRegCookie.fullHeader).toContain('HttpOnly');
+    expect(proxyRegCookie.fullHeader).toContain('SameSite=Lax');
+    expect(proxyRegCookie.fullHeader).toContain('; Secure');
+
+    const proxyLogin = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'X-Forwarded-Proto': 'https' },
+      body: { username: 'proxy_user' },
+    });
+    expect(proxyLogin.status).toBe(200);
+    expect(proxyLogin.headers['cache-control']).toBe('no-store');
+    const proxyLoginCookie = extractSessionCookiePair(proxyLogin.headers);
+    expect(proxyLoginCookie.fullHeader).toContain('; Secure');
+
+    const proxyLogout = await dispatchExpress<AuthSessionResponse>(
+      created.app,
+      {
+        method: 'POST',
+        path: '/api/auth/logout',
+        remoteAddress: '127.0.0.1',
+        headers: {
+          Cookie: proxyLoginCookie.cookiePair,
+          'X-Forwarded-Proto': 'https',
+        },
+      },
+    );
+    expect(proxyLogout.status).toBe(200);
+    expect(proxyLogout.headers['cache-control']).toBe('no-store');
+    const proxyLogoutHeader = getSetCookieHeader(proxyLogout.headers);
+    expect(proxyLogoutHeader).toContain('Max-Age=0');
+    expect(proxyLogoutHeader).toContain('; Secure');
+
+    // 2. Direct LAN HTTP client (10.0.0.55) with spoofed X-Forwarded-Proto must NOT get Secure cookie
+    const lanLogin = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      remoteAddress: '10.0.0.55',
+      headers: { 'X-Forwarded-Proto': 'https' },
+      body: { username: 'proxy_user' },
+    });
+    expect(lanLogin.status).toBe(200);
+    const lanLoginCookie = extractSessionCookiePair(lanLogin.headers);
+    expect(lanLoginCookie.fullHeader).toContain('HttpOnly');
+    expect(lanLoginCookie.fullHeader).toContain('SameSite=Lax');
+    expect(lanLoginCookie.fullHeader).not.toContain('; Secure');
+
+    const lanMe = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'GET',
+      path: '/api/auth/me',
+      remoteAddress: '10.0.0.55',
+      headers: { Cookie: lanLoginCookie.cookiePair },
+    });
+    expect(lanMe.status).toBe(200);
+    expect(lanMe.headers['cache-control']).toBe('no-store');
+    expect(lanMe.body.authenticated).toBe(true);
+  });
+
+  it('validates CORS and WebSocket origins strictly without prefix bypasses', () => {
+    const allowed = ['http://127.0.0.1:4100', 'http://localhost:4100'];
+    const publicBaseUrl = 'https://labserver.tail1234.ts.net:8443';
+
+    expect(
+      isOriginAllowed('http://10.0.0.180:4100', allowed, publicBaseUrl),
+    ).toBe(true);
+    expect(
+      isOriginAllowed(
+        'https://labserver.tail1234.ts.net:8443',
+        allowed,
+        publicBaseUrl,
+      ),
+    ).toBe(true);
+    expect(
+      isOriginAllowed(
+        'https://labserver.tail1234.ts.net',
+        allowed,
+        publicBaseUrl,
+      ),
+    ).toBe(true);
+
+    // Rejects prefix bypass, non-HTTPS ts.net, and arbitrary origins
+    expect(
+      isOriginAllowed(
+        'https://labserver.tail1234.ts.net:8443.evil.com',
+        allowed,
+        publicBaseUrl,
+      ),
+    ).toBe(false);
+    expect(
+      isOriginAllowed(
+        'https://labserver.tail1234.ts.net.evil.com',
+        allowed,
+        publicBaseUrl,
+      ),
+    ).toBe(false);
+    expect(
+      isOriginAllowed(
+        'http://labserver.tail1234.ts.net:8443',
+        allowed,
+        publicBaseUrl,
+      ),
+    ).toBe(false);
+    expect(isOriginAllowed('https://evil.com', allowed, publicBaseUrl)).toBe(
+      false,
+    );
   });
 });

@@ -245,6 +245,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
 
   // Optional Single-Passphrase Access Gate
   router.get('/unlock/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const gateEnabled = Boolean(config.serverAccessToken?.trim());
     const status: UnlockStatus = {
       gateEnabled,
@@ -254,6 +255,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
   });
 
   router.post('/unlock', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const secret = config.serverAccessToken?.trim();
     if (!secret) {
       res.json({ gateEnabled: false, unlocked: true } satisfies UnlockStatus);
@@ -278,7 +280,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
 
     const digest = computeCookieDigest(secret);
     const maxAgeSec = 30 * 24 * 60 * 60;
-    const isSecure = Boolean(req.secure || req.header('x-forwarded-proto') === 'https');
+    const isSecure = Boolean(req.secure);
     res.setHeader(
       'Set-Cookie',
       `${UNLOCK_COOKIE_NAME}=${encodeURIComponent(digest)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isSecure ? '; Secure' : ''}`,
@@ -286,10 +288,11 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
     res.json({ gateEnabled: true, unlocked: true } satisfies UnlockStatus);
   });
 
-  router.post('/unlock/logout', (_req, res) => {
+  router.post('/unlock/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Set-Cookie',
-      `${UNLOCK_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      `${UNLOCK_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${req.secure ? '; Secure' : ''}`,
     );
     const gateEnabled = Boolean(config.serverAccessToken?.trim());
     res.json({
