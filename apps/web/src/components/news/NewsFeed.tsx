@@ -196,7 +196,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
         activeSymbol ? `${activeSymbol} news feed` : 'Market news feed'
       }
     >
-      {/* Liquid Glass Filter Toolbar */}
+      {/* Filter Toolbar */}
       <GlassVessel padding="sm">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
@@ -218,10 +218,10 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                     type="button"
                     onClick={() => emitFilters({ sentiment: s })}
                     aria-pressed={active}
-                    className={`min-h-[30px] rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors ${
+                    className={`min-h-[30px] rounded-full px-3 py-1 text-xs capitalize transition-colors ${
                       active
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                        : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {s}

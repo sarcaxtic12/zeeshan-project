@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="en" class="light" data-theme="daylight" data-glass-quality="ultra">
+<html lang="en" class="light" data-theme="daylight">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#EDF2F7" />
+    <meta name="theme-color" content="#f1f5f9" />
     <meta
       name="description"
-      content="Meridian V2 — Personal Market Intelligence Server, Real-Time Critical News Sentinel & Calm Liquid Glass PWA"
+      content="Meridian — Personal Market Intelligence Server & Real-Time Critical News Sentinel PWA"
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -46,16 +46,9 @@
           root.classList.toggle('dark', isDark);
           root.classList.toggle('light', !isDark);
 
-          var reducedMotion =
-            window.matchMedia &&
-            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          if (reducedMotion) {
-            root.setAttribute('data-glass-quality', 'reduced');
-          }
-
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) {
-            meta.setAttribute('content', isDark ? '#191F2B' : '#EDF2F7');
+            meta.setAttribute('content', isDark ? '#141923' : '#f1f5f9');
           }
           var appleStatus = document.querySelector(
             'meta[name="apple-mobile-web-app-status-bar-style"]',

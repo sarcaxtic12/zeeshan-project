@@ -17,6 +17,8 @@
 
 set -euo pipefail
 
+export PATH="${HOME}/.local/node/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SERVICE_TEMPLATE="${REPO_DIR}/ops/meridian.service"

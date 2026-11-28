@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { convertUsdToCad, type CurrencyCode } from '@meridian/shared';
 import { GlassVessel } from '../glass';
@@ -25,6 +25,10 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
   const [amountCurrency, setAmountCurrency] =
     useState<CurrencyCode>(primaryCurrency);
   const [rawInput, setRawInput] = useState<string>('10');
+
+  useEffect(() => {
+    setAmountCurrency(primaryCurrency);
+  }, [primaryCurrency]);
 
   const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1.38;
   const safePriceUsd =
@@ -88,28 +92,30 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
           >
             <button
               type="button"
+              aria-pressed={mode === 'shares'}
               onClick={() => {
                 setMode('shares');
                 setRawInput('10');
               }}
-              className={`rounded-full px-3 py-1 font-medium transition-colors ${
+              className={`rounded-full px-3 py-1 transition-colors ${
                 mode === 'shares'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Shares
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'amount'}
               onClick={() => {
                 setMode('amount');
                 setRawInput('1000');
               }}
-              className={`rounded-full px-3 py-1 font-medium transition-colors ${
+              className={`rounded-full px-3 py-1 transition-colors ${
                 mode === 'amount'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Amount

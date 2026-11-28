@@ -7,10 +7,13 @@ import {
   type Request,
   type Response,
 } from 'express';
-import type {
-  FeedFreshnessEntry,
-  GeminiQuotaStatus,
-  ServerHealthMetrics,
+import {
+  APP_BUILD_SHA,
+  APP_RELEASED_AT,
+  APP_VERSION,
+  type FeedFreshnessEntry,
+  type GeminiQuotaStatus,
+  type ServerHealthMetrics,
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
 import { getNextPacificMidnight, getPacificDateString } from '../ai/quotaGovernor.js';
@@ -103,6 +106,9 @@ export async function collectServerHealthMetrics(
 
   return {
     ok: dbHealth.ok,
+    appVersion: APP_VERSION,
+    buildSha: APP_BUILD_SHA,
+    releasedAt: APP_RELEASED_AT,
     uptimeSec: Math.round(process.uptime()),
     nodeVersion: process.version,
     memoryRssBytes: mem.rss,

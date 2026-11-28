@@ -1,14 +1,37 @@
-name: Meridian CI
+name: Meridian CI/CD
 
 on:
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      bump_level:
+        description: 'Version bump override (auto inspects commits & diff size)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - none
+      skip_deploy:
+        description: 'Run CI & version release only (skip laptop deploy)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: meridian-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  node-ci:
-    name: Typecheck, Build & Test
+  ci:
+    name: Typecheck, Build, Test & Smoke
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(release):')"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,3 +57,113 @@ jobs:
 
       - name: Run unit & integration tests
         run: npm run test
+
+      - name: Run end-to-end smoke test
+        run: npm run smoke
+
+  release:
+    name: Auto-Version & GitHub Release
+    needs: ci
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.event.inputs.bump_level != 'none' &&
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      tag: ${{ steps.bump.outputs.tag }}
+      bump: ${{ steps.bump.outputs.bump }}
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Calculate and apply semantic version bump
+        id: bump
+        run: |
+          OVERRIDE="${{ github.event.inputs.bump_level }}"
+          if [[ -n "$OVERRIDE" && "$OVERRIDE" != "auto" && "$OVERRIDE" != "none" ]]; then
+            node scripts/auto-version.mjs --level "$OVERRIDE" --github-output
+          else
+            node scripts/auto-version.mjs --github-output
+          fi
+
+      - name: Commit version bump and push tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json packages/shared/package.json apps/backend/package.json apps/web/package.json packages/shared/src/version.ts
+          if git diff --cached --quiet; then
+            echo "No version changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(release): v${{ steps.bump.outputs.version }} (${{ steps.bump.outputs.bump }}) [skip ci]"
+          git tag -a "${{ steps.bump.outputs.tag }}" -m "Meridian ${{ steps.bump.outputs.tag }} (${{ steps.bump.outputs.bump }}): ${{ steps.bump.outputs.reason }}"
+          git push origin "HEAD:${{ github.ref_name }}" --follow-tags
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat <<'EOF' > /tmp/release-notes.md
+          ${{ steps.bump.outputs.notes }}
+          EOF
+          gh release create "${{ steps.bump.outputs.tag }}" \
+            --title "Meridian ${{ steps.bump.outputs.tag }}" \
+            --notes-file /tmp/release-notes.md || true
+
+  deploy:
+    name: Deploy to Broken-Laptop Server
+    needs: [ci, release]
+    if: >-
+      always() &&
+      needs.ci.result == 'success' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped') &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+      github.event.inputs.skip_deploy != true
+    runs-on: [self-hosted, meridian-laptop]
+    steps:
+      - name: Pull latest release & rebuild on Ubuntu laptop
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+          DEPLOY_DIR="${MERIDIAN_DEPLOY_DIR:-$HOME/meridian}"
+          if [[ ! -d "$DEPLOY_DIR/.git" ]]; then
+            echo "ERROR: Meridian repo not found at $DEPLOY_DIR"
+            exit 1
+          fi
+          cd "$DEPLOY_DIR"
+          git fetch origin "$TARGET_BRANCH" --tags
+          git checkout "$TARGET_BRANCH"
+          git reset --hard "origin/$TARGET_BRANCH"
+          chmod +x ./ops/deploy-ubuntu.sh
+          ./ops/deploy-ubuntu.sh --no-pull
+
+      - name: Verify live version on /api/health
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+          DEPLOY_DIR="${MERIDIAN_DEPLOY_DIR:-$HOME/meridian}"
+          PORT="$(grep -E '^[[:space:]]*PORT=' "$DEPLOY_DIR/.env" 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d '[:space:]\"'\''' || true)"
+          PORT="${PORT:-4100}"
+          HEALTH_JSON="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/health")"
+          echo "Live server health: $HEALTH_JSON"
+          echo "### Deployed Meridian v${{ needs.release.outputs.version || 'latest' }} to laptop server" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          echo "$HEALTH_JSON" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

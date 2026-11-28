@@ -121,7 +121,7 @@ export const FundProfilePage: React.FC = () => {
     fund.provenance ?? (holdings.length > 0 ? 'live' : 'unavailable');
 
   return (
-    <div className="space-y-5 animate-enter">
+    <div className="space-y-5">
       {/* Breadcrumb */}
       <div>
         <GlassButton

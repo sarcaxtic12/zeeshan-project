@@ -1,26 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  AmbientMistCanvas,
-  GlassFilterDefs,
-  LiquidGlassEngine,
-  QualityTierController,
-  SPRING_PRESETS,
-  computeDropletDeformation,
-  computeFresnelEdgeOpacity,
-  computeSurfaceOptics,
-  contrastRatio,
-  createSpringState,
-  getDampingRatio,
-  liquidGlassEngine,
-  qualityTierController,
-  resolveGlassContrast,
-  simulateSpring,
-  stepSpring,
-} from '../engine/liquidGlass';
 import {
   BubbleMarketMap,
   GlassBadge,
@@ -170,345 +152,21 @@ const SAMPLE_MARKET_BUBBLES: BubbleMarketItem[] = [
   },
 ];
 
-function mockMatchMedia(prefersReducedMotion = false) {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes('prefers-reduced-motion')
-        ? prefersReducedMotion
-        : false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-}
-
-describe('Meridian V2 — Custom Native Liquid Glass Mini-Engine & Organic Glass UI', () => {
+describe('Meridian Flat 2D Pill UI & BubbleMarketMap', () => {
   beforeEach(() => {
     try {
       localStorage?.clear?.();
     } catch {
       // ignore when node --no-experimental-webstorage is not active
     }
-    mockMatchMedia(false);
-    Object.defineProperty(document, 'hidden', {
-      configurable: true,
-      get: () => false,
-    });
-    qualityTierController.resetForTests({
-      preference: 'auto',
-      prefersReducedMotion: false,
-      initialAutoTier: 'ultra',
-    });
-    liquidGlassEngine.resetForTests();
   });
 
   afterEach(() => {
     cleanup();
-    liquidGlassEngine.resetForTests();
     vi.restoreAllMocks();
   });
 
-  describe('Damped Harmonic Oscillator (spring.ts)', () => {
-    it('converges all 4 presets (droplet, vessel, snappy, sheet) to exact target and settles cleanly', () => {
-      const presets = ['droplet', 'vessel', 'snappy', 'sheet'] as const;
-
-      for (const preset of presets) {
-        expect(SPRING_PRESETS[preset]).toBeDefined();
-        const trajectory = simulateSpring(0, 100, preset, 1.5, 1 / 60);
-        const finalState = trajectory[trajectory.length - 1];
-
-        expect(finalState.settled).toBe(true);
-        expect(finalState.position).toBe(100);
-        expect(finalState.velocity).toBe(0);
-      }
-    });
-
-    it('produces underdamped liquid overshoot for droplet preset before settling at target', () => {
-      const zeta = getDampingRatio('droplet');
-      expect(zeta).toBeLessThan(1);
-
-      const frames = simulateSpring(0, 100, 'droplet', 1.2, 1 / 120);
-      const maxPosition = Math.max(...frames.map((f) => f.position));
-
-      // Underdamped oscillator must overshoot 100 before settling back to 100
-      expect(maxPosition).toBeGreaterThan(101.5);
-      const last = frames[frames.length - 1];
-      expect(last.settled).toBe(true);
-      expect(last.position).toBe(100);
-      expect(last.velocity).toBe(0);
-    });
-
-    it('remains numerically stable via RK4 sub-stepping even under large frame dt spikes', () => {
-      let state = createSpringState(0, 250);
-      state = stepSpring(state, 'snappy', 0.25); // 250ms lag spike
-      expect(Number.isFinite(state.position)).toBe(true);
-      expect(Number.isFinite(state.velocity)).toBe(true);
-
-      for (let i = 0; i < 60; i++) {
-        state = stepSpring(state, 'snappy', 1 / 60);
-      }
-      expect(state.settled).toBe(true);
-      expect(state.position).toBe(250);
-    });
-  });
-
-  describe('LiquidGlassEngine Auto-Sleep & Batched DOM Optics (engine.ts & optics.ts)', () => {
-    it('schedules rAF while springs move and auto-sleeps with zero rAF callbacks once settled', () => {
-      const rafCallbacks: FrameRequestCallback[] = [];
-      const rafSpy = vi
-        .spyOn(window, 'requestAnimationFrame')
-        .mockImplementation((cb: FrameRequestCallback) => {
-          rafCallbacks.push(cb);
-          return rafCallbacks.length;
-        });
-
-      const engine = new LiquidGlassEngine();
-      let latestPos = 0;
-      const handle = engine.registerSpring(
-        'test-pill',
-        0,
-        'snappy',
-        (state) => {
-          latestPos = state.position;
-        },
-      );
-
-      // Initially settled -> engine is sleeping
-      expect(engine.isSleeping()).toBe(true);
-      expect(rafSpy).not.toHaveBeenCalled();
-
-      // Trigger target motion -> wakes engine and schedules exactly 1 rAF
-      handle.setTarget(120);
-      expect(engine.isSleeping()).toBe(false);
-      expect(rafSpy).toHaveBeenCalledTimes(1);
-
-      // Step frames until spring settles
-      let now = 16.67;
-      let safetyCount = 0;
-      while (!engine.isSleeping() && safetyCount < 180) {
-        const nextCb = rafCallbacks.shift();
-        expect(nextCb).toBeDefined();
-        nextCb!(now);
-        now += 16.67;
-        safetyCount += 1;
-      }
-
-      expect(engine.isSleeping()).toBe(true);
-      expect(latestPos).toBe(120);
-      expect(rafCallbacks.length).toBe(0);
-
-      // Verify zero additional rAF calls are scheduled after settle
-      const callsAtSettle = rafSpy.mock.calls.length;
-      handle.setTarget(120); // same target -> no-op
-      expect(rafSpy.mock.calls.length).toBe(callsAtSettle);
-
-      engine.resetForTests();
-    });
-
-    it('immediately pauses rAF loop when document.hidden === true and schedules zero callbacks while hidden', () => {
-      let pendingRafId: number | null = null;
-      const rafSpy = vi
-        .spyOn(window, 'requestAnimationFrame')
-        .mockImplementation(() => {
-          pendingRafId = 42;
-          return 42;
-        });
-      const cancelSpy = vi
-        .spyOn(window, 'cancelAnimationFrame')
-        .mockImplementation(() => {
-          pendingRafId = null;
-        });
-
-      const engine = new LiquidGlassEngine();
-      const handle = engine.registerSpring('orb-scale', 1, 'droplet', () => {});
-
-      handle.setTarget(1.25);
-      expect(engine.isSleeping()).toBe(false);
-      expect(rafSpy).toHaveBeenCalledTimes(1);
-
-      // Simulate tab hidden
-      Object.defineProperty(document, 'hidden', {
-        configurable: true,
-        get: () => true,
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-
-      expect(cancelSpy).toHaveBeenCalledWith(42);
-      expect(pendingRafId).toBeNull();
-      expect(engine.isSleeping()).toBe(true);
-
-      // Calling wake() or setTarget() while hidden must NOT schedule rAF
-      const callsWhileHidden = rafSpy.mock.calls.length;
-      handle.setTarget(1.5);
-      engine.wake();
-      expect(rafSpy.mock.calls.length).toBe(callsWhileHidden);
-      expect(engine.isSleeping()).toBe(true);
-
-      // Tab becomes visible again -> resumes pending spring work
-      Object.defineProperty(document, 'hidden', {
-        configurable: true,
-        get: () => false,
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(engine.isSleeping()).toBe(false);
-      expect(rafSpy.mock.calls.length).toBe(callsWhileHidden + 1);
-
-      engine.resetForTests();
-    });
-
-    it('computes Fresnel specular optics, bounded <=3px orb magnetism, and droplet squash-stretch', () => {
-      const rect = { left: 100, top: 100, width: 80, height: 80 };
-      const pointer = {
-        x: 165,
-        y: 120,
-        smoothX: 165,
-        smoothY: 120,
-        vx: 900,
-        vy: 120,
-        speed: 908,
-        active: true,
-        pointerType: 'mouse' as const,
-        scrollY: 0,
-        scrollVelocity: 0,
-        viewportWidth: 1280,
-        viewportHeight: 800,
-      };
-
-      const optics = computeSurfaceOptics(rect, pointer, {
-        magnetismPx: 5, // even if caller passes 5, optics clamps <= 3px!
-        maxTiltDeg: 2,
-      });
-
-      expect(optics.px).toBeGreaterThan(0.5);
-      expect(optics.highlightAlpha).toBeGreaterThan(0.22);
-      expect(optics.rimAngleDeg).toBeGreaterThanOrEqual(0);
-      expect(optics.rimAngleDeg).toBeLessThan(360);
-      expect(Math.hypot(optics.magnetX, optics.magnetY)).toBeLessThanOrEqual(
-        3.001,
-      );
-
-      const deform = computeDropletDeformation(900, 50);
-      expect(deform.stretchX).toBeGreaterThan(1.1);
-      expect(deform.stretchX).toBeLessThanOrEqual(1.28);
-      expect(deform.stretchY).toBeLessThan(1);
-      // Area preservation: stretchX * stretchY^2 === 1
-      expect(deform.stretchX * deform.stretchY * deform.stretchY).toBeCloseTo(
-        1,
-        2,
-      );
-
-      expect(computeDropletDeformation(0, 0)).toEqual({
-        stretchX: 1,
-        stretchY: 1,
-        speed: 0,
-      });
-      expect(computeFresnelEdgeOpacity(1)).toBeCloseTo(1, 3);
-    });
-
-    it('guarantees WCAG AA (>= 4.5:1) contrast across Daylight Mist and Twilight Slate', () => {
-      const daylightVessel = resolveGlassContrast({
-        theme: 'daylight',
-        surface: 'vessel',
-        tone: 'neutral',
-      });
-      const daylightWell = resolveGlassContrast({
-        theme: 'daylight',
-        surface: 'readingWell',
-        tone: 'gain',
-      });
-      const twilightVessel = resolveGlassContrast({
-        theme: 'twilight',
-        surface: 'vessel',
-        tone: 'neutral',
-      });
-      const twilightLoss = resolveGlassContrast({
-        theme: 'twilight',
-        surface: 'readingWell',
-        tone: 'loss',
-      });
-
-      expect(daylightVessel.passesAA).toBe(true);
-      expect(daylightVessel.contrastRatio).toBeGreaterThanOrEqual(4.5);
-      expect(daylightWell.passesAA).toBe(true);
-      expect(twilightVessel.passesAA).toBe(true);
-      expect(twilightVessel.contrastRatio).toBeGreaterThanOrEqual(4.5);
-      expect(twilightLoss.passesAA).toBe(true);
-      expect(contrastRatio('#182230', '#EDF2F7')).toBeGreaterThan(10);
-    });
-  });
-
-  describe('QualityTier Runtime Governor (qualityTier.ts)', () => {
-    it('immediately resolves to reduced tier when prefers-reduced-motion is active', () => {
-      mockMatchMedia(true);
-      const controller = new QualityTierController({ skipStorage: true });
-      expect(controller.getEffectiveTier()).toBe('reduced');
-      expect(controller.getSnapshot().prefersReducedMotion).toBe(true);
-      controller.dispose();
-    });
-
-    it('auto-steps down ultra -> balanced -> reduced when 3 consecutive seconds average >22ms/frame', () => {
-      const controller = new QualityTierController({ skipStorage: true });
-      controller.resetForTests({
-        preference: 'auto',
-        prefersReducedMotion: false,
-        initialAutoTier: 'ultra',
-      });
-
-      expect(controller.getEffectiveTier()).toBe('ultra');
-
-      // 2 slow seconds (25ms/frame) -> should NOT step down yet
-      let clock = 0;
-      for (let sec = 0; sec < 2; sec++) {
-        for (let f = 0; f < 40; f++) {
-          clock += 25;
-          controller.recordFrame(25, clock);
-        }
-      }
-      expect(controller.getEffectiveTier()).toBe('ultra');
-
-      // 1 fast second (16ms/frame) -> resets consecutive slow-second counter
-      for (let f = 0; f < 64; f++) {
-        clock += 16;
-        controller.recordFrame(16, clock);
-      }
-      expect(controller.getEffectiveTier()).toBe('ultra');
-
-      // Now 3 consecutive slow seconds (25ms/frame) -> steps down ultra -> balanced
-      for (let sec = 0; sec < 3; sec++) {
-        for (let f = 0; f < 40; f++) {
-          clock += 25;
-          controller.recordFrame(25, clock);
-        }
-      }
-      expect(controller.getEffectiveTier()).toBe('balanced');
-      expect(controller.getSnapshot().autoSteppedDown).toBe(true);
-      expect(document.documentElement.getAttribute('data-glass-quality')).toBe(
-        'balanced',
-      );
-
-      // Another 3 consecutive slow seconds (28ms/frame) -> steps down balanced -> reduced
-      for (let sec = 0; sec < 3; sec++) {
-        for (let f = 0; f < 36; f++) {
-          clock += 28;
-          controller.recordFrame(28, clock);
-        }
-      }
-      expect(controller.getEffectiveTier()).toBe('reduced');
-      expect(document.documentElement.getAttribute('data-glass-quality')).toBe(
-        'reduced',
-      );
-
-      controller.dispose();
-    });
-  });
-
-  describe('BubbleMarketMap Deterministic Circle-Packing & Organic Glass Components', () => {
+  describe('BubbleMarketMap Deterministic Circle-Packing', () => {
     it('packs circles deterministically with zero overlaps across All, Watchlist, and Sector modes', () => {
       const modes = ['all', 'watchlist', 'sector'] as const;
 
@@ -551,7 +209,7 @@ describe('Meridian V2 — Custom Native Liquid Glass Mini-Engine & Organic Glass
       const onSelect = vi.fn();
       const onModeChange = vi.fn();
 
-      render(
+      const { container } = render(
         <BubbleMarketMap
           items={SAMPLE_MARKET_BUBBLES}
           onSelect={onSelect}
@@ -588,20 +246,33 @@ describe('Meridian V2 — Custom Native Liquid Glass Mini-Engine & Organic Glass
       expect(
         screen.getByTestId('bubble-map-sector-legend'),
       ).toHaveTextContent('Technology');
-    });
 
-    it('renders GlassFilterDefs, AmbientMistCanvas tiering, GlassVessel readingWell, GlassOrb AI pulse, GlassPillDock, GlassSheet, GlassBadge, and GlassButton', () => {
+      // Verify flat 2D rendering with no legacy glass/blur classes
+      expect(container.querySelector('.lg-droplet')).toBeNull();
+      expect(container.querySelector('.lg-specular-layer')).toBeNull();
+      expect(container.querySelector('.lg-specular-rim')).toBeNull();
+      expect(container.innerHTML).not.toContain('backdrop-blur');
+    });
+  });
+
+  describe('Flat 2D Pill Primitives', () => {
+    it('renders GlassVessel readingWell, GlassOrb progress & loading spinner, GlassPillDock, GlassSegmentedPill, GlassSheet, GlassBadge, and GlassButton with zero legacy glass classes', () => {
       const onDockSelect = vi.fn();
+      const onSegmentChange = vi.fn();
+      const onButtonClick = vi.fn();
       const onSheetClose = vi.fn();
 
-      render(
+      const { container } = render(
         <div>
-          <GlassFilterDefs />
-          <AmbientMistCanvas marketMood="bullish" />
           <GlassPillDock
             items={[
               { id: 'overview', label: 'Overview', badgeCount: 2 },
-              { id: 'radar', label: 'Critical Radar', badgeCount: 5, badgeTone: 'loss' },
+              {
+                id: 'radar',
+                label: 'Critical Radar',
+                badgeCount: 5,
+                badgeTone: 'loss',
+              },
             ]}
             activeId="overview"
             onSelect={onDockSelect}
@@ -620,51 +291,71 @@ describe('Meridian V2 — Custom Native Liquid Glass Mini-Engine & Organic Glass
           <GlassSegmentedPill
             options={[
               { value: '1D', label: '1D' },
+              { value: '1W', label: '1W' },
               { value: '1Y', label: '1Y' },
             ]}
             value="1D"
-            onChange={() => {}}
+            onChange={onSegmentChange}
           />
           <GlassBadge variant="severity" value="CRITICAL" />
           <GlassBadge variant="relevancy" value={94} />
           <GlassBadge variant="surprise" value="genuine_surprise" />
           <GlassBadge variant="provenance" value="live" />
           <GlassBadge variant="entity" value="Jensen Huang → NVDA" />
-          <GlassButton variant="primary">Run Triage</GlassButton>
+          <GlassButton variant="primary" onClick={onButtonClick}>
+            Run Triage
+          </GlassButton>
+          <GlassButton variant="glass" loading>
+            Loading Triage
+          </GlassButton>
           <GlassSheet isOpen title="Gemini Catalyst Lens" onClose={onSheetClose}>
             <p>Sheet body content</p>
           </GlassSheet>
         </div>,
       );
 
-      // Verify SVG optical filter definitions exist
-      const filterSvg = screen.getByTestId('glass-filter-defs');
-      expect(filterSvg.querySelector('#lg-refract-subtle')).not.toBeNull();
-      expect(filterSvg.querySelector('#lg-goo-droplet')).not.toBeNull();
-      expect(filterSvg.querySelector('#lg-specular-rim')).not.toBeNull();
-
-      // Verify AmbientMistCanvas renders on ultra tier and unmounts on reduced tier
-      expect(screen.getByTestId('ambient-mist-canvas')).toBeInTheDocument();
-      act(() => {
-        qualityTierController.setPreference('reduced');
-      });
-      expect(screen.queryByTestId('ambient-mist-canvas')).toBeNull();
-      act(() => {
-        qualityTierController.setPreference('auto');
-      });
-
       // Verify Calm Reading Well inside GlassVessel
       expect(screen.getByTestId('calm-reading-well')).toHaveTextContent(
         'Crisp Chart Plot',
       );
 
-      // Verify GlassOrb progress & Live AI Analysis Pulse loading orb
+      // Verify GlassOrb progress & loading spinner
       expect(screen.getByTestId('glass-orb')).toHaveTextContent('94%');
       expect(screen.getByTestId('glass-orb-pulse-bead')).toBeInTheDocument();
       expect(screen.getByTestId('glass-orb-loading')).toHaveAttribute(
         'aria-busy',
         'true',
       );
+
+      // Verify GlassPillDock active pill & click
+      const topTrack = screen.getByTestId('glass-dock-track-top');
+      const overviewBtn = within(topTrack).getByRole('button', {
+        name: /Overview/i,
+      });
+      const radarBtn = within(topTrack).getByRole('button', {
+        name: /Critical Radar/i,
+      });
+      expect(overviewBtn).toHaveAttribute('aria-current', 'page');
+      expect(radarBtn).not.toHaveAttribute('aria-current');
+      fireEvent.click(radarBtn);
+      expect(onDockSelect).toHaveBeenCalledTimes(1);
+      expect(onDockSelect.mock.calls[0][0]).toBe('radar');
+
+      // Verify GlassSegmentedPill tab selection & keyboard navigation
+      const tab1D = screen.getByRole('tab', { name: '1D' });
+      const tab1W = screen.getByRole('tab', { name: '1W' });
+      const tab1Y = screen.getByRole('tab', { name: '1Y' });
+      expect(tab1D).toHaveAttribute('aria-selected', 'true');
+      expect(tab1W).toHaveAttribute('aria-selected', 'false');
+
+      fireEvent.click(tab1Y);
+      expect(onSegmentChange).toHaveBeenCalledWith('1Y');
+
+      fireEvent.keyDown(tab1D, { key: 'ArrowRight' });
+      expect(onSegmentChange).toHaveBeenCalledWith('1W');
+
+      fireEvent.keyDown(tab1D, { key: 'ArrowLeft' });
+      expect(onSegmentChange).toHaveBeenCalledWith('1Y');
 
       // Verify semantic badges
       expect(screen.getByText('CRITICAL')).toBeInTheDocument();
@@ -673,12 +364,31 @@ describe('Meridian V2 — Custom Native Liquid Glass Mini-Engine & Organic Glass
       expect(screen.getByText('Live')).toBeInTheDocument();
       expect(screen.getByText('Jensen Huang → NVDA')).toBeInTheDocument();
 
+      // Verify GlassButton click & loading state
+      const runBtn = screen.getByRole('button', { name: 'Run Triage' });
+      fireEvent.click(runBtn);
+      expect(onButtonClick).toHaveBeenCalledTimes(1);
+      const loadingBtn = screen.getByRole('button', { name: 'Loading Triage' });
+      expect(loadingBtn).toBeDisabled();
+      expect(loadingBtn).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByTestId('glass-button-spinner')).toBeInTheDocument();
+
       // Verify GlassSheet Escape key close
       expect(screen.getByTestId('glass-sheet')).toHaveTextContent(
         'Gemini Catalyst Lens',
       );
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(onSheetClose).toHaveBeenCalledTimes(1);
+
+      // Verify NO legacy liquid glass or backdrop-blur classes are rendered anywhere
+      expect(container.querySelector('.lg-droplet')).toBeNull();
+      expect(container.querySelector('.lg-specular-layer')).toBeNull();
+      expect(container.querySelector('.lg-specular-rim')).toBeNull();
+      expect(container.innerHTML).not.toContain('backdrop-blur');
+      expect(document.body.querySelector('.lg-droplet')).toBeNull();
+      expect(document.body.querySelector('.lg-specular-layer')).toBeNull();
+      expect(document.body.querySelector('.lg-specular-rim')).toBeNull();
+      expect(document.body.innerHTML).not.toContain('backdrop-blur');
     });
   });
 });

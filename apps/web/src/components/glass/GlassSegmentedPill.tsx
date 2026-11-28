@@ -1,5 +1,4 @@
-import React, { useCallback, useRef } from 'react';
-import { useDropletMorph } from '../../engine/liquidGlass';
+import React, { useRef } from 'react';
 
 export interface GlassSegmentOption<T extends string = string> {
   value: T;
@@ -21,8 +20,8 @@ export interface GlassSegmentedPillProps<T extends string = string> {
 }
 
 /**
- * Capsule selector (`rounded-full`) powered by `useDropletMorph` with
- * velocity-driven liquid droplet squash-and-stretch.
+ * Flat 2D pill-shaped segmented tab control (`rounded-full`)
+ * with keyboard arrow navigation and accessible tablist semantics.
  */
 export function GlassSegmentedPill<T extends string = string>({
   options,
@@ -34,19 +33,7 @@ export function GlassSegmentedPill<T extends string = string>({
   className = '',
   'data-testid': dataTestId = 'glass-segmented-pill',
 }: GlassSegmentedPillProps<T>): React.ReactElement {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-
-  const getItemElement = useCallback((key: string) => {
-    return buttonRefs.current.get(key) ?? null;
-  }, []);
-
-  const { dropletRef } = useDropletMorph({
-    containerRef,
-    activeKey: value,
-    getItemElement,
-    preset: 'snappy',
-  });
 
   const handleKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
@@ -80,21 +67,13 @@ export function GlassSegmentedPill<T extends string = string>({
 
   return (
     <div
-      ref={containerRef}
       role="tablist"
       aria-label={ariaLabel}
       data-testid={dataTestId}
-      className={`lg-surface lg-surface-subtle no-scrollbar relative inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1 ${
+      className={`no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 ${
         fullWidth ? 'w-full' : ''
       } ${className}`}
     >
-      <span
-        ref={dropletRef}
-        aria-hidden="true"
-        data-testid={`${dataTestId}-droplet`}
-        className="lg-droplet z-0"
-      />
-
       {options.map((option, index) => {
         const isSelected = option.value === value;
         return (
@@ -117,12 +96,12 @@ export function GlassSegmentedPill<T extends string = string>({
               }
             }}
             onKeyDown={(e) => handleKeyDown(e, index)}
-            className={`relative z-10 inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium transition-colors ${sizeClass} ${
+            className={`inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium transition-colors ${sizeClass} ${
               fullWidth ? 'flex-1' : ''
             } ${
               isSelected
-                ? 'font-semibold text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             } ${option.disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'}`}
           >
             {option.icon && (
@@ -132,7 +111,13 @@ export function GlassSegmentedPill<T extends string = string>({
             )}
             <span>{option.label}</span>
             {typeof option.count === 'number' && (
-              <span className="tabular-nums rounded-full bg-[var(--glass-fill)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+              <span
+                className={`tabular-nums rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                  isSelected
+                    ? 'bg-white/20 text-[var(--accent-fg)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
                 {option.count}
               </span>
             )}

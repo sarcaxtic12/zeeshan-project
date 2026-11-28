@@ -413,7 +413,7 @@ export const NewsPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6 animate-enter">
+    <div className="space-y-6">
       {/* Page Header Vessel */}
       <GlassVessel padding="md" variant="elevated">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -504,11 +504,12 @@ export const NewsPage: React.FC = () => {
                 <button
                   key={cat.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setCatalystFilter(cat.id)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  className={`rounded-full border px-3 py-1 text-xs transition-colors ${
                     active
-                      ? 'border-accent bg-[var(--accent)] text-[var(--accent-fg)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--glass-fill)] text-secondary hover:text-primary'
+                      ? 'border-accent bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                      : 'border-[var(--border-subtle)] bg-[var(--glass-fill)] font-medium text-secondary hover:text-primary'
                   }`}
                 >
                   {cat.label}
@@ -769,6 +770,7 @@ export const NewsPage: React.FC = () => {
                           variant={
                             item.userFeedback === 'useful' ? 'gain' : 'subtle'
                           }
+                          aria-pressed={item.userFeedback === 'useful'}
                           leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
                           onClick={() =>
                             void handleTriageFeedback(item.id, 'useful')
@@ -781,6 +783,7 @@ export const NewsPage: React.FC = () => {
                           variant={
                             item.userFeedback === 'muted' ? 'warn' : 'subtle'
                           }
+                          aria-pressed={item.userFeedback === 'muted'}
                           leftIcon={<BellOff className="h-3.5 w-3.5" />}
                           onClick={() =>
                             void handleTriageFeedback(item.id, 'mute_6h')
@@ -795,6 +798,7 @@ export const NewsPage: React.FC = () => {
                               ? 'loss'
                               : 'subtle'
                           }
+                          aria-pressed={item.userFeedback === 'false_alarm'}
                           leftIcon={<ShieldAlert className="h-3.5 w-3.5" />}
                           onClick={() =>
                             void handleTriageFeedback(item.id, 'false_alarm')

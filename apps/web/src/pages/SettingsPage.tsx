@@ -19,20 +19,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  DEFAULT_APP_SETTINGS,
-  type AppSettings,
+  APP_BUILD_SHA,
+  APP_VERSION,
   type ChartRange,
   type DiscordAlertProfile,
   type DiscordCategoryToggles,
-  type GlassQualityTier,
   type NoiseBlocklistEntry,
   type NoiseBlocklistKind,
   type ServerHealthMetrics,
 } from '@meridian/shared';
-import {
-  qualityTierController,
-  useGlassQualityTier,
-} from '../engine/liquidGlass';
 import {
   GlassBadge,
   GlassButton,
@@ -51,7 +46,6 @@ import {
   apiDelete,
   apiGet,
   apiPost,
-  apiPut,
   clearApiCache,
   getApiBaseUrl,
   getApiBaseUrlOverride,
@@ -117,6 +111,7 @@ const CATEGORY_LABELS: Array<{
 
 export const SettingsPage: React.FC = () => {
   const {
+    settings,
     theme,
     resolvedTheme,
     setTheme,
@@ -125,23 +120,15 @@ export const SettingsPage: React.FC = () => {
     defaultChartRange,
     showMovingAverages,
     showDrawdowns,
+    showCatalystMarkers,
     reducedMotionOverride,
     updateSettings,
+    syncFromServer,
   } = useTheme();
-  const glassQualitySnap = useGlassQualityTier();
   const { quotaStatus: liveQuotaStatus } = useLiveQuotes();
   const { setScreenContext } = useScreenContext();
   const { canInstall, isStandalone, installOutcome, promptInstall } =
     usePwaInstall();
-
-  const [v2Settings, setV2Settings] = useState<AppSettings>(() => ({
-    ...DEFAULT_APP_SETTINGS,
-    primaryCurrency,
-    defaultChartRange,
-    showMovingAverages,
-    showDrawdowns,
-    updatedAt: new Date().toISOString(),
-  }));
 
   const [serverHealth, setServerHealth] =
     useState<ServerHealthMetrics | null>(null);
@@ -184,30 +171,22 @@ export const SettingsPage: React.FC = () => {
   }, [primaryCurrency, serverHealth, setScreenContext]);
 
   const loadDiagnosticsAndSettings = useCallback(async () => {
-    const [settingsRes, healthRes, blocklistRes] = await Promise.allSettled([
-      apiGet<AppSettings | { settings: AppSettings }>('/api/settings', {
-        skipCache: true,
-      }),
+    const [, healthRes, blocklistRes] = await Promise.allSettled([
+      syncFromServer(),
       apiGet<ServerHealthMetrics>('/api/server/health', { skipCache: true }),
       getNoiseBlocklist({ skipCache: true }),
     ]);
 
-    if (settingsRes.status === 'fulfilled' && settingsRes.value) {
-      const s =
-        'settings' in settingsRes.value
-          ? settingsRes.value.settings
-          : settingsRes.value;
-      if (s && typeof s === 'object') {
-        setV2Settings((prev) => ({ ...prev, ...s }));
-      }
-    }
     if (healthRes.status === 'fulfilled' && healthRes.value) {
       setServerHealth(healthRes.value);
     }
-    if (blocklistRes.status === 'fulfilled' && Array.isArray(blocklistRes.value)) {
+    if (
+      blocklistRes.status === 'fulfilled' &&
+      Array.isArray(blocklistRes.value)
+    ) {
       setBlocklist(blocklistRes.value);
     }
-  }, []);
+  }, [syncFromServer]);
 
   useEffect(() => {
     void loadDiagnosticsAndSettings();
@@ -216,7 +195,10 @@ export const SettingsPage: React.FC = () => {
   // Live Discord-to-Web state_sync for settings & noise_blocklist + live quota_update
   useEffect(() => {
     const unsubSync = onRealtimeStateSync((domain) => {
-      if (domain === 'settings' || domain === 'noise_blocklist') {
+      if (domain === 'settings') {
+        void syncFromServer();
+      }
+      if (domain === 'noise_blocklist') {
         void loadDiagnosticsAndSettings();
       }
     });
@@ -229,41 +211,14 @@ export const SettingsPage: React.FC = () => {
       unsubSync();
       unsubQuota();
     };
-  }, [loadDiagnosticsAndSettings]);
-
-  useEffect(() => {
-    setV2Settings((prev) => ({
-      ...prev,
-      theme,
-      primaryCurrency,
-    }));
-  }, [theme, primaryCurrency]);
-
-  const saveV2SettingsPatch = async (patch: Partial<AppSettings>) => {
-    const next = {
-      ...v2Settings,
-      ...patch,
-      updatedAt: new Date().toISOString(),
-    };
-    setV2Settings(next);
-    try {
-      await apiPut('/api/settings', patch);
-    } catch {
-      // keep optimistic local state
-    }
-  };
-
-  const handleSelectGlassQuality = (tier: GlassQualityTier) => {
-    qualityTierController.setPreference(tier);
-    void saveV2SettingsPatch({ glassQuality: tier });
-  };
+  }, [loadDiagnosticsAndSettings, syncFromServer]);
 
   const handleToggleDiscordCategory = (key: keyof DiscordCategoryToggles) => {
     const nextCategories: DiscordCategoryToggles = {
-      ...v2Settings.discordCategories,
-      [key]: !v2Settings.discordCategories[key],
+      ...settings.discordCategories,
+      [key]: !settings.discordCategories[key],
     };
-    void saveV2SettingsPatch({
+    updateSettings({
       discordAlertProfile: 'custom',
       discordCategories: nextCategories,
     });
@@ -400,27 +355,43 @@ export const SettingsPage: React.FC = () => {
       : null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 animate-enter">
+    <div className="mx-auto max-w-5xl space-y-6">
       {/* Header (Strictly Single-Owner — Zero Account Login/Register!) */}
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-          Settings, Discord Sentinel &amp; Server Diagnostics
-        </h1>
-        <p className="mt-0.5 text-xs text-secondary">
-          Single-Owner Home Server • Daylight Mist &amp; Twilight Slate Liquid
-          Glass Engine • Custom Discord Alert Sensitivity • Ubuntu Coexistence
-          Telemetry
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
+            Settings, Discord Sentinel &amp; Server Diagnostics
+          </h1>
+          <p className="mt-0.5 text-xs text-secondary">
+            Single-Owner Home Server • Daylight Mist &amp; Twilight Slate • Custom
+            Discord Alert Sensitivity • Ubuntu Coexistence Telemetry
+          </p>
+        </div>
+        <GlassBadge
+          size="sm"
+          tone="accent"
+          data-testid="app-version-badge"
+          title={`Web v${APP_VERSION} (${APP_BUILD_SHA})${
+            serverHealth?.appVersion
+              ? ` · Server v${serverHealth.appVersion} (${serverHealth.buildSha ?? 'local'})`
+              : ''
+          }`}
+        >
+          v{serverHealth?.appVersion ?? APP_VERSION}
+          {(serverHealth?.buildSha ?? APP_BUILD_SHA) !== 'local'
+            ? ` · ${(serverHealth?.buildSha ?? APP_BUILD_SHA).slice(0, 7)}`
+            : ''}
+        </GlassBadge>
       </div>
 
-      {/* 1. Appearance & Custom Native Liquid Glass Engine */}
+      {/* 1. Appearance & Theme */}
       <GlassVessel
         padding="md"
         header={
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-accent" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Appearance &amp; Liquid Glass Mini-Engine
+              Appearance &amp; Theme
             </h2>
           </div>
         }
@@ -435,7 +406,7 @@ export const SettingsPage: React.FC = () => {
             aria-pressed={
               String(theme) === 'light' || String(theme) === 'daylight'
             }
-            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-all ${
+            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-colors ${
               String(theme) === 'light' || String(theme) === 'daylight'
                 ? 'border-accent ring-2 ring-[var(--accent)]/30'
                 : 'hover:border-strong'
@@ -447,7 +418,7 @@ export const SettingsPage: React.FC = () => {
                 Light Daylight Mist
               </div>
               <div className="text-[11px] text-secondary">
-                Frosted Pearl &amp; Warm Slate
+                Clean Light &amp; Cool Slate
               </div>
             </div>
           </button>
@@ -461,7 +432,7 @@ export const SettingsPage: React.FC = () => {
             aria-pressed={
               String(theme) === 'dark' || String(theme) === 'twilight'
             }
-            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-all ${
+            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-colors ${
               String(theme) === 'dark' || String(theme) === 'twilight'
                 ? 'border-accent ring-2 ring-[var(--accent)]/30'
                 : 'hover:border-strong'
@@ -473,7 +444,7 @@ export const SettingsPage: React.FC = () => {
                 Dark Institutional Twilight Slate
               </div>
               <div className="text-[11px] text-secondary">
-                Smoky Quartz &amp; Alabaster
+                Deep Slate &amp; Crisp Alabaster
               </div>
             </div>
           </button>
@@ -485,7 +456,7 @@ export const SettingsPage: React.FC = () => {
               setTheme('system');
             }}
             aria-pressed={theme === 'system'}
-            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-all ${
+            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-colors ${
               theme === 'system'
                 ? 'border-accent ring-2 ring-[var(--accent)]/30'
                 : 'hover:border-strong'
@@ -511,36 +482,6 @@ export const SettingsPage: React.FC = () => {
           <span className="font-mono">{resolvedTheme}</span>)
         </p>
 
-        {/* Liquid Glass GPU Quality Tiering */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
-          <div>
-            <div className="text-xs font-semibold text-primary">
-              Liquid Glass Optical &amp; GPU Quality Tier
-            </div>
-            <div className="text-[11px] text-secondary">
-              Effective tier:{' '}
-              <strong className="font-mono uppercase text-accent">
-                {glassQualitySnap.effectiveTier}
-              </strong>{' '}
-              ({glassQualitySnap.avgFrameMs}ms avg frame budget • auto-steps
-              down if &gt;22ms for 3s)
-            </div>
-          </div>
-
-          <GlassSegmentedPill
-            size="sm"
-            ariaLabel="Liquid Glass quality tier"
-            options={[
-              { value: 'auto', label: 'Auto' },
-              { value: 'ultra', label: 'Ultra' },
-              { value: 'balanced', label: 'Balanced' },
-              { value: 'reduced', label: 'Reduced' },
-            ]}
-            value={glassQualitySnap.preference}
-            onChange={handleSelectGlassQuality}
-          />
-        </div>
-
         <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
           <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-3">
             <div>
@@ -548,8 +489,7 @@ export const SettingsPage: React.FC = () => {
                 Reduce motion animations
               </div>
               <div className="text-[11px] text-secondary">
-                Disables spring bounce, droplet stretch, and ambient mist
-                caustics
+                Disables UI transitions and motion effects across the workspace
               </div>
             </div>
             <input
@@ -558,10 +498,7 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => {
                 updateSettings({
                   reducedMotionOverride: e.target.checked,
-                } as never);
-                handleSelectGlassQuality(
-                  e.target.checked ? 'reduced' : 'auto',
-                );
+                });
               }}
               className="h-5 w-5 accent-accent"
             />
@@ -593,7 +530,6 @@ export const SettingsPage: React.FC = () => {
               value={primaryCurrency}
               onChange={(code) => {
                 setPrimaryCurrency(code);
-                void saveV2SettingsPatch({ primaryCurrency: code });
               }}
             />
             <p className="mt-1.5 text-[11px] text-muted">
@@ -613,9 +549,9 @@ export const SettingsPage: React.FC = () => {
               id="default-chart-range"
               value={defaultChartRange}
               onChange={(e) => {
-                const nextRange = e.target.value as ChartRange;
-                updateSettings({ defaultChartRange: nextRange } as never);
-                void saveV2SettingsPatch({ defaultChartRange: nextRange });
+                updateSettings({
+                  defaultChartRange: e.target.value as ChartRange,
+                });
               }}
               className="meridian-select h-10 w-full font-mono text-xs"
             >
@@ -634,12 +570,7 @@ export const SettingsPage: React.FC = () => {
               type="checkbox"
               checked={showMovingAverages}
               onChange={(e) => {
-                updateSettings({
-                  showMovingAverages: e.target.checked,
-                } as never);
-                void saveV2SettingsPatch({
-                  showMovingAverages: e.target.checked,
-                });
+                updateSettings({ showMovingAverages: e.target.checked });
               }}
               className="h-4 w-4 accent-accent"
             />
@@ -651,8 +582,7 @@ export const SettingsPage: React.FC = () => {
               type="checkbox"
               checked={showDrawdowns}
               onChange={(e) => {
-                updateSettings({ showDrawdowns: e.target.checked } as never);
-                void saveV2SettingsPatch({ showDrawdowns: e.target.checked });
+                updateSettings({ showDrawdowns: e.target.checked });
               }}
               className="h-4 w-4 accent-accent"
             />
@@ -662,12 +592,10 @@ export const SettingsPage: React.FC = () => {
           <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-primary">
             <input
               type="checkbox"
-              checked={v2Settings.showCatalystMarkers}
-              onChange={(e) =>
-                void saveV2SettingsPatch({
-                  showCatalystMarkers: e.target.checked,
-                })
-              }
+              checked={showCatalystMarkers}
+              onChange={(e) => {
+                updateSettings({ showCatalystMarkers: e.target.checked });
+              }}
               className="h-4 w-4 accent-accent"
             />
             <span>Show Catalyst Event Bubbles on charts</span>
@@ -726,10 +654,10 @@ export const SettingsPage: React.FC = () => {
                   label: string;
                 }>
               }
-              value={v2Settings.discordAlertProfile}
-              onChange={(profile) =>
-                void saveV2SettingsPatch({ discordAlertProfile: profile })
-              }
+              value={settings.discordAlertProfile}
+              onChange={(profile) => {
+                updateSettings({ discordAlertProfile: profile });
+              }}
             />
           </div>
 
@@ -754,7 +682,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
                 <input
                   type="checkbox"
-                  checked={v2Settings.discordCategories[key]}
+                  checked={settings.discordCategories[key]}
                   onChange={() => handleToggleDiscordCategory(key)}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
                 />
@@ -768,29 +696,27 @@ export const SettingsPage: React.FC = () => {
               <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-primary">
                 <input
                   type="checkbox"
-                  checked={v2Settings.quietHoursEnabled}
-                  onChange={(e) =>
-                    void saveV2SettingsPatch({
-                      quietHoursEnabled: e.target.checked,
-                    })
-                  }
+                  checked={settings.quietHoursEnabled}
+                  onChange={(e) => {
+                    updateSettings({ quietHoursEnabled: e.target.checked });
+                  }}
                   className="h-4 w-4 accent-accent"
                 />
                 <span>
-                  Enable Quiet Hours ({v2Settings.quietHoursStartEt} –{' '}
-                  {v2Settings.quietHoursEndEt} ET)
+                  Enable Quiet Hours ({settings.quietHoursStartEt} –{' '}
+                  {settings.quietHoursEndEt} ET)
                 </span>
               </label>
 
               <label className="flex cursor-pointer items-center gap-2 text-xs text-secondary">
                 <input
                   type="checkbox"
-                  checked={v2Settings.quietHoursAllowCritical}
-                  onChange={(e) =>
-                    void saveV2SettingsPatch({
+                  checked={settings.quietHoursAllowCritical}
+                  onChange={(e) => {
+                    updateSettings({
                       quietHoursAllowCritical: e.target.checked,
-                    })
-                  }
+                    });
+                  }}
                   className="h-4 w-4 accent-accent"
                 />
                 <span>
@@ -812,13 +738,13 @@ export const SettingsPage: React.FC = () => {
                   type="number"
                   step="0.1"
                   min="0.5"
-                  value={v2Settings.anomalyPctThreshold}
-                  onChange={(e) =>
-                    void saveV2SettingsPatch({
+                  value={settings.anomalyPctThreshold}
+                  onChange={(e) => {
+                    updateSettings({
                       anomalyPctThreshold:
                         Number.parseFloat(e.target.value) || 2.5,
-                    })
-                  }
+                    });
+                  }}
                   className="tabular-nums h-9 w-full rounded-full border border-strong bg-input px-3 font-mono text-xs text-primary"
                 />
               </div>
@@ -835,13 +761,13 @@ export const SettingsPage: React.FC = () => {
                   type="number"
                   step="0.5"
                   min="1.5"
-                  value={v2Settings.anomalyRelVolThreshold}
-                  onChange={(e) =>
-                    void saveV2SettingsPatch({
+                  value={settings.anomalyRelVolThreshold}
+                  onChange={(e) => {
+                    updateSettings({
                       anomalyRelVolThreshold:
                         Number.parseFloat(e.target.value) || 3.0,
-                    })
-                  }
+                    });
+                  }}
                   className="tabular-nums h-9 w-full rounded-full border border-strong bg-input px-3 font-mono text-xs text-primary"
                 />
               </div>

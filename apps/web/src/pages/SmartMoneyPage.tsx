@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -54,6 +54,13 @@ export const SmartMoneyPage: React.FC = () => {
         : 'SEC_8K';
 
   const [activeTab, setActiveTab] = useState<SmartMoneyTab>(initialTab);
+
+  useEffect(() => {
+    const param = searchParams.get('tab')?.toUpperCase();
+    if (param === 'INSIDERS') setActiveTab('INSIDERS');
+    else if (param === 'FUNDS') setActiveTab('FUNDS');
+    else if (param === 'SEC_8K') setActiveTab('SEC_8K');
+  }, [searchParams]);
   const [symbolFilter, setSymbolFilter] = useState<string>(
     () => searchParams.get('symbol') ?? '',
   );
@@ -197,8 +204,16 @@ export const SmartMoneyPage: React.FC = () => {
     updateScreenContext,
   ]);
 
+  const displayedInsiders = useMemo(
+    () =>
+      clusterOnly
+        ? insiders.filter((t) => Boolean(t.isClusterBuy || t.isNotable))
+        : insiders,
+    [insiders, clusterOnly],
+  );
+
   return (
-    <div className="space-y-6 animate-enter">
+    <div className="space-y-6">
       {/* Page Header Vessel */}
       <GlassVessel padding="md" variant="elevated">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -452,7 +467,7 @@ export const SmartMoneyPage: React.FC = () => {
           </GlassVessel>
 
           <InsiderTable
-            trades={insiders}
+            trades={displayedInsiders}
             fxRate={fx.rate}
             onSelectTicker={(sym) =>
               navigate(`/stock/${encodeURIComponent(sym)}`)

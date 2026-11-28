@@ -10,6 +10,9 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { WebSocketServer } from 'ws';
 import {
+  APP_BUILD_SHA,
+  APP_RELEASED_AT,
+  APP_VERSION,
   normalizeTickerSymbol,
   type FeedFreshnessEntry,
   type GeminiQuotaBucket,
@@ -723,6 +726,9 @@ export async function createApp(
       ok,
       status: ok ? 'ok' : 'degraded',
       service: 'meridian-backend',
+      version: APP_VERSION,
+      buildSha: APP_BUILD_SHA,
+      releasedAt: APP_RELEASED_AT,
       uptimeSec: Math.round(process.uptime()),
       dbOk: dbHealth.ok,
       discordConnected: discordService.isConnected(),

@@ -41,7 +41,7 @@ interface SearchHit {
 }
 
 /**
- * Floating Liquid Glass search lens (`Cmd/Ctrl+K`) rendered inside a `<GlassSheet />`.
+ * Floating flat 2D search palette (`Cmd/Ctrl+K`) rendered inside a `<GlassSheet />`.
  * Searches tickers (Top 12 + Top 100 + custom US/TSX), macro symbols (`^GSPC`, `^VIX`, etc.),
  * 13F institutional funds, C-suite executives (`"Jensen Huang"` -> jumps to `NVDA`!),
  * and custom watch topics. Zero politicians!

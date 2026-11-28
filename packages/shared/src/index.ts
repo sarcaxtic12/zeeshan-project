@@ -24,6 +24,7 @@ export * from './types/calendar.js';
 
 export * from './math/financial.js';
 export * from './math/marketHours.js';
+export * from './version.js';
 
 /**
  * Authoritative V2 Focused Universe: Preloaded Top 12 mega-cap bellwethers.

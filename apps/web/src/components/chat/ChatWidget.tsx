@@ -493,7 +493,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
 
   return (
     <>
-      {/* Desktop Floating Liquid Glass Launcher Capsule */}
+      {/* Desktop Floating Launcher Capsule */}
       {!isOpen && (
         <GlassButton
           variant="primary"
@@ -508,7 +508,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
         </GlassButton>
       )}
 
-      {/* Floating Liquid Glass Side Sheet (Desktop) / Bottom Sheet (Mobile) */}
+      {/* Floating Side Sheet (Desktop) / Bottom Sheet (Mobile) */}
       {isOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-end p-2 md:items-stretch md:p-4"
@@ -518,20 +518,12 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
           data-testid="chat-widget-panel"
         >
           <div
-            className="fixed inset-0 bg-[var(--glass-scrim)] backdrop-blur-md transition-opacity"
+            className="fixed inset-0 bg-[var(--glass-scrim)] transition-opacity"
             onClick={() => setOpen(false)}
             aria-hidden="true"
           />
 
-          <section className="lg-surface lg-surface-elevated animate-enter relative z-10 flex h-[88vh] w-full flex-col overflow-hidden rounded-[32px] shadow-overlay md:h-full md:w-[448px] lg:w-[480px]">
-            <span
-              aria-hidden="true"
-              className="lg-specular-layer rounded-[32px]"
-            />
-            <span
-              aria-hidden="true"
-              className="lg-specular-rim rounded-[32px]"
-            />
+          <section className="lg-surface lg-surface-elevated relative z-10 flex h-[88vh] w-full flex-col overflow-hidden rounded-[28px] shadow-overlay md:h-full md:w-[448px] lg:w-[480px]">
 
             {/* Mobile pill handle */}
             <div

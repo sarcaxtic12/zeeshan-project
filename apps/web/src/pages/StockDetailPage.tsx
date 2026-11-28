@@ -111,6 +111,10 @@ export const StockDetailPage: React.FC = () => {
   );
   const [range, setRange] = useState<ChartRange>(defaultChartRange);
   const [chartMode, setChartMode] = useState<'line' | 'candlestick'>('line');
+
+  useEffect(() => {
+    setRange(defaultChartRange);
+  }, [defaultChartRange]);
   const [compareSymbols, setCompareSymbols] = useState<string[]>([]);
   const [compareData, setCompareData] = useState<CompareResponse | null>(null);
 
@@ -633,9 +637,6 @@ export const StockDetailPage: React.FC = () => {
   const handleChangeAlertSensitivity = async (
     nextSensitivity: WatchlistAlertSensitivity,
   ) => {
-    if (!watchedItem) {
-      toggleWatchlist(symbol);
-    }
     const updatedList = watchlistItems.some(
       (i) => normalizeTickerSymbol(i.symbol) === symbol,
     )
@@ -724,7 +725,7 @@ export const StockDetailPage: React.FC = () => {
     entityMatches.regulatoryMacro.length;
 
   return (
-    <div className="space-y-5 animate-enter">
+    <div className="space-y-5">
       {/* Top Breadcrumb + Watchlist & Discord Alert Sensitivity Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <GlassButton
@@ -782,7 +783,7 @@ export const StockDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Liquid Glass Hero Header + Live Dual Price + "Your Position" P&L Pill */}
+      {/* Hero Header + Live Dual Price + "Your Position" P&L Pill */}
       <GlassVessel padding="lg" variant="elevated">
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
           <div className="min-w-0 flex-1">
@@ -827,7 +828,7 @@ export const StockDetailPage: React.FC = () => {
                   type="button"
                   data-testid="stock-your-position-pill"
                   onClick={() => navigate('/portfolio')}
-                  className="lg-surface lg-surface-elevated flex flex-wrap items-center gap-3 rounded-full border border-[var(--accent)]/35 px-4 py-2 text-left transition-transform hover:scale-[1.01]"
+                  className="lg-surface lg-surface-elevated flex flex-wrap items-center gap-3 rounded-full border border-[var(--accent)]/35 px-4 py-2 text-left transition-colors hover:border-[var(--accent)]"
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-accent">
                     <Briefcase className="h-3.5 w-3.5" />

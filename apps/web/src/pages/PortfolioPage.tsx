@@ -271,7 +271,7 @@ export const PortfolioPage: React.FC = () => {
       : 0;
 
   return (
-    <div className="space-y-6 animate-enter">
+    <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -675,7 +675,7 @@ export const PortfolioPage: React.FC = () => {
         )}
       </GlassVessel>
 
-      {/* Add / Edit Position Floating Liquid Glass Sheet */}
+      {/* Add / Edit Position Sheet */}
       <GlassSheet
         isOpen={sheetOpen}
         onClose={() => setSheetOpen(false)}

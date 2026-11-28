@@ -41,7 +41,7 @@ export function useOwnerSettings(options?: {
     autoLoadServerHealth = true,
   } = options ?? {};
 
-  const themeHook = useTheme();
+  const { settings, syncFromServer, updateSettings } = useTheme();
   const [topics, setTopics] = useState<CustomWatchTopic[]>([]);
   const [noiseBlocklist, setNoiseBlocklist] = useState<NoiseBlocklistEntry[]>(
     [],
@@ -98,7 +98,7 @@ export function useOwnerSettings(options?: {
     setIsLoading(true);
     setError(null);
     await Promise.allSettled([
-      themeHook.syncFromServer(),
+      syncFromServer(),
       autoLoadTopics ? refreshTopics() : Promise.resolve(),
       autoLoadNoiseBlocklist ? refreshNoiseBlocklist() : Promise.resolve(),
       autoLoadServerHealth ? refreshServerHealth() : Promise.resolve(),
@@ -111,7 +111,7 @@ export function useOwnerSettings(options?: {
     refreshNoiseBlocklist,
     refreshServerHealth,
     refreshTopics,
-    themeHook,
+    syncFromServer,
   ]);
 
   useEffect(() => {
@@ -123,7 +123,7 @@ export function useOwnerSettings(options?: {
     const unsubSync = onRealtimeStateSync((domain) => {
       if (domain === 'topics') void refreshTopics();
       if (domain === 'noise_blocklist') void refreshNoiseBlocklist();
-      if (domain === 'settings') void themeHook.syncFromServer();
+      if (domain === 'settings') void syncFromServer();
     });
     const unsubQuota = onRealtimeQuota((nextQuota) => {
       setQuota(nextQuota);
@@ -132,13 +132,13 @@ export function useOwnerSettings(options?: {
       unsubSync();
       unsubQuota();
     };
-  }, [refreshNoiseBlocklist, refreshTopics, themeHook]);
+  }, [refreshNoiseBlocklist, refreshTopics, syncFromServer]);
 
   const updateOwnerSettings = useCallback(
     (patch: Partial<AppSettings>) => {
-      themeHook.updateSettings(patch);
+      updateSettings(patch);
     },
-    [themeHook],
+    [updateSettings],
   );
 
   const addTopic = useCallback(
@@ -209,7 +209,7 @@ export function useOwnerSettings(options?: {
   }, []);
 
   return {
-    settings: themeHook.settings,
+    settings,
     updateSettings: updateOwnerSettings,
     topics,
     addTopic,

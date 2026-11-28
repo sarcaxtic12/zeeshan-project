@@ -13,10 +13,6 @@ import {
   Sun,
 } from 'lucide-react';
 import {
-  AmbientMistCanvas,
-  GlassFilterDefs,
-} from '../../engine/liquidGlass';
-import {
   GlassButton,
   GlassOrb,
   GlassPillDock,
@@ -209,20 +205,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   );
 
   const brandAndSearchSlot = (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
         onClick={() => navigate('/')}
         aria-label="Meridian Home"
-        className="flex shrink-0 items-center gap-2 rounded-full pr-1 text-left transition-opacity hover:opacity-85"
+        className="flex shrink-0 items-center gap-1.5 rounded-full text-left transition-opacity hover:opacity-85"
       >
         <img
           src="/favicon.svg"
           alt=""
-          className="h-7 w-7 shrink-0 rounded-full shadow-orb"
+          className="h-7 w-7 shrink-0 rounded-full"
           aria-hidden="true"
         />
-        <span className="hidden text-xs font-bold tracking-[0.06em] text-[var(--text-primary)] xl:inline">
+        <span className="hidden text-xs font-bold tracking-[0.06em] text-[var(--text-primary)] 2xl:inline">
           MERIDIAN
         </span>
       </button>
@@ -231,13 +227,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         type="button"
         onClick={() => setPaletteOpen(true)}
         aria-label="Open global search (Ctrl+K)"
-        className="lg-surface lg-surface-subtle inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+        className="lg-surface lg-surface-subtle inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
       >
         <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-        <span className="hidden truncate 2xl:inline">
-          Search…
-        </span>
-        <kbd className="rounded-full bg-[var(--glass-fill)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+        <span className="hidden truncate 2xl:inline">Search…</span>
+        <kbd className="hidden rounded-full bg-[var(--glass-fill)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] xl:inline">
           ⌘K
         </kbd>
       </button>
@@ -245,18 +239,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   );
 
   const telemetrySlot = (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1 xl:gap-1.5">
       {/* Market Clock Orb + Countdown Pill */}
       <div
         data-testid="market-status-badge"
         title={`${marketStatus.label} · ${marketStatus.nextTransitionLabel} in ${formatCountdown(
           marketStatus.countdownSec,
         )} (${nextTransitionLocal})`}
-        className="lg-surface lg-surface-subtle hidden items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-1.5 pr-2.5 text-xs 2xl:inline-flex"
+        className="lg-surface lg-surface-subtle hidden items-center gap-1.5 whitespace-nowrap rounded-full py-0.5 pl-1 pr-2.5 text-xs 2xl:inline-flex"
       >
         <GlassOrb
           size="xs"
-          sizePx={24}
+          sizePx={22}
           progress={sessionProgress}
           tone={sessionTone}
           pulseBead={marketStatus.session === 'open' ? 'gain' : undefined}
@@ -281,19 +275,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         aria-label={`Primary currency ${primaryCurrency}. 1 USD equals ${fx.rate.toFixed(
           4,
         )} CAD. Click to switch.`}
-        className="lg-surface lg-surface-subtle inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+        className="lg-surface lg-surface-subtle hidden h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 font-mono text-[11px] tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)] lg:inline-flex"
       >
-        <span className="font-bold text-[var(--accent)]">
+        <span className="hidden font-bold text-[var(--accent)] xl:inline">
           {primaryCurrency}
         </span>
-        <span className="text-[var(--text-muted)]">·</span>
+        <span className="hidden text-[var(--text-muted)] xl:inline">·</span>
         <span className="font-semibold">{fx.rate.toFixed(4)} CAD</span>
       </button>
 
       {/* Gemini Free-Tier Quota Circular Orb */}
       <GlassOrb
         size="xs"
-        sizePx={32}
+        sizePx={34}
         progress={quotaRemainingPct ?? 0}
         tone={quotaTone}
         label={quotaRemainingPct !== null ? `${quotaRemainingPct}%` : '—'}
@@ -314,7 +308,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* Broken-Laptop Server Health & Discord Pulse Orb */}
       <GlassOrb
         size="xs"
-        sizePx={32}
+        sizePx={28}
         tone={serverHealthy ? 'gain' : 'warn'}
         pulseBead={serverHealthy ? 'gain' : 'warn'}
         onClick={() => navigate('/settings')}
@@ -324,6 +318,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             ? 'Server & realtime stream healthy'
             : 'Feed or connection degraded — view diagnostics'
         }
+        className="hidden lg:inline-flex"
         data-testid="server-pulse-orb"
       >
         <span className="font-mono text-[9px] font-semibold text-[var(--text-secondary)]">
@@ -334,7 +329,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* Daylight Mist / Twilight Slate Theme Toggle Orb */}
       <GlassOrb
         size="xs"
-        sizePx={32}
+        sizePx={28}
         tone="neutral"
         onClick={() =>
           setTheme(resolvedTheme === 'twilight' ? 'daylight' : 'twilight')
@@ -359,7 +354,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Gemini AI Research Sheet Toggle */}
       <GlassButton
-        size="sm"
+        size="xs"
         variant={chatOpen ? 'primary' : 'glass'}
         active={chatOpen}
         onClick={() => setChatOpen(!chatOpen)}
@@ -368,7 +363,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         className="whitespace-nowrap"
         leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
       >
-        <span className="hidden lg:inline 2xl:hidden">AI</span>
+        <span className="hidden xl:inline 2xl:hidden">AI</span>
         <span className="hidden 2xl:inline">Research AI</span>
       </GlassButton>
     </div>
@@ -376,13 +371,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="relative min-h-screen text-[var(--text-primary)]">
-      {/* Mounted once at App root: SVG refraction filters & living mist canvas */}
-      <GlassFilterDefs />
-      <AmbientMistCanvas theme={resolvedTheme} />
-
       {/* Mobile Top Telemetry Header */}
       <div
-        className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 pt-2.5 pb-1.5 md:hidden"
+        className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-[var(--bg-canvas)] px-3 pt-2.5 pb-1.5 md:hidden"
         style={{ paddingTop: 'calc(var(--safe-top) + 0.5rem)' }}
       >
         <button

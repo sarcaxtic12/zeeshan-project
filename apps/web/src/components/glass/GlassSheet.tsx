@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { useLiquidSpring, useSpecularSurface } from '../../engine/liquidGlass';
 
 export type GlassSheetPlacement = 'center' | 'right' | 'bottom';
 export type GlassSheetSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -28,8 +27,8 @@ const SIZE_MAX_WIDTH: Record<GlassSheetSize, string> = {
 };
 
 /**
- * Spring-animated floating Liquid Glass drawer / modal (`rounded-[32px]`)
- * for the Gemini AI Research Assistant, Command Search Lens, and dialogs.
+ * Flat 2D modal / drawer (`rounded-2xl`) over a solid scrim backdrop
+ * with Escape key and backdrop-click dismissal.
  */
 export const GlassSheet: React.FC<GlassSheetProps> = ({
   isOpen,
@@ -46,30 +45,6 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
   className = '',
   children,
 }) => {
-  const { ref: specularRef } = useSpecularSurface<HTMLDivElement>({
-    kind: 'sheet',
-    specular: true,
-  });
-
-  const { ref: springRef, setTarget, jump } = useLiquidSpring<HTMLDivElement>({
-    preset: 'sheet',
-    initialScale: 0.96,
-    initialY: placement === 'bottom' ? 24 : 10,
-    initialOpacity: 1,
-  });
-
-  useEffect(() => {
-    if (isOpen) {
-      jump({
-        scale: 0.96,
-        y: placement === 'bottom' ? 22 : 10,
-        x: placement === 'right' ? 22 : 0,
-        opacity: 0.85,
-      });
-      setTarget({ scale: 1, x: 0, y: 0, opacity: 1 });
-    }
-  }, [isOpen, jump, placement, setTarget]);
-
   useEffect(() => {
     if (!isOpen || !closeOnEscape || typeof window === 'undefined') return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -105,33 +80,26 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={
-        ariaLabel ?? (typeof title === 'string' ? title : 'Floating glass sheet')
+        ariaLabel ?? (typeof title === 'string' ? title : 'Floating sheet')
       }
       data-testid="glass-sheet"
       className={`fixed inset-0 z-50 flex ${wrapperPositionClass}`}
     >
-      {/* Translucent diffused scrim backdrop */}
+      {/* Solid scrim backdrop */}
       <div
         data-testid="glass-sheet-backdrop"
         onClick={() => {
           if (closeOnBackdrop) onClose();
         }}
-        className="fixed inset-0 bg-[var(--glass-scrim)] backdrop-blur-md transition-opacity"
+        className="fixed inset-0 bg-[var(--glass-scrim)]"
       />
 
-      {/* Sculpted rounded-[32px] floating glass sheet */}
+      {/* Flat 2D rounded-2xl sheet panel */}
       <div
-        ref={(node) => {
-          specularRef.current = node;
-          springRef.current = node;
-        }}
-        className={`lg-surface lg-surface-elevated relative z-10 overflow-hidden rounded-[32px] p-5 md:p-6 shadow-overlay ${panelSizeClass} ${className}`}
+        className={`relative z-10 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 md:p-6 shadow-[var(--shadow-overlay)] ${panelSizeClass} ${className}`}
       >
-        <span aria-hidden="true" className="lg-specular-layer rounded-[32px]" />
-        <span aria-hidden="true" className="lg-specular-rim rounded-[32px]" />
-
         {(title || subtitle || showCloseButton) && (
-          <div className="relative z-10 mb-4 flex items-start justify-between gap-3">
+          <div className="mb-4 flex items-start justify-between gap-3">
             <div>
               {title && (
                 <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
@@ -150,7 +118,7 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
                 type="button"
                 aria-label="Close sheet"
                 onClick={onClose}
-                className="lg-surface lg-surface-subtle inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 ✕
               </button>
@@ -158,10 +126,10 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
           </div>
         )}
 
-        <div className="relative z-10 flex-1 overflow-y-auto">{children}</div>
+        <div className="flex-1 overflow-y-auto">{children}</div>
 
         {footer && (
-          <div className="relative z-10 mt-4 border-t border-[var(--border-subtle)] pt-3.5">
+          <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5">
             {footer}
           </div>
         )}

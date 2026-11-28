@@ -540,7 +540,7 @@ export const MarketOverviewPage: React.FC = () => {
     : 0;
 
   return (
-    <div className="space-y-6 animate-enter">
+    <div className="space-y-6">
       {/* Command Center Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -940,8 +940,8 @@ export const MarketOverviewPage: React.FC = () => {
         </GlassVessel>
       </div>
 
-      {/* 3. Interactive Liquid Glass BubbleMarketMap */}
-      <section aria-label="Interactive Liquid Glass Bubble Market Map">
+      {/* 3. Interactive Market Cap Bubble Map */}
+      <section aria-label="Interactive Market Cap Bubble Map">
         <BubbleMarketMap
           items={bubbleMarketItems}
           mode={bubbleMode}
@@ -952,7 +952,7 @@ export const MarketOverviewPage: React.FC = () => {
           onSelect={(item) =>
             navigate(`/stock/${encodeURIComponent(item.symbol)}`)
           }
-          title="Liquid Glass Bubble Market Field"
+          title="Market Cap Bubble Map"
           subtitle="Focused Top 12 Bellwethers + Custom Watchlist & Portfolio • Hover to expand & inspect dual USD/CAD pricing"
         />
       </section>
@@ -1173,6 +1173,7 @@ export const MarketOverviewPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => toggleWatchlist(row.symbol)}
+                      aria-pressed={watched}
                       aria-label={
                         watched
                           ? `Remove ${row.symbol} from watchlist`

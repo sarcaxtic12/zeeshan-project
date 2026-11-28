@@ -281,6 +281,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     variant={
                       triage.userFeedback === 'useful' ? 'gain' : 'subtle'
                     }
+                    aria-pressed={triage.userFeedback === 'useful'}
                     onClick={() => onFeedback(triage.id, 'useful')}
                     leftIcon={<ThumbsUp className="h-3 w-3" />}
                   >
@@ -291,6 +292,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     variant={
                       triage.userFeedback === 'muted' ? 'warn' : 'subtle'
                     }
+                    aria-pressed={triage.userFeedback === 'muted'}
                     onClick={() => onFeedback(triage.id, 'mute_6h')}
                     leftIcon={<BellOff className="h-3 w-3" />}
                   >
@@ -301,6 +303,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     variant={
                       triage.userFeedback === 'false_alarm' ? 'loss' : 'subtle'
                     }
+                    aria-pressed={triage.userFeedback === 'false_alarm'}
                     onClick={() => onFeedback(triage.id, 'false_alarm')}
                     leftIcon={<ShieldAlert className="h-3 w-3" />}
                   >

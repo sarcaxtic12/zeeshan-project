@@ -179,7 +179,7 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
       <div className="flex flex-wrap items-center gap-3">
         {/* Per-Stock Discord Alert Sensitivity Pill */}
         <div
-          className=" inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill)] p-0.5 text-[11px]"
+          className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill)] p-0.5 text-[11px]"
           role="group"
           aria-label={`Discord alert sensitivity for ${item.symbol}`}
         >
@@ -189,15 +189,16 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
               <button
                 key={level}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onChangeSensitivity(item.symbol, level)}
-                className={`rounded-full px-2 py-0.5 font-medium capitalize transition-colors ${
+                className={`rounded-full px-2 py-0.5 capitalize transition-colors ${
                   active
                     ? level === 'siren'
-                      ? 'bg-[var(--loss)] text-white'
+                      ? 'bg-[var(--loss)] text-white font-semibold'
                       : level === 'normal'
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
                         : 'bg-[var(--glass-fill-elevated)] text-primary font-semibold'
-                    : 'text-secondary hover:text-primary'
+                    : 'font-medium text-secondary hover:text-primary'
                 }`}
               >
                 {level}
@@ -521,7 +522,7 @@ export const WatchlistAlertsPage: React.FC = () => {
   }, [calendarEvents]);
 
   return (
-    <div className="space-y-6 animate-enter">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

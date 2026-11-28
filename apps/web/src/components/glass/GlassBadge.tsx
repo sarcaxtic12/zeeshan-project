@@ -23,17 +23,17 @@ export type GlassBadgeVariant =
 export interface GlassBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   /** Semantic tone override. Automatically inferred when using `variant` + `value`. */
   tone?: GlassBadgeTone;
-  /** Organic geometry: 'capsule' (rounded-full pill) or 'orb' (circular aspect-square). */
+  /** Geometry: 'capsule' (rounded-full pill) or 'orb' (circular aspect-square). */
   shape?: GlassBadgeShape;
   /** Size scale. Defaults to 'sm'. */
   size?: GlassBadgeSize;
-  /** Optional V2 semantic intelligence preset. */
+  /** Optional semantic intelligence preset. */
   variant?: GlassBadgeVariant;
   /** Raw semantic value (e.g., 'CRITICAL', 'bullish', 92, 'genuine_surprise', 'live', 'Jensen Huang -> NVDA'). */
   value?: string | number;
   /** Optional leading status dot. */
   dot?: boolean;
-  /** Pulse animation on leading status dot. */
+  /** Retained for prop compatibility; renders static status dot in flat 2D mode. */
   pulse?: boolean;
   /** Optional leading icon. */
   icon?: React.ReactNode;
@@ -41,14 +41,14 @@ export interface GlassBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 
 const TONE_CLASSES: Record<GlassBadgeTone, string> = {
   neutral:
-    'bg-[var(--glass-fill-elevated)] text-[var(--text-secondary)] border-[var(--glass-border-outer)]',
+    'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
   accent:
-    'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/30',
+    'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]',
   gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-[var(--gain-border)]',
   loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss-border)]',
   warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border-[var(--warn-border)]',
   critical:
-    'bg-[var(--loss-glass)] text-[var(--loss-text)] border-[var(--loss)]/45 font-semibold',
+    'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss)] font-semibold',
 };
 
 const DOT_TONE_CLASSES: Record<GlassBadgeTone, string> = {
@@ -136,7 +136,7 @@ function resolveSemanticBadge(
 }
 
 /**
- * Capsule (`rounded-full`) and circular Orb semantic Liquid Glass badges for
+ * Flat 2D pill (`rounded-full`) and circular semantic badges for
  * Severity, Impact Direction, Relevancy %, Surprise Factor, Data Provenance, and Entities.
  */
 export const GlassBadge: React.FC<GlassBadgeProps> = ({
@@ -146,7 +146,7 @@ export const GlassBadge: React.FC<GlassBadgeProps> = ({
   variant = 'default',
   value,
   dot = false,
-  pulse = false,
+  pulse: _pulse,
   icon,
   className = '',
   children,
@@ -165,7 +165,7 @@ export const GlassBadge: React.FC<GlassBadgeProps> = ({
       data-testid="glass-badge"
       data-variant={variant}
       data-tone={resolvedTone}
-      className={`tabular-nums inline-flex select-none items-center justify-center gap-1.5 rounded-full border backdrop-blur-md ${
+      className={`tabular-nums inline-flex select-none items-center justify-center gap-1.5 rounded-full border ${
         shape === 'orb' ? 'aspect-square p-1.5' : SIZE_CLASSES[size]
       } font-medium leading-tight ${TONE_CLASSES[resolvedTone]} ${className}`}
       {...rest}
@@ -173,9 +173,7 @@ export const GlassBadge: React.FC<GlassBadgeProps> = ({
       {showDot && (
         <span
           aria-hidden="true"
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE_CLASSES[resolvedTone]} ${
-            pulse || resolvedTone === 'critical' ? 'lg-breathing-pulse' : ''
-          }`}
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE_CLASSES[resolvedTone]}`}
         />
       )}
       {icon && (

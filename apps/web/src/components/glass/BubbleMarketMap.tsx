@@ -306,39 +306,34 @@ function getBubbleTintStyles(changePct: number): {
   bg: string;
   border: string;
   textTone: string;
-  glow: string;
 } {
   if (changePct > 0.15) {
     return {
-      bg: 'var(--gain-glass)',
+      bg: 'var(--gain-soft)',
       border: 'var(--gain-border)',
       textTone: 'text-[var(--gain-text)]',
-      glow: 'inset 0 1px 0 var(--glass-specular-top), 0 10px 24px -10px rgba(21, 128, 91, 0.22)',
     };
   }
   if (changePct < -0.15) {
     return {
-      bg: 'var(--loss-glass)',
+      bg: 'var(--loss-soft)',
       border: 'var(--loss-border)',
       textTone: 'text-[var(--loss-text)]',
-      glow: 'inset 0 1px 0 var(--glass-specular-top), 0 10px 24px -10px rgba(201, 66, 59, 0.22)',
     };
   }
   return {
-    bg: 'var(--glass-fill-elevated)',
-    border: 'var(--glass-border-outer)',
+    bg: 'var(--bg-surface)',
+    border: 'var(--border-subtle)',
     textTone: 'text-[var(--text-secondary)]',
-    glow: 'inset 0 1px 0 var(--glass-specular-top), var(--shadow-orb)',
   };
 }
 
 /**
- * Interactive circular force-directed circle-packing field of Liquid Glass stock bubbles.
+ * Interactive flat 2D circular force-directed circle-packing market map.
  * - Pure deterministic TypeScript relaxation solver (zero D3)
  * - Square-root market cap radius scaling with readable minimum radius
- * - Frosted Mineral Sage / Terracotta Coral / Pearl tints (zero neon blocks)
+ * - Solid subtle semantic fills with crisp 1px borders
  * - `All` / `Watchlist` / `Sector` modes
- * - Spring hover expansion gently pushing neighboring bubbles outward
  */
 export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
   items,
@@ -350,8 +345,8 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
   watchlistSymbols,
   primaryCurrency = 'USD',
   fxRate = 1.38,
-  title = 'Liquid Glass Market Field',
-  subtitle = 'Circle area reflects market cap • Frosted Sage & Coral tint reflects session delta',
+  title = 'Market Field',
+  subtitle = 'Circle area reflects market cap • Color reflects session delta',
   height = 480,
   className = '',
 }) => {
@@ -541,7 +536,7 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
         ref={fieldRef}
         data-testid="bubble-market-field"
         style={{ height: `${dimensions.height}px` }}
-        className="lg-reading-well relative w-full overflow-hidden rounded-[22px] select-none"
+        className="lg-reading-well relative w-full overflow-hidden rounded-xl select-none"
       >
         {activeMode === 'sector' &&
           dimensions.width >= 560 &&
@@ -561,7 +556,7 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                 key={`sector-header-${group.sector}`}
                 data-testid={`sector-cluster-label-${group.sector}`}
                 style={{ left: `${labelLeft}px`, top: `${labelTop}px` }}
-                className="pointer-events-none absolute z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--glass-border-outer)] bg-[var(--glass-fill-solid)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] shadow-orb backdrop-blur-md"
+                className="pointer-events-none absolute z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]"
               >
                 {group.sector} · {formatSignedPct(group.avgChange)}
               </div>
@@ -579,26 +574,6 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
             const isSelected = selectedSymbol === item.symbol;
             const tint = getBubbleTintStyles(item.changePct);
 
-            // Spring-like neighbor repulsion when another bubble is hovered
-            let offsetX = 0;
-            let offsetY = 0;
-            if (hoveredNode && !isHovered) {
-              const dx = x - hoveredNode.x;
-              const dy = y - hoveredNode.y;
-              const dist = Math.hypot(dx, dy);
-              const influenceRadius = (hoveredNode.radius + radius) * 2.8;
-              if (dist > 0.001 && dist < influenceRadius) {
-                const falloff = Math.pow(1 - dist / influenceRadius, 1.4);
-                const pushMagnitude = Math.min(
-                  18,
-                  (hoveredNode.radius * 0.18 + 7) * falloff,
-                );
-                offsetX = (dx / dist) * pushMagnitude;
-                offsetY = (dy / dist) * pushMagnitude;
-              }
-            }
-
-            const scale = isHovered ? 1.07 : isSelected ? 1.04 : 1;
             const diameter = radius * 2;
             const showPrice = radius >= 30 || isHovered;
             const showPct = radius >= 20 || isHovered;
@@ -637,26 +612,16 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                   top: `${y - radius}px`,
                   backgroundColor: tint.bg,
                   borderColor: tint.border,
-                  boxShadow: tint.glow,
-                  transform: `translate3d(${offsetX.toFixed(2)}px, ${offsetY.toFixed(2)}px, 0) scale(${scale})`,
-                  transition:
-                    'left 360ms cubic-bezier(0.22, 0.85, 0.32, 1), top 360ms cubic-bezier(0.22, 0.85, 0.32, 1), width 360ms cubic-bezier(0.22, 0.85, 0.32, 1), height 360ms cubic-bezier(0.22, 0.85, 0.32, 1), transform 260ms cubic-bezier(0.22, 1.25, 0.36, 1), box-shadow 200ms ease',
                   zIndex: isHovered ? 30 : isSelected ? 20 : 10,
                 }}
-                className={`group absolute flex aspect-square cursor-pointer flex-col items-center justify-center rounded-full border backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                  isSelected ? 'ring-2 ring-[var(--accent)]' : ''
+                className={`absolute flex aspect-square cursor-pointer flex-col items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  isSelected || isHovered
+                    ? 'ring-2 ring-[var(--accent)]'
+                    : ''
                 }`}
               >
-                {/* Specular crescent highlight on top rim of larger bubbles only (keeps small text legible) */}
-                {radius >= 34 && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-[20%] top-[6%] h-[14%] rounded-full bg-gradient-to-b from-white/35 to-transparent opacity-60"
-                  />
-                )}
-
                 <span
-                  className={`relative z-10 font-mono font-bold tracking-tight text-[var(--text-primary)] ${
+                  className={`font-mono font-bold tracking-tight text-[var(--text-primary)] ${
                     radius >= 48
                       ? 'text-sm md:text-base'
                       : radius >= 32
@@ -668,14 +633,14 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                 </span>
 
                 {showPrice && (
-                  <span className="relative z-10 tabular-nums font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="tabular-nums font-mono text-[10px] font-medium text-[var(--text-secondary)]">
                     {formatCompactPrice(item, primaryCurrency, fxRate)}
                   </span>
                 )}
 
                 {showPct && (
                   <span
-                    className={`relative z-10 tabular-nums font-mono text-[10px] font-semibold ${tint.textTone}`}
+                    className={`tabular-nums font-mono text-[10px] font-semibold ${tint.textTone}`}
                   >
                     {formatSignedPct(item.changePct)}
                   </span>
@@ -685,11 +650,11 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
           })
         )}
 
-        {/* Floating Liquid Glass Inspection Pill when hovering/focusing a bubble */}
+        {/* Flat 2D Inspection Pill when hovering/focusing a bubble */}
         {hoveredNode && (
           <div
             data-testid="bubble-hover-pill"
-            className="lg-surface lg-surface-elevated pointer-events-none absolute bottom-3 left-1/2 z-40 flex max-w-[92%] -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs shadow-dock"
+            className="pointer-events-none absolute bottom-3 left-1/2 z-40 flex max-w-[92%] -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs shadow-[var(--shadow-dock)]"
           >
             <span className="font-mono font-bold text-[var(--text-primary)]">
               {hoveredNode.item.symbol}

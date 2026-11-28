@@ -1,5 +1,4 @@
 import React from 'react';
-import { useLiquidSpring } from '../../engine/liquidGlass';
 
 export type GlassButtonVariant =
   | 'glass'
@@ -26,16 +25,16 @@ export interface GlassButtonProps
 
 const VARIANT_CLASSES: Record<GlassButtonVariant, string> = {
   glass:
-    'lg-surface text-[var(--text-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)]',
+    'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] active:bg-[var(--bg-hover)]',
   primary:
-    'bg-[var(--accent)] text-[var(--accent-fg)] border border-[var(--accent)] hover:bg-[var(--accent-hover)] shadow-orb',
+    'bg-[var(--accent)] text-[var(--accent-fg)] border border-[var(--accent)] hover:bg-[var(--accent-hover)] active:opacity-90',
   subtle:
-    'lg-surface lg-surface-subtle text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-fill-elevated)]',
-  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border border-[var(--gain-border)] hover:bg-[var(--gain-glass)]',
-  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border border-[var(--loss-border)] hover:bg-[var(--loss-glass)]',
-  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border border-[var(--warn-border)] hover:bg-[var(--warn-glass)]',
+    'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)]',
+  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border border-[var(--gain-border)] hover:opacity-90 active:opacity-80',
+  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border border-[var(--loss-border)] hover:opacity-90 active:opacity-80',
+  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border border-[var(--warn-border)] hover:opacity-90 active:opacity-80',
   ghost:
-    'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-fill-subtle)] border border-transparent',
+    'bg-transparent text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)]',
 };
 
 const CAPSULE_SIZE_CLASSES: Record<GlassButtonSize, string> = {
@@ -53,9 +52,8 @@ const CIRCLE_SIZE_CLASSES: Record<GlassButtonSize, string> = {
 };
 
 /**
- * Gel-press spring rebound button (`scale: 0.965` compression on press with
- * damped harmonic rebound `stiffness: 380, damping: 22` on release) in
- * organic capsule (`rounded-full`) and true circle (`aspect-square rounded-full`) variants.
+ * Flat 2D pill button (`rounded-full`) in capsule and circle shapes
+ * with instant CSS hover and active states.
  */
 export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>(
   (
@@ -70,23 +68,12 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
       disabled,
       className = '',
       children,
-      onPointerDown,
-      onPointerUp,
-      onPointerLeave,
-      onPointerCancel,
-      onBlur,
       type = 'button',
       ...rest
     },
     forwardedRef,
   ) => {
     const isDisabled = Boolean(disabled || loading);
-    const { ref: springRef, pressHandlers } =
-      useLiquidSpring<HTMLButtonElement>({
-        preset: 'snappy',
-        pressScale: 0.965,
-        disabled: isDisabled,
-      });
 
     const sizeClass =
       shape === 'circle'
@@ -97,39 +84,12 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
 
     return (
       <button
-        ref={(node) => {
-          springRef.current = node;
-          if (typeof forwardedRef === 'function') {
-            forwardedRef(node);
-          } else if (forwardedRef) {
-            forwardedRef.current = node;
-          }
-        }}
+        ref={forwardedRef}
         type={type}
         disabled={isDisabled}
         aria-busy={loading || undefined}
-        onPointerDown={(e) => {
-          pressHandlers.onPointerDown();
-          onPointerDown?.(e);
-        }}
-        onPointerUp={(e) => {
-          pressHandlers.onPointerUp();
-          onPointerUp?.(e);
-        }}
-        onPointerLeave={(e) => {
-          pressHandlers.onPointerLeave();
-          onPointerLeave?.(e);
-        }}
-        onPointerCancel={(e) => {
-          pressHandlers.onPointerCancel();
-          onPointerCancel?.(e);
-        }}
-        onBlur={(e) => {
-          pressHandlers.onBlur();
-          onBlur?.(e);
-        }}
         className={`${hasExplicitPosition ? '' : 'relative '}inline-flex select-none items-center justify-center rounded-full font-medium transition-colors ${sizeClass} ${VARIANT_CLASSES[variant]} ${
-          active ? 'ring-2 ring-[var(--accent)]/40 font-semibold' : ''
+          active ? 'ring-2 ring-[var(--accent)] font-semibold' : ''
         } ${
           isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
         } ${className}`}

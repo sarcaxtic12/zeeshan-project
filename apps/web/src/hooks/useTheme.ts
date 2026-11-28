@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   DEFAULT_APP_SETTINGS,
   type AppSettings,
@@ -7,12 +7,11 @@ import {
   type GlassQualityTier,
   type ThemeMode,
 } from '@meridian/shared';
-import { qualityTierController } from '../engine/liquidGlass';
 import { getSettings, updateSettings as apiUpdateSettings } from '../lib/api';
 
 const THEME_STORAGE_KEY = 'meridian:theme';
-const QUALITY_STORAGE_KEY = 'meridian:glassQuality';
 const CURRENCY_STORAGE_KEY = 'meridian:primaryCurrency';
+const REDUCED_MOTION_STORAGE_KEY = 'meridian:reducedMotion';
 const SETTINGS_STORAGE_KEY = 'meridian:appSettings';
 
 export type ResolvedTheme = 'daylight' | 'twilight';
@@ -85,19 +84,14 @@ function loadInitialState(): PreferencesState {
   const rawTheme = safeGet(THEME_STORAGE_KEY) || savedSettings.theme;
   const theme = normalizeThemeMode(rawTheme);
 
-  const rawQuality = safeGet(QUALITY_STORAGE_KEY) || savedSettings.glassQuality;
-  const glassQuality: GlassQualityTier =
-    rawQuality === 'auto' ||
-    rawQuality === 'ultra' ||
-    rawQuality === 'balanced' ||
-    rawQuality === 'reduced'
-      ? rawQuality
-      : DEFAULT_APP_SETTINGS.glassQuality;
+  const glassQuality: GlassQualityTier = 'reduced';
 
   const rawCurrency =
     safeGet(CURRENCY_STORAGE_KEY) || savedSettings.primaryCurrency;
   const primaryCurrency: CurrencyCode =
     rawCurrency === 'USD' ? 'USD' : rawCurrency === 'CAD' ? 'CAD' : 'USD';
+
+  const reducedMotionOverride = safeGet(REDUCED_MOTION_STORAGE_KEY) === 'true';
 
   const mergedSettings: AppSettings = {
     ...DEFAULT_APP_SETTINGS,
@@ -122,7 +116,7 @@ function loadInitialState(): PreferencesState {
     showMovingAverages: mergedSettings.showMovingAverages,
     showDrawdowns: mergedSettings.showDrawdowns,
     showCatalystMarkers: mergedSettings.showCatalystMarkers,
-    reducedMotionOverride: glassQuality === 'reduced',
+    reducedMotionOverride,
     syncedFromServer: false,
   };
 }
@@ -137,12 +131,7 @@ function applyDomTheme(next: PreferencesState): void {
   root.setAttribute('data-theme', next.resolvedTheme);
   root.classList.toggle('dark', isTwilight);
   root.classList.toggle('light', !isTwilight);
-  root.classList.toggle(
-    'reduced-motion',
-    Boolean(next.reducedMotionOverride || next.glassQuality === 'reduced'),
-  );
-
-  qualityTierController.setPreference(next.glassQuality);
+  root.classList.toggle('reduced-motion', Boolean(next.reducedMotionOverride));
 
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
@@ -152,21 +141,29 @@ function applyDomTheme(next: PreferencesState): void {
 
 let lastLocalMutationAt = 0;
 
-function emitState(next: PreferencesState, persistBackend = false): void {
+function emitState(
+  next: PreferencesState,
+  backendPatch?: Partial<AppSettings>,
+): void {
+  const hasBackendPatch =
+    backendPatch !== undefined && Object.keys(backendPatch).length > 0;
   state = next;
-  if (persistBackend) {
+  if (hasBackendPatch) {
     lastLocalMutationAt = Date.now();
   }
   safeSet(THEME_STORAGE_KEY, next.theme);
-  safeSet(QUALITY_STORAGE_KEY, next.glassQuality);
   safeSet(CURRENCY_STORAGE_KEY, next.primaryCurrency);
+  safeSet(
+    REDUCED_MOTION_STORAGE_KEY,
+    next.reducedMotionOverride ? 'true' : 'false',
+  );
   safeSet(SETTINGS_STORAGE_KEY, JSON.stringify(next.settings));
   applyDomTheme(next);
   for (const listener of listeners) {
     listener();
   }
-  if (persistBackend) {
-    void apiUpdateSettings(next.settings).catch(() => {
+  if (hasBackendPatch && backendPatch) {
+    void apiUpdateSettings(backendPatch).catch(() => {
       // keep local state seamlessly if offline
     });
   }
@@ -185,13 +182,10 @@ function ensureMediaQueryListener(): void {
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   const onChange = () => {
     if (state.theme === 'system') {
-      emitState(
-        {
-          ...state,
-          resolvedTheme: resolveThemeMode('system'),
-        },
-        false,
-      );
+      emitState({
+        ...state,
+        resolvedTheme: resolveThemeMode('system'),
+      });
     }
   };
   if (typeof mq.addEventListener === 'function') {
@@ -225,7 +219,7 @@ export async function syncPreferencesFromServer(): Promise<void> {
       return;
     }
     const theme = normalizeThemeMode(serverSettings.theme ?? state.theme);
-    const glassQuality = serverSettings.glassQuality ?? state.glassQuality;
+    const glassQuality: GlassQualityTier = 'reduced';
     const primaryCurrency =
       serverSettings.primaryCurrency ?? state.primaryCurrency;
     const merged: AppSettings = {
@@ -249,10 +243,10 @@ export async function syncPreferencesFromServer(): Promise<void> {
       showMovingAverages: merged.showMovingAverages,
       showDrawdowns: merged.showDrawdowns,
       showCatalystMarkers: merged.showCatalystMarkers,
-      reducedMotionOverride: glassQuality === 'reduced',
+      reducedMotionOverride: state.reducedMotionOverride,
       syncedFromServer: true,
     };
-    emitState(next, false);
+    emitState(next);
   } catch {
     // ignore offline/test env errors
   }
@@ -288,27 +282,32 @@ export function useTheme() {
         reducedMotionOverride?: boolean;
       },
     ) => {
-      const nextTheme = patch.theme
-        ? normalizeThemeMode(patch.theme)
-        : state.theme;
-      const nextQuality: GlassQualityTier =
-        patch.glassQuality ??
-        (patch.reducedMotionOverride !== undefined
-          ? patch.reducedMotionOverride
-            ? 'reduced'
-            : 'auto'
-          : state.glassQuality);
-      const nextCurrency = patch.primaryCurrency ?? state.primaryCurrency;
+      const { reducedMotionOverride: nextReducedMotion, ...rawBackendPatch } =
+        patch;
+      const backendPatch: Partial<AppSettings> = { ...rawBackendPatch };
+
+      if (backendPatch.theme !== undefined) {
+        backendPatch.theme = normalizeThemeMode(backendPatch.theme);
+      }
+
+      const nextTheme = backendPatch.theme ?? state.theme;
+      const nextQuality: GlassQualityTier = 'reduced';
+      const nextCurrency =
+        backendPatch.primaryCurrency ?? state.primaryCurrency;
+      const resolvedReducedMotion =
+        nextReducedMotion !== undefined
+          ? Boolean(nextReducedMotion)
+          : state.reducedMotionOverride;
 
       const nextSettings: AppSettings = {
         ...state.settings,
-        ...patch,
+        ...backendPatch,
         theme: nextTheme,
         glassQuality: nextQuality,
         primaryCurrency: nextCurrency,
         discordCategories: {
           ...state.settings.discordCategories,
-          ...(patch.discordCategories ?? {}),
+          ...(backendPatch.discordCategories ?? {}),
         },
         updatedAt: new Date().toISOString(),
       };
@@ -325,9 +324,9 @@ export function useTheme() {
           showMovingAverages: nextSettings.showMovingAverages,
           showDrawdowns: nextSettings.showDrawdowns,
           showCatalystMarkers: nextSettings.showCatalystMarkers,
-          reducedMotionOverride: nextQuality === 'reduced',
+          reducedMotionOverride: resolvedReducedMotion,
         },
-        true,
+        backendPatch,
       );
     },
     [],
@@ -341,8 +340,8 @@ export function useTheme() {
   );
 
   const setGlassQuality = useCallback(
-    (glassQuality: GlassQualityTier) => {
-      updateSettings({ glassQuality });
+    (_glassQuality: GlassQualityTier) => {
+      updateSettings({ glassQuality: 'reduced' });
     },
     [updateSettings],
   );
@@ -354,21 +353,24 @@ export function useTheme() {
     [updateSettings],
   );
 
-  return {
-    settings: snap.settings,
-    theme: snap.theme,
-    resolvedTheme: snap.resolvedTheme,
-    setTheme,
-    glassQuality: snap.glassQuality,
-    setGlassQuality,
-    primaryCurrency: snap.primaryCurrency,
-    setPrimaryCurrency,
-    defaultChartRange: snap.defaultChartRange,
-    showMovingAverages: snap.showMovingAverages,
-    showDrawdowns: snap.showDrawdowns,
-    showCatalystMarkers: snap.showCatalystMarkers,
-    reducedMotionOverride: snap.reducedMotionOverride,
-    updateSettings,
-    syncFromServer: syncPreferencesFromServer,
-  };
+  return useMemo(
+    () => ({
+      settings: snap.settings,
+      theme: snap.theme,
+      resolvedTheme: snap.resolvedTheme,
+      setTheme,
+      glassQuality: snap.glassQuality,
+      setGlassQuality,
+      primaryCurrency: snap.primaryCurrency,
+      setPrimaryCurrency,
+      defaultChartRange: snap.defaultChartRange,
+      showMovingAverages: snap.showMovingAverages,
+      showDrawdowns: snap.showDrawdowns,
+      showCatalystMarkers: snap.showCatalystMarkers,
+      reducedMotionOverride: snap.reducedMotionOverride,
+      updateSettings,
+      syncFromServer: syncPreferencesFromServer,
+    }),
+    [snap, setTheme, setGlassQuality, setPrimaryCurrency, updateSettings],
+  );
 }

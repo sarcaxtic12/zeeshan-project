@@ -1,5 +1,4 @@
 import React from 'react';
-import { useSpecularSurface } from '../../engine/liquidGlass';
 
 export type GlassVesselVariant = 'default' | 'elevated' | 'subtle';
 export type GlassVesselPadding = 'none' | 'sm' | 'md' | 'lg';
@@ -12,22 +11,22 @@ export interface GlassVesselProps extends React.HTMLAttributes<HTMLElement> {
   variant?: GlassVesselVariant;
   /** Interior padding scale. Defaults to 'md'. */
   padding?: GlassVesselPadding;
-  /** Subtle semantic tint for the vessel shell. Defaults to 'neutral'. */
+  /** Semantic tint for the container shell. Defaults to 'neutral'. */
   tone?: GlassVesselTone;
   /**
-   * When true, renders the crisp inner Calm Reading Well (`rounded-[18px]`)
-   * around `children` so charts, prices, and tables are never optically distorted.
+   * When true, renders the inner reading well (`rounded-xl`)
+   * around `children` for charts, prices, and tables.
    */
   readingWell?: boolean;
-  /** Optional className applied to the inner Calm Reading Well container. */
+  /** Optional className applied to the inner reading well container. */
   readingWellClassName?: string;
-  /** Optional header slot rendered inside the glass perimeter above the reading well. */
+  /** Optional header slot rendered above the reading well. */
   header?: React.ReactNode;
-  /** Optional footer slot rendered inside the glass perimeter below the reading well. */
+  /** Optional footer slot rendered below the reading well. */
   footer?: React.ReactNode;
-  /** Enable pointer-tracked Fresnel specular highlights. Defaults to true. */
+  /** Retained for prop compatibility; unused in flat 2D mode. */
   specular?: boolean;
-  /** Enable spring gel-press compression on pointer press. Defaults to false. */
+  /** Enables pointer hover styling on interactive cards. Defaults to false. */
   interactive?: boolean;
 }
 
@@ -39,22 +38,22 @@ const PADDING_CLASS: Record<GlassVesselPadding, string> = {
 };
 
 const VARIANT_CLASS: Record<GlassVesselVariant, string> = {
-  default: 'lg-surface',
-  elevated: 'lg-surface lg-surface-elevated',
-  subtle: 'lg-surface lg-surface-subtle',
+  default: 'bg-[var(--bg-surface)] border border-[var(--border-subtle)]',
+  elevated: 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)]',
+  subtle: 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)]',
 };
 
 const TONE_CLASS: Record<GlassVesselTone, string> = {
   neutral: '',
-  gain: 'border-[var(--gain-border)] bg-[var(--gain-glass)]',
-  loss: 'border-[var(--loss-border)] bg-[var(--loss-glass)]',
-  accent: 'border-[var(--accent)]/30 bg-[var(--accent-soft)]',
-  warn: 'border-[var(--warn-border)] bg-[var(--warn-glass)]',
+  gain: 'border-[var(--gain-border)] bg-[var(--gain-soft)]',
+  loss: 'border-[var(--loss-border)] bg-[var(--loss-soft)]',
+  accent: 'border-[var(--accent)] bg-[var(--accent-soft)]',
+  warn: 'border-[var(--warn-border)] bg-[var(--warn-soft)]',
 };
 
 /**
- * Primary sculpted Liquid Glass container (`rounded-[28px]`) with pointer-tracked
- * Fresnel specular rim and optional inner Calm Reading Well for charts & tables.
+ * Clean flat 2D surface container (`rounded-2xl`) with solid background,
+ * crisp 1px border, and optional inner reading well for charts & tables.
  */
 export const GlassVessel: React.FC<GlassVesselProps> = ({
   as: Component = 'div',
@@ -65,38 +64,22 @@ export const GlassVessel: React.FC<GlassVesselProps> = ({
   readingWellClassName = '',
   header,
   footer,
-  specular = true,
+  specular: _specular,
   interactive = false,
   className = '',
   children,
   ...rest
 }) => {
-  const { ref, pressHandlers } = useSpecularSurface<HTMLElement>({
-    kind: 'vessel',
-    specular,
-    gelPress: interactive,
-    maxTiltDeg: interactive ? 1.5 : 0,
-  });
-
-  const interactiveProps = interactive ? pressHandlers : {};
-
   return (
     <Component
-      ref={ref as React.RefObject<never>}
-      className={`relative overflow-hidden rounded-[28px] ${VARIANT_CLASS[variant]} ${TONE_CLASS[tone]} ${PADDING_CLASS[padding]} ${
-        interactive ? 'cursor-pointer select-none' : ''
+      className={`relative overflow-hidden rounded-2xl ${VARIANT_CLASS[variant]} ${TONE_CLASS[tone]} ${PADDING_CLASS[padding]} ${
+        interactive
+          ? 'cursor-pointer select-none transition-colors hover:border-[var(--border-strong)]'
+          : ''
       } ${className}`}
-      {...interactiveProps}
       {...rest}
     >
-      {specular && (
-        <>
-          <span aria-hidden="true" className="lg-specular-layer" />
-          <span aria-hidden="true" className="lg-specular-rim" />
-        </>
-      )}
-
-      {header && <div className="relative z-10 mb-3.5">{header}</div>}
+      {header && <div className="mb-3.5">{header}</div>}
 
       {readingWell ? (
         <div
@@ -106,10 +89,10 @@ export const GlassVessel: React.FC<GlassVesselProps> = ({
           {children}
         </div>
       ) : (
-        <div className="relative z-10">{children}</div>
+        <div>{children}</div>
       )}
 
-      {footer && <div className="relative z-10 mt-3.5">{footer}</div>}
+      {footer && <div className="mt-3.5">{footer}</div>}
     </Component>
   );
 };

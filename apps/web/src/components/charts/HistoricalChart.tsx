@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_SYMBOLS,
   calcMaxDrawdown,
@@ -24,7 +24,6 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { useDropletMorph } from '../../engine/liquidGlass';
 import { GlassBadge, GlassVessel } from '../glass';
 import {
   formatDualPrice,
@@ -160,8 +159,6 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
   isLoading = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const rangeGroupRef = useRef<HTMLDivElement>(null);
-  const rangeBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const width = useContainerWidth(containerRef, 780);
   const reducedMotion = usePrefersReducedMotion();
 
@@ -178,17 +175,6 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
   const [compareOpen, setCompareOpen] = useState<boolean>(false);
   const [compareQuery, setCompareQuery] = useState<string>('');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-
-  const getRangeButton = useCallback((key: string) => {
-    return rangeBtnRefs.current.get(key) ?? null;
-  }, []);
-
-  const { dropletRef: rangeDropletRef } = useDropletMorph({
-    containerRef: rangeGroupRef,
-    activeKey: range,
-    getItemElement: getRangeButton,
-    preset: 'snappy',
-  });
 
   useEffect(() => {
     if (mode) setLocalMode(mode);
@@ -588,33 +574,23 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
         <div className="space-y-2.5">
           {/* Top Toolbar */}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-            {/* Capsule Range Selector with Liquid Droplet Morph */}
+            {/* Flat Pill Range Selector */}
             <div
-              ref={rangeGroupRef}
-              className="lg-surface lg-surface-subtle no-scrollbar relative inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full p-1"
+              className="lg-surface lg-surface-subtle no-scrollbar inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full p-1"
               role="group"
               aria-label="Chart time range"
             >
-              <span
-                ref={rangeDropletRef}
-                aria-hidden="true"
-                className="lg-droplet z-0"
-              />
               {RANGES.map((r) => {
                 const active = r === range;
                 return (
                   <button
                     key={r}
-                    ref={(el) => {
-                      if (el) rangeBtnRefs.current.set(r, el);
-                      else rangeBtnRefs.current.delete(r);
-                    }}
                     type="button"
                     onClick={() => onRangeChange(r)}
                     aria-pressed={active}
-                    className={`relative z-10 min-h-[30px] shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-xs transition-colors sm:px-3 ${
+                    className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-xs transition-colors sm:px-3 ${
                       active
-                        ? 'font-bold text-[var(--text-primary)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
                         : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                     style={TABULAR_STYLE}
@@ -645,7 +621,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 </span>
               )}
 
-              {/* Line / Candlestick Capsule Mode Toggle */}
+              {/* Line / Candlestick Pill Mode Toggle */}
               <div
                 className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5"
                 role="group"
@@ -655,10 +631,10 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                   type="button"
                   onClick={() => handleModeSelect('line')}
                   aria-pressed={effectiveMode === 'line'}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
                     effectiveMode === 'line'
-                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                      : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Activity className="h-3.5 w-3.5" aria-hidden="true" />
@@ -668,10 +644,10 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                   type="button"
                   onClick={() => handleModeSelect('candlestick')}
                   aria-pressed={effectiveMode === 'candlestick'}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
                     effectiveMode === 'candlestick'
-                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                      : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />

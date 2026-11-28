@@ -153,10 +153,10 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
               type="button"
               onClick={() => setViewMode('bars')}
               aria-pressed={viewMode === 'bars'}
-              className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
                 viewMode === 'bars'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -166,10 +166,10 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
               type="button"
               onClick={() => setViewMode('treemap')}
               aria-pressed={viewMode === 'treemap'}
-              className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
                 viewMode === 'treemap'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Grid className="h-3.5 w-3.5" aria-hidden="true" />

@@ -199,6 +199,9 @@ export interface FeedFreshnessEntry {
 
 export interface ServerHealthMetrics {
   ok: boolean;
+  appVersion?: string;
+  buildSha?: string;
+  releasedAt?: string;
   uptimeSec: number;
   nodeVersion: string;
   memoryRssBytes: number;

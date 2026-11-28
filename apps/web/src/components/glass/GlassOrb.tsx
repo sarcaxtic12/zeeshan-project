@@ -1,5 +1,4 @@
 import React from 'react';
-import { useSpecularSurface } from '../../engine/liquidGlass';
 
 export type GlassOrbSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero';
 export type GlassOrbTone = 'neutral' | 'accent' | 'gain' | 'loss' | 'warn';
@@ -13,24 +12,21 @@ export interface GlassOrbProps {
   sublabel?: React.ReactNode;
   /** Radial progress value (accepts 0..1 or 0..100). */
   progress?: number;
-  /** Semantic color tone for progress arc, pulse bead, and rim tint. */
+  /** Semantic color tone for progress arc and status dot. */
   tone?: GlassOrbTone;
   /** Preset diameter scale. Defaults to 'md'. */
   size?: GlassOrbSize;
   /** Explicit pixel diameter override. */
   sizePx?: number;
-  /**
-   * Live AI Analysis Pulse orbital spinner variant.
-   * Renders a delicate circular Liquid Glass orbital spinner around the circumference.
-   */
+  /** Renders a simple CSS circular spinner around the circumference while loading. */
   loading?: boolean;
   /** Accessible status label while loading. Defaults to 'Analyzing with Gemini...'. */
   loadingLabel?: string;
-  /** Renders a subtle breathing status bead on the orb perimeter. */
+  /** Renders a static status dot on the orb perimeter. */
   pulseBead?: GlassOrbTone;
-  /** Maximum magnetic pull toward pointer in pixels (strictly clamped <= 3px). Defaults to 2.5. */
+  /** Retained for prop compatibility; unused in flat 2D mode. */
   magnetismPx?: number;
-  /** Optional click handler (renders as button with gel-press spring rebound). */
+  /** Optional click handler (renders as button). */
   onClick?: (event: React.MouseEvent<HTMLElement>) => void;
   /** Active/selected visual state. */
   active?: boolean;
@@ -76,9 +72,8 @@ function normalizeProgress(value?: number): number | null {
 }
 
 /**
- * True circular translucent Liquid Glass orb (`aspect-square rounded-full`) with
- * SVG radial progress arc, pointer magnetism (<= 3px), optional breathing status bead,
- * and Live AI Analysis Pulse orbital spinner variant.
+ * Flat 2D circular pill (`aspect-square rounded-full`) with SVG radial progress
+ * circle, optional static status dot, and CSS border spinner when loading.
  */
 export const GlassOrb: React.FC<GlassOrbProps> = ({
   children,
@@ -91,7 +86,7 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
   loading = false,
   loadingLabel = 'Analyzing with Gemini...',
   pulseBead,
-  magnetismPx = 2.5,
+  magnetismPx: _magnetismPx,
   onClick,
   active = false,
   ariaLabel,
@@ -100,16 +95,7 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
   'data-testid': dataTestId,
 }) => {
   const diameter = sizePx ?? SIZE_PX_MAP[size];
-  const clampedMagnetism = Math.max(0, Math.min(3, magnetismPx));
   const isInteractive = typeof onClick === 'function';
-
-  const { ref, pressHandlers } = useSpecularSurface<HTMLElement>({
-    kind: 'orb',
-    specular: true,
-    magnetismPx: clampedMagnetism,
-    gelPress: isInteractive,
-    spring: 'snappy',
-  });
 
   const normalizedProgress = normalizeProgress(progress);
   const strokeWidth = diameter >= 100 ? 3.5 : diameter >= 56 ? 2.75 : 2.25;
@@ -121,7 +107,6 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
 
   return (
     <Component
-      ref={ref as React.RefObject<never>}
       type={isInteractive ? 'button' : undefined}
       onClick={onClick}
       aria-label={ariaLabel ?? (loading ? loadingLabel : undefined)}
@@ -132,30 +117,30 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         width: `${diameter}px`,
         height: `${diameter}px`,
       }}
-      className={`lg-surface relative inline-flex aspect-square shrink-0 select-none flex-col items-center justify-center rounded-full text-center ${
-        active
-          ? 'lg-surface-elevated ring-2 ring-[var(--accent)]/35'
-          : ''
+      className={`relative inline-flex aspect-square shrink-0 select-none flex-col items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-center transition-colors ${
+        active ? 'bg-[var(--bg-elevated)] ring-2 ring-[var(--accent)]' : ''
       } ${
         isInteractive
-          ? 'cursor-pointer hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
+          ? 'cursor-pointer hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
           : ''
       } ${className}`}
-      {...(isInteractive ? pressHandlers : {})}
     >
-      <span aria-hidden="true" className="lg-specular-layer rounded-full" />
-      <span aria-hidden="true" className="lg-specular-rim rounded-full" />
+      {/* Simple CSS border spinner when loading */}
+      {loading && (
+        <span
+          aria-hidden="true"
+          className="lg-orbital-spin pointer-events-none absolute inset-0.5 rounded-full border-2 border-[var(--border-subtle)] border-t-[var(--accent)]"
+        />
+      )}
 
-      {/* SVG Radial Progress Arc or Live AI Analysis Orbital Spinner */}
-      {(normalizedProgress !== null || loading) && (
+      {/* SVG Radial Progress Arc */}
+      {!loading && normalizedProgress !== null && (
         <svg
           aria-hidden="true"
           width={diameter}
           height={diameter}
           viewBox={`0 0 ${diameter} ${diameter}`}
-          className={`pointer-events-none absolute inset-0 z-10 ${
-            loading ? 'lg-orbital-spin' : '-rotate-90'
-          }`}
+          className="pointer-events-none absolute inset-0 -rotate-90"
         >
           <circle
             cx={diameter / 2}
@@ -170,20 +155,11 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
             cy={diameter / 2}
             r={radius}
             fill="none"
-            stroke={loading ? 'var(--accent)' : strokeColor}
+            stroke={strokeColor}
             strokeWidth={strokeWidth}
             strokeLinecap="round"
             strokeDasharray={circumference}
-            strokeDashoffset={
-              loading
-                ? circumference * 0.66
-                : circumference * (1 - (normalizedProgress ?? 0))
-            }
-            style={{
-              transition: loading
-                ? undefined
-                : 'stroke-dashoffset 320ms cubic-bezier(0.22, 0.85, 0.32, 1)',
-            }}
+            strokeDashoffset={circumference * (1 - normalizedProgress)}
           />
         </svg>
       )}
@@ -198,7 +174,11 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         {label !== undefined && (
           <span
             className={`tabular-nums font-semibold text-[var(--text-primary)] ${
-              diameter >= 96 ? 'text-xs md:text-sm' : 'text-[11px] md:text-xs'
+              diameter >= 96
+                ? 'text-xs md:text-sm'
+                : diameter <= 36
+                  ? 'text-[9px]'
+                  : 'text-[11px] md:text-xs'
             }`}
           >
             {label}
@@ -211,12 +191,12 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         )}
       </div>
 
-      {/* Optional Breathing Status Pulse Bead */}
+      {/* Optional Static Status Dot */}
       {pulseBead && (
         <span
           aria-hidden="true"
           data-testid="glass-orb-pulse-bead"
-          className={`lg-breathing-pulse absolute z-20 rounded-full ring-2 ring-[var(--bg-canvas)] ${
+          className={`absolute z-20 rounded-full ring-2 ring-[var(--bg-canvas)] ${
             diameter <= 40
               ? '-right-0.5 -top-0.5 h-2 w-2'
               : 'right-1 top-1 h-2.5 w-2.5'
