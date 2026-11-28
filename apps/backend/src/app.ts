@@ -117,6 +117,10 @@ function isOriginAllowed(
     origin.startsWith('http://127.0.0.1:') ||
     origin === 'http://localhost' ||
     origin === 'https://localhost' ||
+    /^https?:\/\/(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(?::\d+)?$/i.test(
+      origin,
+    ) ||
+    /^https?:\/\/[a-z0-9-]+\.(local|lan|home)(?::\d+)?$/i.test(origin) ||
     /^https?:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d+)?$/i.test(origin)
   ) {
     return true;
@@ -682,7 +686,9 @@ export async function createApp(
   app.use(
     helmet({
       crossOriginResourcePolicy: false,
+      crossOriginOpenerPolicy: false,
       contentSecurityPolicy: false,
+      hsts: false,
     }),
   );
 
