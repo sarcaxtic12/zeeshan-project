@@ -1,8 +1,8 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.4.0` (auto-bumped by CI/CD on every push to `master`)
+> **Current App Version:** `v0.5.1` (auto-bumped by CI/CD on every push to `master`)
 > **Last Updated:** `2026-11-28`
-> **Handbook facts last verified against code:** `2026-11-28` (`v0.4.0`)
+> **Handbook facts last verified against code:** `2026-11-28` (`v0.5.1`)
 > **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
 
@@ -464,24 +464,24 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
 ### 9.3 Key Paths & Runtimes on `labserver`
 - **Node.js 22 LTS:** `/home/hyder/.local/node/bin/node` (`v22.14.0`) & `npm` (`10.9.2`). **IMPORTANT:** `node` is NOT in `/usr/bin`! Non-interactive SSH shells must prepend `export PATH="$HOME/.local/node/bin:$PATH"`.
 - **Meridian Repo:** `/home/hyder/meridian` (cloned via SSH `git@github.com:sarcaxtic12/zeeshan-project.git` using read-only deploy key `~/.ssh/meridian_deploy_ed25519` configured in `~/.ssh/config`).
-- **Production `.env`:** `/home/hyder/meridian/.env` (`chmod 600`, `HOST=0.0.0.0`, `PORT=4100`, `NODE_ENV=production`, `SERVE_STATIC_WEB=true`, `SQLITE_PATH=./data/meridian.db`, plus `SEC_EDGAR_USER_AGENT` / Gemini vars).
+- **Production `.env`:** `/home/hyder/meridian/.env` (`chmod 600`, `HOST=0.0.0.0`, `PORT=4100`, `NODE_ENV=production`, `SERVE_STATIC_WEB=true`, `SQLITE_PATH=./data/meridian.db`, `PUBLIC_BASE_URL` set to the private Tailscale Serve `:8443` HTTPS URL, plus `SEC_EDGAR_USER_AGENT` / Gemini vars).
 - **SQLite Database & Backups:** `/home/hyder/meridian/data/meridian.db` and `/home/hyder/meridian/data/backups/meridian-deploy-*.db` (auto-pruned to newest 7 backups by `deploy-ubuntu.sh`).
 - **GitHub Actions Self-Hosted Runner:** `/home/hyder/actions-runner` (v2.338.2, name `labserver-meridian`, labels `self-hosted,Linux,X64,meridian-laptop`).
 
 ### 9.4 Systemd Services, Power-Loss Auto-Recovery & Networking
 - **Meridian Service:** `/etc/systemd/system/meridian.service` — `enabled`, `WantedBy=multi-user.target`, `After=network-online.target tailscaled.service`, `Restart=on-failure`, `RestartSec=5`, `MemoryHigh=300M`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`.
 - **GitHub Runner Service:** `/etc/systemd/system/actions.runner.sarcaxtic12-zeeshan-project.labserver-meridian.service` — `enabled`, runs as `hyder` (~1.5 MB idle RAM).
-- **24/7 Laptop Reliability & Power-Loss Recovery (`ops/setup-tailscale-remote.sh`):**
-  - Once Ubuntu boots back up, `tailscaled.service`, `meridian.service`, and the GitHub runner auto-start without login, and SQLite WAL mode protects `./data/meridian.db` from corruption. *(Hardware note: automatic power-on after full battery drain depends on BIOS "Restore on AC Power Loss → Power On".)*
-  - `setup-tailscale-remote.sh` hardens `labserver` for 24/7 headless operation: `/etc/systemd/logind.conf.d/99-meridian-24x7.conf` (`HandleLidSwitch=ignore`, `HandleLidSwitchExternalPower=ignore`, `HandleLidSwitchDocked=ignore`, `IdleAction=ignore`), masked `sleep.target`/`suspend.target`/`hibernate.target`/`hybrid-sleep.target`, and `/etc/modprobe.d/iwlwifi-24x7.conf` (`options iwlwifi power_save=0`, `options iwlmvm power_scheme=1`) so closed-lid Wi-Fi never sleeps.
-- **Side-by-Side Access (Home LAN HTTP + Private Remote Tailscale HTTPS):**
+- **24/7 Laptop Reliability & Power-Loss Recovery (live & verified on `labserver` via `ops/setup-tailscale-remote.sh`):**
+  - Once Ubuntu boots back up, `tailscaled.service`, `meridian.service`, and the GitHub runner auto-start without login, `tailscale serve` persists across reboots, and SQLite WAL mode protects `./data/meridian.db` from corruption. *(Hardware note: automatic power-on after full battery drain depends on BIOS "Power Management → AC Recovery → Power On".)*
+  - Active 24/7 headless overrides on `labserver`: `/etc/systemd/logind.conf.d/99-meridian-24x7.conf` (`HandleLidSwitch=ignore`, `HandleLidSwitchExternalPower=ignore`, `HandleLidSwitchDocked=ignore`, `IdleAction=ignore`), masked `sleep.target`/`suspend.target`/`hibernate.target`/`hybrid-sleep.target`, and `/etc/modprobe.d/iwlwifi-24x7.conf` (`options iwlwifi power_save=0`, `options iwlmvm power_scheme=1`).
+- **Side-by-Side Access (Home LAN HTTP + Private Remote Tailscale HTTPS — live & verified):**
   - **Home LAN HTTP:** `http://10.0.0.180:4100` (requires UFW LAN rule `sudo ufw allow from 10.0.0.0/24 to any port 4100 proto tcp`; `hsts: false` and dynamic `req.secure` cookie flags keep HTTP LAN working cleanly without breaking HTTPS).
   - **Private Remote HTTPS ($0/month, personal tailnet devices only):**
-    - Provisioned via `sudo bash ~/meridian/ops/setup-tailscale-remote.sh` using `tailscale serve --bg --https=8443 http://127.0.0.1:4100` (with `tailscale funnel --https=8443 off`).
+    - Live via `ops/setup-tailscale-remote.sh` (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`, `tailnet only`, Funnel OFF). The script checks `tailscale serve status` before calling `tailscale funnel --https=8443 off` so it never hangs when Funnel is disabled on the tailnet.
     - Terminates automatic Let's Encrypt TLS on `:8443` (`https://<node>.<tailnet>.ts.net:8443`) without touching Pi-hole's `:443`/`:80`/`:53` or SSH `:4422`.
     - Proxies both HTTPS REST requests (`X-Forwarded-Proto: https` trusted via `trust proxy: 'loopback'` so `meridian_session` gets `; Secure`) and realtime WebSockets (`wss://.../ws`).
-    - Sets `PUBLIC_BASE_URL` in `/home/hyder/meridian/.env` and configures UFW rules on `tailscale0` (`8443/tcp`, `4422/tcp`) + `41641/udp` without modifying existing Pi-hole/Samba/LAN/Docker rules.
-    - **Tailscale Admin Console Checklist:** Enable **MagicDNS** & **HTTPS Certificates** (`login.tailscale.com/admin/dns`), **Disable Key Expiry** for `labserver` (`login.tailscale.com/admin/machines`), and never enable Funnel.
+    - `PUBLIC_BASE_URL` is configured in `/home/hyder/meridian/.env`, and UFW rules on `tailscale0` (`8443/tcp`, `4422/tcp`) + `41641/udp` are active without modifying Pi-hole, Samba, LAN `4100`, or Docker rules.
+    - **Tailscale Admin Console state:** **MagicDNS** & **HTTPS Certificates** enabled (`login.tailscale.com/admin/dns`), **Key Expiry disabled** on `labserver` (`login.tailscale.com/admin/machines`), and Funnel OFF.
   - **PWA Install:** Open the remote HTTPS URL (or LAN URL on Android) → browser menu → **Install app** / **Add to Home screen**.
 
 ### 9.5 Quick Server Diagnostics & Operations Commands
@@ -515,6 +515,7 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 | **New AI reintroduced `backdrop-filter` / blur / glass styling** | Followed stale `DESIGN_GUIDE.md` / `README.md` / `PROJECT_PROMPT_V2.md` instead of handbook | See source-of-truth hierarchy in **§0.2**, **§5.1**, and `apps/web/src/__tests__/liquidGlass.test.tsx` |
 | **Browser still shows old UI/CSS after a successful deploy** | Vite PWA Service Worker (`dist/sw.js`) cached old `index.html`/assets on first visit | Hard reload (`Ctrl+Shift+R`) or unregister SW in DevTools → Application → Service Workers |
 | **Windows/Android gets connection timeout on `http://10.0.0.180:4100`** | UFW firewall on `labserver` blocking port `4100`, or `HOST=127.0.0.1` instead of `0.0.0.0` | Check `ss -tln \| grep 4100`, `~/meridian/.env` (`HOST=0.0.0.0`), and `sudo ufw status` |
+| **Phone/remote device times out on `https://<node>.<tailnet>.ts.net:8443`** | UFW blocking `tailscale0:8443`, MagicDNS/HTTPS Certificates not enabled in Tailscale Admin, or phone Exit Node misconfigured | Check `sudo ufw status` (`8443` on `tailscale0`), `tailscale serve status`, Tailscale Admin DNS settings (MagicDNS + HTTPS Certs ON), and phone Tailscale Exit Node = `None` |
 | **CI or `labserver` fails with `Cannot find module @rollup/rollup-linux-x64-gnu` (or `@resvg/resvg-js-*`)** | `npm/cli#4828` Windows-generated `package-lock.json` missing Linux optional deps | Ensure `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh` run `rm -f package-lock.json && npm install --no-package-lock --include=dev` |
 | **Quotes, charts, or FX show `—` or `Cached`** | Upstream Yahoo v8 or Bank of Canada timeout/rate-limit (zero fake data fallback by design) | `apps/backend/src/adapters/market/yahoo.ts`, `apps/backend/src/adapters/fx/bankOfCanada.ts`, `apps/backend/src/pipelines/market/service.ts`, `GET /api/server/health` (`feeds`) |
 | **AI Chat or Stage-2 News Triage not analyzing** | `GEMINI_API_KEY` missing in `.env`, or daily free-tier quota reached / 70-30 triage guard active | `apps/backend/src/ai/quotaGovernor.ts`, `apps/backend/src/ai/gemini.ts`, `GET /api/server/quota` |
@@ -581,6 +582,7 @@ gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {nam
 - **Legacy naming kept for import compatibility:** `apps/web/src/__tests__/liquidGlass.test.tsx` and the `apps/web/src/components/glass/Glass*` component names (plus `--glass-*` CSS token aliases) are kept purely to avoid churn; they are flat 2D primitives.
 - **Gemini models & SDK version:** Default model strings (`gemini-2.5-flash-lite`, `gemini-2.5-flash`) and `@google/genai` `^0.14.1` may become outdated or deprecated over time — always verify current model availability and SDK docs online (**§7.1**) before changing AI logic.
 - **Node.js version skew across environments:** `DECISIONS.md` Part I mentions Node `v26` on Windows, CI runs on Node `24`, and `labserver` production runs Node `22.14.0` (`>=22.0.0` in `package.json`). Keep all code compatible with Node 22 LTS.
+- **Planned VPN-less remote access (Option 1):** Current production on `labserver` is private tailnet-only (`Funnel OFF`). A follow-up change is planned to evaluate enabling **Tailscale Funnel + `SERVER_ACCESS_TOKEN` passphrase gate** for VPN-less browser access at $0/month.
 
 ---
 
@@ -598,6 +600,8 @@ Record notable external documentation checks, API limit verifications, or best-p
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
+- **`2026-11-28` (`v0.5.1`, docs sync):**
+  - Synced `AI_PROJECT_HANDBOOK.md` to verified live release `v0.5.1` (`026bdf7` / build `dd38117`) and live `labserver` state: updated header, documented `PUBLIC_BASE_URL` and live-verified Tailscale Serve `:8443` / UFW / 24/7 power hardening in §9.3–§9.4, added remote `:8443` timeout troubleshooting row in §10, and noted planned Option 1 (Tailscale Funnel + `SERVER_ACCESS_TOKEN`) in §13. Checked `AGENTS.md` against all 6 update triggers — no changes needed.
 - **`2026-11-28` (`v0.5.0` → next release, setup script fix):**
   - Fixed `ops/setup-tailscale-remote.sh` to check `tailscale serve status` before invoking `tailscale funnel --https=<port> off`, avoiding a CLI hang when Funnel is not yet enabled on the tailnet.
 - **`2026-11-28` (`v0.4.0` → next release, remote HTTPS & 24/7 hardening):**
