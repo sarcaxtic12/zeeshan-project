@@ -1,7 +1,7 @@
 {
   "name": "meridian",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass Web App",
   "workspaces": [
     "packages/shared",
