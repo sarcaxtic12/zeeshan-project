@@ -1,8 +1,8 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.2.2` (auto-bumped by CI/CD on every push to `master`)
+> **Current App Version:** `v0.3.0` (auto-bumped by CI/CD on every push to `master`)
 > **Last Updated:** `2026-11-28`
-> **Handbook facts last verified against code:** `2026-11-28` (`v0.2.2`)
+> **Handbook facts last verified against code:** `2026-11-28` (`v0.3.0`)
 > **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
 
@@ -585,6 +585,8 @@ Record notable external documentation checks, API limit verifications, or best-p
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
+- **`2026-11-28` (`v0.3.0` → next release, CI fix):**
+  - Fixed `.github/workflows/ci.yml` (`release` job, `Commit version bump and push tag atomically`) to pass `TARGET_BRANCH`, `RELEASE_VERSION`, `RELEASE_TAG`, `RELEASE_BUMP`, and `RELEASE_REASON` via `env:` instead of interpolating `${{ steps.bump.outputs.* }}` directly into bash double quotes, preventing bash syntax errors when commit subjects contain double quotes or parentheses.
 - **`2026-11-28` (`v0.2.2` + local accounts):**
   - Added username-only local SQLite user accounts and DB-backed `HttpOnly` `meridian_session` cookies (`packages/shared/src/types/user.ts`, `apps/backend/src/routes/auth.ts`, `apps/backend/src/app.ts`) with zero passwords/JWTs/cloud DBs.
   - Added `users` and `user_sessions` tables (25 total SQLite tables) plus non-destructive atomic `migrateUserOwnedTables()` scoping `app_settings`, `watchlist`, `portfolio_positions`, `custom_watch_topics`, `alert_rules`, and `alert_events` by `user_id` (`DEFAULT_USER_ID = 'default'` fallback for unauthenticated/API/Discord callers).

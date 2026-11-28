@@ -102,13 +102,19 @@ jobs:
           fi
 
       - name: Commit version bump and push tag atomically
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ steps.bump.outputs.version }}
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+          RELEASE_BUMP: ${{ steps.bump.outputs.bump }}
+          RELEASE_REASON: ${{ steps.bump.outputs.reason }}
         run: |
           set -euo pipefail
-          git fetch origin "${{ github.ref_name }}" --tags
+          git fetch origin "$TARGET_BRANCH" --tags
           LOCAL_HEAD="$(git rev-parse HEAD)"
-          REMOTE_HEAD="$(git rev-parse "origin/${{ github.ref_name }}")"
+          REMOTE_HEAD="$(git rev-parse "origin/$TARGET_BRANCH")"
           if [[ "$LOCAL_HEAD" != "$REMOTE_HEAD" ]]; then
-            echo "Superseded by newer commit on origin/${{ github.ref_name }} ($REMOTE_HEAD); skipping stale release."
+            echo "Superseded by newer commit on origin/$TARGET_BRANCH ($REMOTE_HEAD); skipping stale release."
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -118,11 +124,11 @@ jobs:
             echo "No version changes to commit."
             exit 0
           fi
-          git commit -m "chore(release): v${{ steps.bump.outputs.version }} (${{ steps.bump.outputs.bump }}) [skip ci]"
+          git commit -m "chore(release): v${RELEASE_VERSION} (${RELEASE_BUMP}) [skip ci]"
           # Push branch commit FIRST so a non-fast-forward rejection can never orphan a tag
-          git push origin "HEAD:${{ github.ref_name }}"
-          git tag -a "${{ steps.bump.outputs.tag }}" -m "Meridian ${{ steps.bump.outputs.tag }} (${{ steps.bump.outputs.bump }}): ${{ steps.bump.outputs.reason }}"
-          git push origin "${{ steps.bump.outputs.tag }}"
+          git push origin "HEAD:$TARGET_BRANCH"
+          git tag -a "$RELEASE_TAG" -m "Meridian $RELEASE_TAG ($RELEASE_BUMP): $RELEASE_REASON"
+          git push origin "$RELEASE_TAG"
 
       - name: Create GitHub Release
         env:
