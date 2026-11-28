@@ -403,6 +403,7 @@ gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {nam
 
 - **`2026-11-28` (`v0.2.2`):**
   - Updated `apps/backend/src/app.ts`: allowed RFC-1918 private LAN IPs (`10.x.x.x`, `192.168.x.x`, `172.16-31.x.x`) and `.local`/`.lan`/`.home` origins in `isOriginAllowed()`, and disabled `hsts` and `crossOriginOpenerPolicy` in `helmet()` so mobile browsers accessing `http://10.0.0.180:4100` over home LAN are never forced onto HTTPS or blocked by CORS on `PUT`/`POST` mutations.
+  - Hardened `.github/workflows/ci.yml` and `scripts/auto-version.mjs` against rapid back-to-back pushes: release job now verifies `HEAD == origin/<branch>` before committing and pushes branch commit BEFORE creating/pushing the git tag (preventing orphaned tags on non-fast-forward rejections); `auto-version.mjs` excludes `*.md` docs from code diff line counts and always bumps strictly above the highest existing `v*` tag.
 - **`2026-11-28` (`v0.2.1`):**
   - Deleted entire `apps/web/src/engine/liquidGlass/` (11 files) and converted all UI tokens, primitives (`components/glass/*`), charts (`HistoricalChart.tsx`), and all 8 pages to a fast, flat 2D pill-shaped UI with zero `backdrop-filter`, zero JS springs, and zero sliding droplets.
   - Fixed `SettingsPage.tsx` duplicate state & double-PUT races, memoized `useTheme.ts` with minimal `PUT /api/settings` patches, fixed `useOwnerSettings.ts` re-fetch loop, and fixed desktop top header spacing/overlap (`1024px–1440px`) + `gemini-quota-orb` sizing (`34px`).

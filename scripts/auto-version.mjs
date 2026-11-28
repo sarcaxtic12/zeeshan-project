@@ -199,7 +199,7 @@ function gatherGitChanges() {
       const added = Number(parts[0]) || 0;
       const deleted = Number(parts[1]) || 0;
       const file = parts.slice(2).join(' ');
-      if (file === 'package-lock.json') continue;
+      if (file === 'package-lock.json' || /\.md$/i.test(file)) continue;
       filesChanged += 1;
       linesChanged += added + deleted;
     }
@@ -282,8 +282,29 @@ function main() {
   const rootPkg = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
   );
-  const currentVersion = rootPkg.version || '0.2.0';
+  let currentVersion = rootPkg.version || '0.2.0';
   const gitInfo = gatherGitChanges();
+
+  // Ensure currentVersion is at least as high as the highest existing semver tag
+  const existingTags = safeGit('tag -l "v[0-9]*"')
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  for (const tag of existingTags) {
+    try {
+      const a = parseSemver(tag);
+      const b = parseSemver(currentVersion);
+      if (
+        a.major > b.major ||
+        (a.major === b.major && a.minor > b.minor) ||
+        (a.major === b.major && a.minor === b.minor && a.patch > b.patch)
+      ) {
+        currentVersion = `${a.major}.${a.minor}.${a.patch}`;
+      }
+    } catch {
+      // ignore non-semver tags
+    }
+  }
 
   let level;
   let reason;
