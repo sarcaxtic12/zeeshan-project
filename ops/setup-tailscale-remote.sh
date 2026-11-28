@@ -154,11 +154,15 @@ fi
 # 3. Configure private Tailscale Serve HTTPS (Funnel strictly OFF)
 log "Configuring private Tailscale Serve: https://<node>.ts.net:${HTTPS_PORT} -> http://127.0.0.1:${APP_PORT}"
 tailscale serve --bg --https="${HTTPS_PORT}" "http://127.0.0.1:${APP_PORT}"
-tailscale funnel --https="${HTTPS_PORT}" off >/dev/null 2>&1 || true
 
 SERVE_STATUS="$(tailscale serve status 2>&1 || true)"
 if printf '%s' "${SERVE_STATUS}" | grep -qi "Funnel on"; then
-  die "Safety abort: Tailscale Funnel appears enabled! Run 'tailscale funnel off' immediately."
+  warn "Tailscale Funnel appears enabled; disabling Funnel on :${HTTPS_PORT}..."
+  tailscale funnel --https="${HTTPS_PORT}" off >/dev/null 2>&1 || true
+  SERVE_STATUS="$(tailscale serve status 2>&1 || true)"
+  if printf '%s' "${SERVE_STATUS}" | grep -qi "Funnel on"; then
+    die "Safety abort: Tailscale Funnel appears enabled! Run 'tailscale funnel off' immediately."
+  fi
 fi
 log "Tailscale Serve status verified (private tailnet only, Funnel OFF)."
 

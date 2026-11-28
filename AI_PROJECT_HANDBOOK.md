@@ -598,6 +598,8 @@ Record notable external documentation checks, API limit verifications, or best-p
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
+- **`2026-11-28` (`v0.5.0` → next release, setup script fix):**
+  - Fixed `ops/setup-tailscale-remote.sh` to check `tailscale serve status` before invoking `tailscale funnel --https=<port> off`, avoiding a CLI hang when Funnel is not yet enabled on the tailnet.
 - **`2026-11-28` (`v0.4.0` → next release, remote HTTPS & 24/7 hardening):**
   - Hardened backend proxy, cookie, CORS, WebSocket, and PWA caching (`apps/backend/src/app.ts`, `index.ts`, `routes/auth.ts`, `routes/owner.ts`): switched Express `trust proxy` to `'loopback'`, relied strictly on `req.secure` (blocking `X-Forwarded-Proto` spoofing from LAN clients while issuing `; Secure` cookies over Tailscale Serve HTTPS), preserved `; Secure` on logout cookie clearing, added `Cache-Control: no-store` on `/api/auth/*` and `/api/unlock/*`, tightened `isOriginAllowed()` to exact `PUBLIC_BASE_URL` origin equality and HTTPS-only `https://*.ts.net`, enforced origin validation on `/ws` WebSocket upgrades (`403` on disallowed `Origin`), and set `Cache-Control: no-cache` on `sw.js`/`registerSW.js`/`manifest.webmanifest`/SPA fallback.
   - Updated `apps/web/vite.config.ts` Workbox `runtimeCaching` so `/api/auth/*`, `/api/unlock/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/chat/stream`, and user-scoped endpoints (`/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, `/api/noise-blocklist`) always use `NetworkOnly` over HTTPS PWA instead of `StaleWhileRevalidate`.
