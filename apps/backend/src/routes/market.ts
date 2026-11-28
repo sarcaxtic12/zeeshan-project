@@ -12,6 +12,7 @@ import {
   type CurrencyCode,
 } from '@meridian/shared';
 import { HttpError } from '../pipelines/market/service.js';
+import { DEFAULT_USER_ID } from '../storage/sqlite.js';
 import type { MarketService } from '../types/container.js';
 
 const ChartRangeSchema = z.enum([
@@ -112,7 +113,10 @@ export function createMarketRouter(marketService: MarketService): Router {
       const symbol = normalizeTickerSymbol(
         decodeURIComponent(req.params.symbol),
       );
-      const detail = await marketService.getTickerDetail(symbol);
+      const detail = await marketService.getTickerDetail(
+        symbol,
+        req.user?.id ?? DEFAULT_USER_ID,
+      );
       if (!detail) {
         throw new HttpError(404, `Ticker ${symbol} not found`);
       }
@@ -166,8 +170,10 @@ export function createMarketRouter(marketService: MarketService): Router {
 
   router.get(
     '/overview',
-    asyncHandler(async (_req, res) => {
-      const overview = await marketService.getMarketOverview();
+    asyncHandler(async (req, res) => {
+      const overview = await marketService.getMarketOverview(
+        req.user?.id ?? DEFAULT_USER_ID,
+      );
       res.json(overview);
     }),
   );

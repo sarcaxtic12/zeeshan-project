@@ -105,6 +105,29 @@ async function fetchPortfolioFromServer(): Promise<void> {
   }
 }
 
+export async function reloadPortfolioForUser(): Promise<void> {
+  fetchStarted = true;
+  await fetchPortfolioFromServer();
+}
+
+export function resetPortfolioForLogout(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(PORTFOLIO_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  fetchStarted = false;
+  emit({
+    serverSummary: null,
+    rawPositions: [],
+    isLoading: false,
+    isMutating: false,
+    error: null,
+  });
+}
+
 function ensureStateSyncBinding(): void {
   if (stateSyncBound) return;
   stateSyncBound = true;

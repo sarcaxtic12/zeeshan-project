@@ -54,6 +54,7 @@ import {
   type RawQuote,
 } from '../../adapters/market/index.js';
 import type { AppConfig } from '../../config.js';
+import { DEFAULT_USER_ID } from '../../storage/sqlite.js';
 import type {
   CacheAdapter,
   CalendarService,
@@ -624,7 +625,10 @@ export function createMarketService(
     return syncQuoteFx(quote, fx.rate, sparklines[canonical]);
   }
 
-  async function getTickerDetail(symbol: string): Promise<{
+  async function getTickerDetail(
+    symbol: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<{
     profile: CompanyProfile;
     quote: Quote | null;
     fx: FxRate;
@@ -648,7 +652,7 @@ export function createMarketService(
     const [fx, quote, positions] = await Promise.all([
       getFxRate(),
       getQuote(profile.symbol),
-      deps.storage.getPortfolioPositions(),
+      deps.storage.getPortfolioPositions(userId),
     ]);
 
     const marketStatus = getMarketStatus();
@@ -1002,7 +1006,9 @@ export function createMarketService(
     };
   }
 
-  async function getMarketOverview(): Promise<MarketOverview> {
+  async function getMarketOverview(
+    userId = DEFAULT_USER_ID,
+  ): Promise<MarketOverview> {
     const [
       { quotes, fx, marketStatus, provenance, asOf },
       macroPulse,
@@ -1012,8 +1018,8 @@ export function createMarketService(
     ] = await Promise.all([
       getAllQuotes(),
       getMacroPulse(),
-      deps.storage.getWatchlist(),
-      deps.storage.getPortfolioPositions(),
+      deps.storage.getWatchlist(userId),
+      deps.storage.getPortfolioPositions(userId),
       deps.storage.getTickers(),
     ]);
 

@@ -1,5 +1,27 @@
 import type { ChartRange, DataProvenance } from './market.js';
 
+export const USERNAME_REGEX = /^[a-zA-Z0-9._-]{2,32}$/;
+
+export function normalizeUsername(raw: string): string {
+  return raw.trim();
+}
+
+export function isValidUsername(raw: string): boolean {
+  return USERNAME_REGEX.test(normalizeUsername(raw));
+}
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: UserAccount | null;
+}
+
 export type ThemeMode = 'daylight' | 'twilight' | 'system';
 
 export type GlassQualityTier = 'auto' | 'ultra' | 'balanced' | 'reduced';

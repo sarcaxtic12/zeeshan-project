@@ -46,6 +46,7 @@ function getSnapshot(): AlertsStoreState {
 }
 
 let initialized = false;
+let fetchStarted = false;
 
 async function fetchAlerts(): Promise<void> {
   emit({ ...state, isLoading: true, error: null });
@@ -64,6 +65,21 @@ async function fetchAlerts(): Promise<void> {
       error: err instanceof Error ? err.message : 'Unable to load alerts',
     });
   }
+}
+
+export async function reloadAlertsForUser(): Promise<void> {
+  fetchStarted = true;
+  await fetchAlerts();
+}
+
+export function resetAlertsForLogout(): void {
+  fetchStarted = false;
+  emit({
+    rules: [],
+    events: [],
+    isLoading: false,
+    error: null,
+  });
 }
 
 function ensureAlertRealtimeListener(): void {
@@ -88,13 +104,16 @@ export function useAlerts() {
 
   useEffect(() => {
     ensureAlertRealtimeListener();
-    if (
-      state.rules.length === 0 &&
-      state.events.length === 0 &&
-      typeof window !== 'undefined' &&
-      !import.meta.env?.VITEST
-    ) {
-      void fetchAlerts();
+    if (!fetchStarted) {
+      fetchStarted = true;
+      if (
+        state.rules.length === 0 &&
+        state.events.length === 0 &&
+        typeof window !== 'undefined' &&
+        !import.meta.env?.VITEST
+      ) {
+        void fetchAlerts();
+      }
     }
   }, []);
 

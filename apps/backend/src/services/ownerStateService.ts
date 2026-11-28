@@ -26,6 +26,7 @@ import type {
   RealtimeHub,
   StorageAdapter,
 } from '../types/container.js';
+import { DEFAULT_USER_ID } from '../storage/sqlite.js';
 
 export interface CreateOwnerStateServiceDeps {
   storage: StorageAdapter;
@@ -44,36 +45,43 @@ export function createOwnerStateService(
     });
   }
 
-  async function getSettings(): Promise<AppSettings> {
-    return deps.storage.getAppSettings();
+  async function getSettings(userId = DEFAULT_USER_ID): Promise<AppSettings> {
+    return deps.storage.getAppSettings(userId);
   }
 
   async function updateSettings(
     patch: Partial<AppSettings>,
+    userId = DEFAULT_USER_ID,
   ): Promise<AppSettings> {
-    const updated = await deps.storage.updateAppSettings(patch);
+    const updated = await deps.storage.updateAppSettings(patch, userId);
     broadcastSync('settings');
     return updated;
   }
 
-  async function getWatchlist(): Promise<WatchlistItem[]> {
-    return deps.storage.getWatchlist();
+  async function getWatchlist(
+    userId = DEFAULT_USER_ID,
+  ): Promise<WatchlistItem[]> {
+    return deps.storage.getWatchlist(userId);
   }
 
   async function updateWatchlist(
     items: readonly WatchlistItem[],
+    userId = DEFAULT_USER_ID,
   ): Promise<WatchlistItem[]> {
-    const updated = await deps.storage.replaceWatchlist(items);
+    const updated = await deps.storage.replaceWatchlist(items, userId);
     broadcastSync('watchlist');
     return updated;
   }
 
-  async function addWatchlistTicker(input: {
-    symbol: string;
-    notes?: string | null;
-    alertSensitivity?: WatchlistAlertSensitivity;
-    isCustom?: boolean;
-  }): Promise<{
+  async function addWatchlistTicker(
+    input: {
+      symbol: string;
+      notes?: string | null;
+      alertSensitivity?: WatchlistAlertSensitivity;
+      isCustom?: boolean;
+    },
+    userId = DEFAULT_USER_ID,
+  ): Promise<{
     item: WatchlistItem;
     profile: CompanyProfile;
     quote: Quote | null;
@@ -118,22 +126,25 @@ export function createOwnerStateService(
       await deps.storage.upsertTickers([profile]);
     }
 
-    const currentList = await deps.storage.getWatchlist();
+    const currentList = await deps.storage.getWatchlist(userId);
     const existing = currentList.find((w) => w.symbol === canonical);
     const sortOrder = existing ? existing.sortOrder : currentList.length;
 
-    const item = await deps.storage.upsertWatchlistItem({
-      symbol: canonical,
-      sortOrder,
-      notes: input.notes ?? existing?.notes ?? null,
-      isCustom:
-        input.isCustom !== undefined
-          ? input.isCustom
-          : !isTop12Symbol(canonical),
-      alertSensitivity:
-        input.alertSensitivity ?? existing?.alertSensitivity ?? 'normal',
-      addedAt: existing?.addedAt ?? new Date().toISOString(),
-    });
+    const item = await deps.storage.upsertWatchlistItem(
+      {
+        symbol: canonical,
+        sortOrder,
+        notes: input.notes ?? existing?.notes ?? null,
+        isCustom:
+          input.isCustom !== undefined
+            ? input.isCustom
+            : !isTop12Symbol(canonical),
+        alertSensitivity:
+          input.alertSensitivity ?? existing?.alertSensitivity ?? 'normal',
+        addedAt: existing?.addedAt ?? new Date().toISOString(),
+      },
+      userId,
+    );
 
     broadcastSync('watchlist');
     return { item, profile, quote };
@@ -141,33 +152,28 @@ export function createOwnerStateService(
 
   async function removeWatchlistTicker(
     symbol: string,
+    userId = DEFAULT_USER_ID,
   ): Promise<WatchlistItem[]> {
-    await deps.storage.removeWatchlistItem(symbol);
-    const list = await deps.storage.getWatchlist();
+    await deps.storage.removeWatchlistItem(symbol, userId);
+    const list = await deps.storage.getWatchlist(userId);
     broadcastSync('watchlist');
     return list;
   }
 
   async function getActiveTrackedSymbols(): Promise<string[]> {
-    const [watchlist, portfolio] = await Promise.all([
-      deps.storage.getWatchlist(),
-      deps.storage.getPortfolioPositions(),
-    ]);
+    const userSymbols = await deps.storage.getAllTrackedSymbolsFromUsers();
     const tracked = new Set<string>(TOP_12_BELLWETHERS);
-    for (const item of watchlist) {
-      tracked.add(normalizeTickerSymbol(item.symbol));
-    }
-    for (const pos of portfolio) {
-      if (pos.shares > 0) {
-        tracked.add(normalizeTickerSymbol(pos.symbol));
-      }
+    for (const sym of userSymbols) {
+      tracked.add(normalizeTickerSymbol(sym));
     }
     return Array.from(tracked);
   }
 
-  async function getPortfolio(): Promise<PortfolioSummary> {
+  async function getPortfolio(
+    userId = DEFAULT_USER_ID,
+  ): Promise<PortfolioSummary> {
     const [positions, quotes, fx] = await Promise.all([
-      deps.storage.getPortfolioPositions(),
+      deps.storage.getPortfolioPositions(userId),
       deps.storage.getAllQuotes(),
       deps.storage.getLatestFxRate(),
     ]);
@@ -200,13 +206,16 @@ export function createOwnerStateService(
     );
   }
 
-  async function upsertPortfolioPosition(input: {
-    symbol: string;
-    shares: number;
-    avgCost: number;
-    costCurrency?: CurrencyCode;
-    notes?: string | null;
-  }): Promise<PortfolioSummary> {
+  async function upsertPortfolioPosition(
+    input: {
+      symbol: string;
+      shares: number;
+      avgCost: number;
+      costCurrency?: CurrencyCode;
+      notes?: string | null;
+    },
+    userId = DEFAULT_USER_ID,
+  ): Promise<PortfolioSummary> {
     const canonical = normalizeTickerSymbol(input.symbol);
     if (!canonical) {
       throw new Error('Portfolio symbol is required');
@@ -219,9 +228,9 @@ export function createOwnerStateService(
     }
 
     if (input.shares === 0) {
-      await deps.storage.deletePortfolioPosition(canonical);
+      await deps.storage.deletePortfolioPosition(canonical, userId);
       broadcastSync('portfolio');
-      return getPortfolio();
+      return getPortfolio(userId);
     }
 
     // Ensure custom symbol is onboarded into companies/quotes
@@ -232,11 +241,13 @@ export function createOwnerStateService(
       await marketService.onboardCustomSymbol(canonical).catch(() => null);
     }
 
-    const existingPositions = await deps.storage.getPortfolioPositions();
+    const existingPositions = await deps.storage.getPortfolioPositions(userId);
     const existing = existingPositions.find((p) => p.symbol === canonical);
 
     const position: PortfolioPosition = {
-      id: existing?.id ?? `pos-${canonical.toLowerCase()}-${Date.now()}`,
+      id:
+        existing?.id ??
+        `pos-${canonical.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}`,
       symbol: canonical,
       shares: input.shares,
       avgCost: input.avgCost,
@@ -248,29 +259,35 @@ export function createOwnerStateService(
       updatedAt: new Date().toISOString(),
     };
 
-    await deps.storage.upsertPortfolioPosition(position);
+    await deps.storage.upsertPortfolioPosition(position, userId);
     broadcastSync('portfolio');
-    return getPortfolio();
+    return getPortfolio(userId);
   }
 
   async function deletePortfolioPosition(
     symbol: string,
+    userId = DEFAULT_USER_ID,
   ): Promise<PortfolioSummary> {
-    await deps.storage.deletePortfolioPosition(symbol);
+    await deps.storage.deletePortfolioPosition(symbol, userId);
     broadcastSync('portfolio');
-    return getPortfolio();
+    return getPortfolio(userId);
   }
 
-  async function getCustomWatchTopics(): Promise<CustomWatchTopic[]> {
-    return deps.storage.getCustomWatchTopics();
+  async function getCustomWatchTopics(
+    userId = DEFAULT_USER_ID,
+  ): Promise<CustomWatchTopic[]> {
+    return deps.storage.getCustomWatchTopics(userId);
   }
 
-  async function addCustomWatchTopic(input: {
-    query: string;
-    linkedTickers?: string[];
-    severityBoost?: number;
-    enabled?: boolean;
-  }): Promise<CustomWatchTopic> {
+  async function addCustomWatchTopic(
+    input: {
+      query: string;
+      linkedTickers?: string[];
+      severityBoost?: number;
+      enabled?: boolean;
+    },
+    userId = DEFAULT_USER_ID,
+  ): Promise<CustomWatchTopic> {
     const query = input.query.trim();
     if (!query) {
       throw new Error('Watch topic query is required');
@@ -289,13 +306,16 @@ export function createOwnerStateService(
       enabled: input.enabled ?? true,
       createdAt: new Date().toISOString(),
     };
-    const saved = await deps.storage.upsertCustomWatchTopic(topic);
+    const saved = await deps.storage.upsertCustomWatchTopic(topic, userId);
     broadcastSync('topics');
     return saved;
   }
 
-  async function deleteCustomWatchTopic(id: string): Promise<void> {
-    await deps.storage.deleteCustomWatchTopic(id);
+  async function deleteCustomWatchTopic(
+    id: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
+    await deps.storage.deleteCustomWatchTopic(id, userId);
     broadcastSync('topics');
   }
 
@@ -330,19 +350,20 @@ export function createOwnerStateService(
     broadcastSync('noise_blocklist');
   }
 
-  async function getAlerts(): Promise<{
+  async function getAlerts(userId = DEFAULT_USER_ID): Promise<{
     rules: AlertRule[];
     events: AlertEvent[];
   }> {
     const [rules, events] = await Promise.all([
-      deps.storage.getAlertRules(),
-      deps.storage.getAlertEvents(100),
+      deps.storage.getAlertRules(undefined, userId),
+      deps.storage.getAlertEvents(100, userId),
     ]);
     return { rules, events };
   }
 
   async function createAlertRule(
     input: Omit<AlertRule, 'id' | 'createdAt'>,
+    userId = DEFAULT_USER_ID,
   ): Promise<AlertRule> {
     const rule: AlertRule = {
       id: `rule-${crypto.randomUUID().slice(0, 8)}`,
@@ -354,23 +375,29 @@ export function createOwnerStateService(
       createdAt: new Date().toISOString(),
       lastTriggeredAt: null,
     };
-    return deps.storage.upsertAlertRule(rule);
+    return deps.storage.upsertAlertRule(rule, userId);
   }
 
-  async function deleteAlertRule(ruleId: string): Promise<void> {
-    await deps.storage.deleteAlertRule(ruleId);
+  async function deleteAlertRule(
+    ruleId: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
+    await deps.storage.deleteAlertRule(ruleId, userId);
   }
 
-  async function markAlertRead(eventId: string): Promise<void> {
-    await deps.storage.markAlertRead(eventId);
+  async function markAlertRead(
+    eventId: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
+    await deps.storage.markAlertRead(eventId, userId);
   }
 
   async function evaluateAlerts(): Promise<AlertEvent[]> {
-    const [rules, quotes] = await Promise.all([
-      deps.storage.getAlertRules(),
+    const [ruleEntries, quotes] = await Promise.all([
+      deps.storage.getAllEnabledAlertRules(),
       deps.storage.getAllQuotes(),
     ]);
-    if (rules.length === 0 || quotes.length === 0) {
+    if (ruleEntries.length === 0 || quotes.length === 0) {
       return [];
     }
 
@@ -381,7 +408,7 @@ export function createOwnerStateService(
     const nowIso = new Date(nowMs).toISOString();
     const triggered: AlertEvent[] = [];
 
-    for (const rule of rules) {
+    for (const { userId, rule } of ruleEntries) {
       if (!rule.enabled) continue;
       if (rule.lastTriggeredAt) {
         const lastMs = Date.parse(rule.lastTriggeredAt);
@@ -439,11 +466,14 @@ export function createOwnerStateService(
           isRead: false,
           triggeredAt: nowIso,
         };
-        await deps.storage.saveAlertEvent(event);
-        await deps.storage.upsertAlertRule({
-          ...rule,
-          lastTriggeredAt: nowIso,
-        });
+        await deps.storage.saveAlertEvent(event, userId);
+        await deps.storage.upsertAlertRule(
+          {
+            ...rule,
+            lastTriggeredAt: nowIso,
+          },
+          userId,
+        );
         deps.realtime.broadcast({
           type: 'alert',
           timestamp: nowIso,

@@ -49,6 +49,7 @@ import type {
   TriageFeedbackAction,
   TriageFeedResponse,
   TriageUserFeedback,
+  UserAccount,
   WatchlistAlertSensitivity,
   WatchlistItem,
   WsServerMessage,
@@ -197,33 +198,64 @@ export interface StorageAdapter {
     limit?: number;
   }): Promise<Sec8kFilingEvent[]>;
 
-  // Single-Owner State (AppSettings, Watchlist, Portfolio, Topics, Blocklist, Alerts)
-  getAppSettings(): Promise<AppSettings>;
-  updateAppSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
-  getWatchlist(): Promise<WatchlistItem[]>;
-  replaceWatchlist(items: readonly WatchlistItem[]): Promise<WatchlistItem[]>;
-  upsertWatchlistItem(item: WatchlistItem): Promise<WatchlistItem>;
-  removeWatchlistItem(symbol: string): Promise<void>;
-  getPortfolioPositions(): Promise<PortfolioPosition[]>;
+  // Per-User & Default Owner State (AppSettings, Watchlist, Portfolio, Topics, Blocklist, Alerts)
+  getAppSettings(userId?: string): Promise<AppSettings>;
+  updateAppSettings(
+    patch: Partial<AppSettings>,
+    userId?: string,
+  ): Promise<AppSettings>;
+  getWatchlist(userId?: string): Promise<WatchlistItem[]>;
+  replaceWatchlist(
+    items: readonly WatchlistItem[],
+    userId?: string,
+  ): Promise<WatchlistItem[]>;
+  upsertWatchlistItem(
+    item: WatchlistItem,
+    userId?: string,
+  ): Promise<WatchlistItem>;
+  removeWatchlistItem(symbol: string, userId?: string): Promise<void>;
+  getPortfolioPositions(userId?: string): Promise<PortfolioPosition[]>;
   upsertPortfolioPosition(
     position: PortfolioPosition,
+    userId?: string,
   ): Promise<PortfolioPosition>;
-  deletePortfolioPosition(symbol: string): Promise<void>;
-  getCustomWatchTopics(): Promise<CustomWatchTopic[]>;
-  upsertCustomWatchTopic(topic: CustomWatchTopic): Promise<CustomWatchTopic>;
-  deleteCustomWatchTopic(id: string): Promise<void>;
+  deletePortfolioPosition(symbol: string, userId?: string): Promise<void>;
+  getCustomWatchTopics(userId?: string): Promise<CustomWatchTopic[]>;
+  upsertCustomWatchTopic(
+    topic: CustomWatchTopic,
+    userId?: string,
+  ): Promise<CustomWatchTopic>;
+  deleteCustomWatchTopic(id: string, userId?: string): Promise<void>;
   getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]>;
   upsertNoiseBlocklistEntry(
     entry: NoiseBlocklistEntry,
   ): Promise<NoiseBlocklistEntry>;
   incrementNoiseBlocklistHit(id: string): Promise<void>;
   deleteNoiseBlocklistEntry(id: string): Promise<void>;
-  getAlertRules(symbol?: string): Promise<AlertRule[]>;
-  upsertAlertRule(rule: AlertRule): Promise<AlertRule>;
-  deleteAlertRule(ruleId: string): Promise<void>;
-  saveAlertEvent(event: AlertEvent): Promise<void>;
-  getAlertEvents(limit?: number): Promise<AlertEvent[]>;
-  markAlertRead(eventId: string): Promise<void>;
+  getAlertRules(symbol?: string, userId?: string): Promise<AlertRule[]>;
+  upsertAlertRule(rule: AlertRule, userId?: string): Promise<AlertRule>;
+  deleteAlertRule(ruleId: string, userId?: string): Promise<void>;
+  saveAlertEvent(event: AlertEvent, userId?: string): Promise<void>;
+  getAlertEvents(limit?: number, userId?: string): Promise<AlertEvent[]>;
+  markAlertRead(eventId: string, userId?: string): Promise<void>;
+  getAllTrackedSymbolsFromUsers(): Promise<string[]>;
+  getAllEnabledAlertRules(): Promise<
+    Array<{ userId: string; rule: AlertRule }>
+  >;
+
+  // User Accounts & DB-Backed Sessions
+  createUser(username: string): Promise<UserAccount>;
+  getUserByUsername(username: string): Promise<UserAccount | null>;
+  getUserById(userId: string): Promise<UserAccount | null>;
+  touchUserLastLogin(userId: string): Promise<void>;
+  createSession(input: {
+    tokenHash: string;
+    userId: string;
+    expiresAt: string;
+  }): Promise<void>;
+  getSessionUser(tokenHash: string): Promise<UserAccount | null>;
+  deleteSession(tokenHash: string): Promise<void>;
+  deleteExpiredSessions(): Promise<number>;
 
   // Calendar & Gemini Quota Ledger
   upsertCalendarEvents(events: readonly CalendarEvent[]): Promise<void>;
@@ -264,39 +296,60 @@ export interface RealtimeHub {
 }
 
 export interface OwnerStateService {
-  getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
-  getWatchlist(): Promise<WatchlistItem[]>;
-  updateWatchlist(items: readonly WatchlistItem[]): Promise<WatchlistItem[]>;
-  addWatchlistTicker(input: {
-    symbol: string;
-    notes?: string | null;
-    alertSensitivity?: WatchlistAlertSensitivity;
-    isCustom?: boolean;
-  }): Promise<{
+  getSettings(userId?: string): Promise<AppSettings>;
+  updateSettings(
+    patch: Partial<AppSettings>,
+    userId?: string,
+  ): Promise<AppSettings>;
+  getWatchlist(userId?: string): Promise<WatchlistItem[]>;
+  updateWatchlist(
+    items: readonly WatchlistItem[],
+    userId?: string,
+  ): Promise<WatchlistItem[]>;
+  addWatchlistTicker(
+    input: {
+      symbol: string;
+      notes?: string | null;
+      alertSensitivity?: WatchlistAlertSensitivity;
+      isCustom?: boolean;
+    },
+    userId?: string,
+  ): Promise<{
     item: WatchlistItem;
     profile: CompanyProfile;
     quote: Quote | null;
   }>;
-  removeWatchlistTicker(symbol: string): Promise<WatchlistItem[]>;
+  removeWatchlistTicker(
+    symbol: string,
+    userId?: string,
+  ): Promise<WatchlistItem[]>;
   getActiveTrackedSymbols(): Promise<string[]>;
-  getPortfolio(): Promise<PortfolioSummary>;
-  upsertPortfolioPosition(input: {
-    symbol: string;
-    shares: number;
-    avgCost: number;
-    costCurrency?: CurrencyCode;
-    notes?: string | null;
-  }): Promise<PortfolioSummary>;
-  deletePortfolioPosition(symbol: string): Promise<PortfolioSummary>;
-  getCustomWatchTopics(): Promise<CustomWatchTopic[]>;
-  addCustomWatchTopic(input: {
-    query: string;
-    linkedTickers?: string[];
-    severityBoost?: number;
-    enabled?: boolean;
-  }): Promise<CustomWatchTopic>;
-  deleteCustomWatchTopic(id: string): Promise<void>;
+  getPortfolio(userId?: string): Promise<PortfolioSummary>;
+  upsertPortfolioPosition(
+    input: {
+      symbol: string;
+      shares: number;
+      avgCost: number;
+      costCurrency?: CurrencyCode;
+      notes?: string | null;
+    },
+    userId?: string,
+  ): Promise<PortfolioSummary>;
+  deletePortfolioPosition(
+    symbol: string,
+    userId?: string,
+  ): Promise<PortfolioSummary>;
+  getCustomWatchTopics(userId?: string): Promise<CustomWatchTopic[]>;
+  addCustomWatchTopic(
+    input: {
+      query: string;
+      linkedTickers?: string[];
+      severityBoost?: number;
+      enabled?: boolean;
+    },
+    userId?: string,
+  ): Promise<CustomWatchTopic>;
+  deleteCustomWatchTopic(id: string, userId?: string): Promise<void>;
   getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]>;
   addNoiseBlocklistEntry(input: {
     kind: NoiseBlocklistKind;
@@ -304,12 +357,15 @@ export interface OwnerStateService {
     reason?: string | null;
   }): Promise<NoiseBlocklistEntry>;
   deleteNoiseBlocklistEntry(id: string): Promise<void>;
-  getAlerts(): Promise<{ rules: AlertRule[]; events: AlertEvent[] }>;
+  getAlerts(
+    userId?: string,
+  ): Promise<{ rules: AlertRule[]; events: AlertEvent[] }>;
   createAlertRule(
     input: Omit<AlertRule, 'id' | 'createdAt'>,
+    userId?: string,
   ): Promise<AlertRule>;
-  deleteAlertRule(ruleId: string): Promise<void>;
-  markAlertRead(eventId: string): Promise<void>;
+  deleteAlertRule(ruleId: string, userId?: string): Promise<void>;
+  markAlertRead(eventId: string, userId?: string): Promise<void>;
   evaluateAlerts(): Promise<AlertEvent[]>;
 }
 
@@ -322,7 +378,10 @@ export interface MarketService {
     asOf: string;
   }>;
   getQuote(symbol: string): Promise<Quote | null>;
-  getTickerDetail(symbol: string): Promise<{
+  getTickerDetail(
+    symbol: string,
+    userId?: string,
+  ): Promise<{
     profile: CompanyProfile;
     quote: Quote | null;
     fx: FxRate;
@@ -340,7 +399,7 @@ export interface MarketService {
   getFxRate(): Promise<FxRate>;
   getMacroPulse(): Promise<MacroPulseResponse>;
   getMarketStatus(): MarketStatusInfo;
-  getMarketOverview(): Promise<MarketOverview>;
+  getMarketOverview(userId?: string): Promise<MarketOverview>;
   getEarningsCalendar(): Promise<EarningsCalendarItem[]>;
   onboardCustomSymbol(symbol: string): Promise<{
     profile: CompanyProfile;

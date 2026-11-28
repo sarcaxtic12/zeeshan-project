@@ -129,7 +129,7 @@ async function fetchWatchlistFromServer(): Promise<void> {
   emit({ ...state, isLoading: true, error: null });
   try {
     const items = await getWatchlist({ skipCache: true });
-    if (Array.isArray(items) && items.length > 0) {
+    if (Array.isArray(items)) {
       const normalized = items
         .map((item, idx) => normalizeWatchlistItem(item, idx))
         .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -150,6 +150,28 @@ async function fetchWatchlistFromServer(): Promise<void> {
       error: err instanceof Error ? err.message : 'Unable to load watchlist',
     });
   }
+}
+
+export async function reloadWatchlistForUser(): Promise<void> {
+  fetchStarted = true;
+  await fetchWatchlistFromServer();
+}
+
+export function resetWatchlistForLogout(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(WATCHLIST_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  fetchStarted = false;
+  emit({
+    items: DEFAULT_WATCHLIST,
+    isLoading: false,
+    error: null,
+    loadedFromServer: false,
+  });
 }
 
 async function persistWatchlist(nextItems: WatchlistItem[]): Promise<void> {

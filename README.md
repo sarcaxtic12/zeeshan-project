@@ -1,3 +1,5 @@
+> [!WARNING] Partially outdated: the Liquid Glass engine (blur, springs, droplets, `engine/liquidGlass/`) described here was removed in `v0.2.1`. The UI is flat 2D pills, and production binds `0.0.0.0:4100` (not `127.0.0.1:4100`). See `AI_PROJECT_HANDBOOK.md` §0.2, §5.1, and §9 for the authoritative state.
+
 # Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass PWA
 
 Meridian V2 is a **$0/month, single-owner personal market intelligence server, event-driven Critical-News Discord Sentinel, and installable Liquid Glass Web/Mobile PWA** engineered to run 24/7 on a **repurposed broken Ubuntu laptop (coexisting politely alongside another existing project)** or Windows home server.

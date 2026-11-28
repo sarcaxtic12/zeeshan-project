@@ -1,30 +1,107 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.2.1` (auto-bumped by CI/CD on every push to `master`)
+> **Current App Version:** `v0.2.2` (auto-bumped by CI/CD on every push to `master`)
 > **Last Updated:** `2026-11-28`
+> **Handbook facts last verified against code:** `2026-11-28` (`v0.2.2`)
 > **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
 
+## Table of Contents
+
+- [0. AI Operating Protocol](#0-ai-operating-protocol)
+- [1. High-Level System Overview & Why It Is Built This Way](#1-high-level-system-overview--why-it-is-built-this-way)
+- [2. Monorepo Workspace Map](#2-monorepo-workspace-map)
+- [3. Shared Layer Deep Dive (`packages/shared`)](#3-shared-layer-deep-dive-packagesshared)
+- [4. Backend Deep Dive (`apps/backend`)](#4-backend-deep-dive-appsbackend)
+- [5. Frontend Deep Dive (`apps/web`)](#5-frontend-deep-dive-appsweb)
+- [6. Recipes: How to Add Common Things](#6-recipes-how-to-add-common-things)
+- [7. External Services, Key Dependencies & Official Docs](#7-external-services-key-dependencies--official-docs)
+- [8. CI/CD Pipeline & Automatic Semantic Versioning](#8-cicd-pipeline--automatic-semantic-versioning)
+- [9. Production Home Server (`labserver`) Operations Guide](#9-production-home-server-labserver-operations-guide)
+- [10. Bug-Tracing & Debugging Playbook](#10-bug-tracing--debugging-playbook)
+- [11. Local Development, Testing & Verification Commands](#11-local-development-testing--verification-commands)
+- [12. GitHub CLI Quick Checks](#12-github-cli-quick-checks-windows-gh-already-authenticated-as-sarcaxtic12)
+- [13. Known Drift, Tech Debt & Open Questions](#13-known-drift-tech-debt--open-questions)
+- [14. Research Log](#14-research-log)
+- [15. Living Change Log](#15-living-change-log-every-ai-must-append-here-on-every-change)
+
 ---
 
-## 0. MANDATORY INSTRUCTIONS FOR EVERY AI READING THIS DOCUMENT
+## 0. AI Operating Protocol
 
-Read these three rules **before** touching a single file:
+> [!WARNING]
+> **This handbook may not be accurate or up to date.** It (and `AGENTS.md`, `README.md`, `DECISIONS.md`, `DESIGN_GUIDE.md`, and the `PROJECT_PROMPT*.md` files) was written by earlier AI sessions and can drift from reality: files get renamed, counts change, versions bump, and server state moves. **Double-check everything against the actual code, config, git history, or live system before relying on it.** Use this document to know *where to look*, not as proof of *what is true*. When you find a mismatch, trust the code, fix the doc, and log it in §13 / §15.
+
+Read these three mandatory rules and the operating sub-sections **before** touching a single file:
 
 1. **STILL INSPECT THE ACTUAL PROJECT FILES BEFORE WORKING:**
    This handbook is designed to give you an instant, comprehensive head start so you can trace bugs and understand the entire system immediately. **However, you MUST still read the relevant source files directly before editing or making claims about code** — verify exact line-level implementation, discover anything added or nuanced outside this summary, and never guess file contents when you can read them.
 2. **AUTO-UPDATE THIS HANDBOOK ON EVERY SINGLE CHANGE (NON-NEGOTIABLE):**
    **Every single time you make a change to this project — no matter how small the fix, how many prompts deep into a conversation you are, or whether the user reminded you — you MUST update `AI_PROJECT_HANDBOOK.md` before finishing your response.**
    - Update any affected sections (routes, functions, files, hooks, DB tables, env vars, CI/CD steps, server config, known gotchas, or version/date header).
-   - Append a concise entry to **Section 11 (Living Change Log)** at the bottom of this file.
+   - Append a concise entry to **Section 15 (Living Change Log)** at the bottom of this file.
    - This keeps the document permanently accurate as the handoff source of truth for the next AI session.
 3. **NEVER VIOLATE THESE HARD PROJECT INVARIANTS:**
    - **$0/month Operational Budget:** Free data feeds only (Yahoo Finance v8, Bank of Canada Valet FX, SEC EDGAR, Google News RSS, PR Newswire RSS) + Gemini API Free Tier only. Never add paid APIs or cloud databases.
    - **Strict Zero-Fake-Data Policy:** Zero synthetic OHLCV generators, zero mock quotes, zero fake news headlines, zero fake analysts, zero fake Congress trades. If a live feed fails, fall back strictly to real cached SQLite data marked `provenance: 'cached'` or honestly display `unavailable` / `—`.
-   - **Single-Owner Architecture:** No multi-user accounts, no login/register pages, no JWTs, no Postgres/Redis/Docker-compose bloat. One SQLite WAL file (`./data/meridian.db`) + one optional single-passphrase gate (`SERVER_ACCESS_TOKEN`).
+   - **Username-Only Local Accounts (Zero Auth-Provider Bloat):** Local username-only accounts stored in SQLite (`users`, `user_sessions`) with DB-backed `HttpOnly` `meridian_session` cookies and per-user `user_id` scoping (`DEFAULT_USER_ID = 'default'` fallback for unauthenticated API/Discord/smoke callers). Still $0/month, zero passwords, zero JWTs, and no Postgres/Redis/Docker-compose bloat — one SQLite WAL file (`./data/meridian.db`) + optional single-passphrase gate (`SERVER_ACCESS_TOKEN`).
    - **Flat 2D Pill UI (Zero Liquid Glass Bloat):** The old `engine/liquidGlass` (blur, specular rims, JS springs, droplet morphing, ambient mist canvas) was **intentionally deleted** because it caused stutter, overlap, and toggle glitches. Keep all UI primitives flat 2D, pill-shaped, fast, zero `backdrop-filter`, zero JS physics loops.
-   - **Ubuntu Laptop Coexistence:** `labserver` runs other services (notably `pihole-FTL` on ports `53/80/443`, Docker, Samba). Keep Meridian strictly on port `4100` (never `80/443`), capped at `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, `--max-old-space-size=256`.
+   - **Ubuntu Laptop Coexistence:** `labserver` runs other services (notably `pihole-FTL` on ports `53/80/443`, Docker, Samba). Keep Meridian strictly on port `4100` (never `80/443/4422`), capped at `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, `--max-old-space-size=256`.
    - **Never Commit Secrets:** Never write API keys, tokens, or passwords into `AI_PROJECT_HANDBOOK.md` or any tracked file. `.env` is gitignored.
+
+### 0.1 First 5 Minutes (Read Order)
+1. Read **§0–§2** of this handbook to align on invariants, source-of-truth rules, and workspace layout.
+2. Check live git state in Windows PowerShell: `git status`, `git log --oneline -10`, and `git pull --ff-only origin master` (so local history includes the latest CI auto-bumped release commit).
+3. Read the handbook section covering the area you will touch (§3 Shared, §4 Backend, §5 Frontend, §8 CI/CD, or §9 `labserver`).
+4. Read the actual source files you plan to reference or modify.
+5. Consult `DECISIONS.md` Part II (`ADR-V2-*`) only if you need the historical rationale behind an architectural decision.
+
+### 0.2 Source-of-Truth Hierarchy
+When documents disagree, always trust the higher-ranked source — then fix the lower-ranked one or record the discrepancy in **§13 (Known Drift)**:
+1. **Actual code and config** (`packages/`, `apps/`, `scripts/`, `ops/`, `.github/workflows/ci.yml`, `package.json`) — always wins.
+2. **This handbook (`AI_PROJECT_HANDBOOK.md`)** — living operational reference.
+3. **`DECISIONS.md` Part II (`ADR-V2-*`)** — authoritative V2 architectural decision records.
+4. **`README.md`, `DESIGN_GUIDE.md`, `PROJECT_PROMPT_V2.md`** — **partially STALE** (still mention deleted Liquid Glass blur/springs/droplets and `127.0.0.1` binding); use them only for broad product intent, color palette, and typography, never for UI implementation or deployment host binding.
+5. **`PROJECT_PROMPT.md` and `DECISIONS.md` Part I** — historical V1 context only; ignore unless explicitly asked.
+
+### 0.3 Know → Verify → Research → Build Workflow
+1. **Know:** Use this handbook to locate modules, routes, hooks, tables, and operational constraints in seconds.
+2. **Verify:** Read the real files. For anything not covered in this handbook, search the repo directly:
+   - Windows PowerShell search (excludes `node_modules`/`dist` by targeting `src` or filtering):
+     `Get-ChildItem -Recurse -File apps,packages | Where-Object { $_.FullName -notmatch 'node_modules|\\dist\\' } | Select-String -Pattern "YourPattern"`
+   - Primary entrypoints to trace from: `packages/shared/src/index.ts`, `apps/backend/src/app.ts`, `apps/web/src/App.tsx`.
+3. **Research (MANDATORY before building):** Before building any new feature, adding or upgrading a dependency, touching an external API, or changing security/CI/deploy:
+   - Search online for current **official documentation**, **best practices**, **breaking changes**, **rate limits**, **terms of service**, and **security advisories** (see starting links in **§7**).
+   - Prefer official vendor/library docs over blog posts, and **check publication/update dates** because AI model names, free-tier quotas, and SDK APIs change frequently.
+   - Verify every proposed solution still satisfies the `$0` budget, Zero-Fake-Data, Single-Owner, Flat 2D UI, and `labserver` coexistence invariants.
+   - Record key external findings and decisions in **§14 (Research Log)**.
+4. **Build:** Make the smallest clean change that fits existing repo patterns, then complete the Definition of Done.
+
+### 0.4 Definition of Done Checklist
+Before considering any code change complete:
+- Run the full verification pipeline from repo root (in PowerShell, check `$LASTEXITCODE` between steps):
+  `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run test` → `npm run smoke` — all green.
+- Add or update unit/integration tests for any changed behavior.
+- Update affected sections of `AI_PROJECT_HANDBOOK.md` (including table/test counts if they changed) and prepend a concise entry to **§15 (Living Change Log)**.
+- Use **Conventional Commit** messages when committing, because `scripts/auto-version.mjs` (**§8.1**) parses commit history to bump the app version (`feat:` → `minor`, `fix:` / `chore:` / `docs:` → `patch`, `!:` / `BREAKING CHANGE` → `major`).
+- **Never commit or push to `master` without explicit user approval** — pushing to `master` triggers CI/CD auto-versioning and live production deployment to `labserver`.
+
+### 0.5 When to Stop and Ask the User
+Stop and ask the user before proceeding if a task involves:
+- Any change that conflicts with a hard invariant (§0 rule 3).
+- Introducing a paid API, paid hosting, or cloud database.
+- Destructive SQLite schema changes or data migrations that could drop owner portfolio/watchlist/settings data.
+- Any action on `labserver` beyond routine read-only diagnostics (`curl`, `systemctl status`, `journalctl`).
+- Operations requiring interactive `sudo` on `labserver` (anything outside `/etc/sudoers.d/meridian-deploy`).
+- Adding or rotating secrets / `.env` credentials (locally or on `labserver`).
+- Ambiguous product intent or UX tradeoffs not resolved by existing code/ADRs.
+
+### 0.6 Handbook Maintenance Rules
+- Put volatile counts (SQLite tables, test totals) right alongside the command that re-verifies them (**§11**).
+- Mark anything not directly verified in code as `(unverified)`.
+- Delete or replace outdated claims instead of piling up contradictory notes.
+- Never write secrets, tokens, or passwords into this handbook or any tracked file.
+- **`AGENTS.md` vs. this handbook:** This handbook is updated on every change. `AGENTS.md` (the short entrypoint) is updated **only** when one of the triggers in its "When to Update This File" section applies (invariants, Definition of Done commands, commit/deploy policy, handbook location/section numbers, new mandatory AI workflow rules, or a factual error in it). After every task, check those triggers yourself — the owner will not prompt you.
 
 ---
 
@@ -85,13 +162,13 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
 ### 4.1 Startup Lifecycle (`apps/backend/src/index.ts` & `apps/backend/src/app.ts`)
 1. `config.ts` loads `.env` (from repo root and cwd) into typed `AppConfig` via `loadConfig()`.
 2. `createApp({ config })` initializes:
-   - `SqliteStorage(config.sqlitePath)` → `.init()` (WAL mode, creates all 23 tables, drops deprecated V1 tables, seeds defaults).
+   - `SqliteStorage(config.sqlitePath)` → `.init()` (WAL mode, creates all 25 tables, non-destructively migrates legacy V2 user-owned tables via `migrateUserOwnedTables()`, drops deprecated V1 tables, seeds defaults).
    - `MemoryCache` (`storage/cache.ts`).
    - `RealtimeHub` (`realtime/hub.ts`) with `WebSocketServer({ noServer: true })`.
    - `GeminiQuotaGovernor` (`ai/quotaGovernor.ts`).
-   - External adapters: Market (Yahoo v8 + optional Finnhub), FX (Bank of Canada Valet → Open ER → Yahoo FX), News (Google News RSS + PR Newswire RSS + optional Finnhub), SEC EDGAR (rate-limited to <= 10 req/s).
+   - External adapters: Market (Yahoo v8 + optional Finnhub), FX (Bank of Canada Valet → Open ER → Yahoo FX), News (Google News RSS + PR Newswire RSS + optional Finnhub + StockTwits social sentiment), SEC EDGAR (rate-limited to <= 10 req/s).
    - Services: `OwnerStateService`, `MarketService`, `CalendarService`, `NewsService`, `TriagePipeline`, `SmartMoneyService`, `ChatService`, `DiscordBotService`.
-   - Express middleware: `helmet` (CSP configured for Vite PWA), `cors`, `express.json`, rate limiting, optional `createAccessGateMiddleware(cfg)` (ONLY active when `SERVER_ACCESS_TOKEN` is set!).
+   - Express middleware: `helmet` (`hsts: false`, `crossOriginOpenerPolicy: false`, `crossOriginResourcePolicy: false`, `contentSecurityPolicy: false` so HTTP LAN & mobile Chrome work cleanly without forced HTTPS), `cors` (`isOriginAllowed` allows `localhost`, `127.0.0.1`, RFC-1918 private LAN IPs `10.x.x.x` / `192.168.x.x` / `172.16-31.x.x`, `.local`/`.lan`/`.home`, and `*.ts.net`), `express.json`, rate limiting, optional `createAccessGateMiddleware(cfg)` (ONLY active when `SERVER_ACCESS_TOKEN` is set!).
    - Mounts all REST routers + `/api/health` + `/api/stream` (SSE) + static `apps/web/dist` SPA fallback (when `SERVE_STATIC_WEB !== 'false'`).
 3. `index.ts` attaches HTTP `upgrade` handler strictly for pathname `/ws`, binds `server.listen(config.port, config.host)`, starts optional Discord bot (non-blocking), calls `created.bootstrap()` (seeds initial quotes, macro, news, SEC feeds), and launches `created.startSchedulers()`.
 4. Graceful shutdown on `SIGINT` / `SIGTERM`: stops scheduler, closes WS/Discord/SQLite cleanly with a 3s force-exit timeout.
@@ -107,16 +184,19 @@ Never commit `.env`. Key variables:
 Uses Node 22+ built-in `node:sqlite` (`DatabaseSync`) with PRAGMAs:
 `journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `temp_store = MEMORY`, `busy_timeout = 5000`, `cache_size = -16000` (~16 MB cap).
 
-All **23 tables**:
+All **25 tables** (verified via command in **§11**):
+- **Auth & Sessions:** `users` (`id`, `username COLLATE NOCASE`, `created_at`, `last_login_at`), `user_sessions` (`token_hash`, `user_id` FK `ON DELETE CASCADE`, `expires_at`, `last_seen_at`)
 - **Market & FX:** `companies`, `ohlcv_daily`, `quotes`, `fx_rates`, `macro_quotes`, `calendar_events`
 - **News & Critical Triage:** `news_articles`, `sentiment_snapshots`, `news_triage_log`, `alert_cooldowns`, `noise_blocklist`, `feed_etag_cache`
 - **Smart Money (SEC EDGAR):** `funds`, `institutional_holdings`, `insider_trades`, `sec_8k_events`
-- **Single-Owner State:** `app_settings`, `watchlist`, `portfolio_positions`, `custom_watch_topics`, `alert_rules`, `alert_events`
+- **Per-User Scoped State (`user_id`, defaulting to `DEFAULT_USER_ID = 'default'`):** `app_settings` (`PRIMARY KEY (user_id)`), `watchlist` (`PRIMARY KEY (user_id, symbol)`), `portfolio_positions` (`UNIQUE (user_id, symbol)`), `custom_watch_topics`, `alert_rules`, `alert_events`
 - **AI Quota:** `gemini_quota_usage`
 
 Key storage methods to know when debugging:
+- `migrateUserOwnedTables()`: Non-destructively migrates pre-existing single-owner V2 databases (without `user_id`) under `DEFAULT_USER_ID = 'default'` inside an atomic transaction.
+- `createUser(username)`: Atomically creates a user row (`usr_<uuid12>`) and seeds `DEFAULT_APP_SETTINGS` + `TOP_12_BELLWETHERS` watchlist for that `user_id`.
 - `createHotBackup()`: Executes atomic `VACUUM INTO` into `./data/backups/` without locking readers.
-- `runNightlyMaintenance()`: Prunes stale caches/logs and checkpoints WAL.
+- `runNightlyMaintenance()`: Prunes stale caches/logs, deletes expired `user_sessions`, and checkpoints WAL.
 - `DEFAULT_NOISE_BLOCKLIST`: Pre-seeded clickbait/spam domains (`fool.com`, `zacks.com`, `investorplace.com`, `tipranks.com`, `benzinga.com/opinion`) and title regexes (`should you buy`, `jim cramer says`, etc.).
 
 ### 4.4 Data Adapters & Pipelines (`apps/backend/src/adapters/` & `pipelines/`)
@@ -128,8 +208,9 @@ Key storage methods to know when debugging:
   - Waterfall: Bank of Canada Valet API (official USD/CAD) → Open Exchange Rates free endpoint → Yahoo FX → last-known real cached SQLite rate.
 - **Adaptive 3-Regime Scheduler (`pipelines/market/scheduler.ts`):**
   - `startMarketScheduler()` runs a lightweight supervisor heartbeat (`10s`), dynamically adjusting quote, FX, news, and smart-money polling intervals based on `getMarketStatus(now).session` (`open` vs `pre`/`after` vs `closed`) to keep laptop CPU/RAM tiny.
-- **3-Stage Critical News Funnel (`pipelines/news/triage/`):**
-  - Ingestion: `adapters/news/rss.ts` (Google News RSS + PR Newswire RSS, using ETag/Last-Modified caching in `feed_etag_cache`).
+- **News, Social Sentiment & 3-Stage Critical News Funnel (`adapters/news/` & `pipelines/news/`):**
+  - Ingestion: `adapters/news/rss.ts` (Google News RSS + PR Newswire RSS, using ETag/Last-Modified caching in `feed_etag_cache`), plus optional `adapters/news/finnhubNews.ts`.
+  - Social Sentiment: `LiveSocialSentimentAdapter` (`adapters/news/social.ts`), wired into `NewsService` (`pipelines/news/service.ts`) to fetch live StockTwits symbol sentiment for `GET /api/news/sentiment/:symbol` and `GET /api/sentiment/:symbol` (returns `[]` on failure; zero fake fallback).
   - **Stage 1 (`preScorer.ts` + `dedup.ts`):** Zero-token local filter: checks `noise_blocklist`, matches `ENTITY_GRAPH` (executives, supply chain, products, regulatory) + user `watchlist` + `custom_watch_topics`, computes `localScore`, deduplicates clusters.
   - **Live Pending Pulse:** High-signal candidates immediately broadcast `triage_pending` over WebSocket so the UI shows an active spinner card.
   - **Stage 2 (`geminiTriage.ts` + `ai/quotaGovernor.ts`):** Calls `gemini-2.5-flash-lite` (strict JSON schema) for `severity` (`CRITICAL|HIGH|MEDIUM|LOW`), `catalystType`, `relevancyScore`, `impactDirection`, `surpriseFactor`, `whyItMatters`, `marketImpactHypothesis`. Broadcasts `triage_complete` over WebSocket (morphing the card live in the browser!).
@@ -155,7 +236,8 @@ Base URL: same-origin in production (`http://10.0.0.180:4100`).
 | `routes/smartMoney.ts` | `/api/smart-money` | `GET /tickers/:symbol`, `GET /8k`, `GET /funds`, `GET /funds/:fundId`, `GET /insiders`, `GET /alerts` |
 | `routes/chat.ts` | `/api/chat` | `POST /stream` *(SSE token/tool/citation stream)*, `POST /suggestions` |
 | `routes/search.ts` | `/api/search` | `GET /?q=...` *(tickers, executives, funds, custom watch topics)* |
-| `routes/owner.ts` | `/api` | `GET /unlock/status`, `POST /unlock`, `POST /unlock/logout`, `GET /settings`, `PUT /settings`, `GET /watchlist`, `PUT /watchlist`, `POST /watchlist/add-custom`, `DELETE /watchlist/:symbol`, `GET /portfolio`, `PUT /portfolio/:symbol`, `DELETE /portfolio/:symbol`, `GET /topics`, `POST /topics`, `DELETE /topics/:id`, `GET /noise-blocklist`, `POST /noise-blocklist`, `DELETE /noise-blocklist/:id`, `GET /alerts`, `POST /alerts`, `DELETE /alerts/:id`, `POST /alerts/events/:id/read` *(read `owner.ts` to confirm exact tail routes)* |
+| `routes/auth.ts` | `/api/auth` | `GET /me`, `POST /register`, `POST /login`, `POST /logout` *(username-only local SQLite accounts + `HttpOnly` `meridian_session` cookie)* |
+| `routes/owner.ts` | `/api` | `GET /unlock/status`, `POST /unlock`, `POST /unlock/logout`, `GET /settings`, `PUT /settings`, `GET /watchlist`, `PUT /watchlist`, `POST /watchlist/add-custom`, `DELETE /watchlist/:symbol`, `GET /portfolio`, `PUT /portfolio/:symbol`, `DELETE /portfolio/:symbol`, `GET /topics`, `POST /topics`, `DELETE /topics/:id`, `GET /noise-blocklist`, `POST /noise-blocklist`, `DELETE /noise-blocklist/:id`, `GET /alerts`, `POST /alerts`, `DELETE /alerts/:id`, `POST /alerts/:id/read` *(per-user `req.user?.id ?? 'default'` scoping)* |
 
 ### 4.6 Realtime WebSocket (`/ws`) & Event Bus (`apps/backend/src/realtime/hub.ts`)
 Server pushes typed `WsServerMessage` frames (`packages/shared/src/types/ws.ts`):
@@ -193,6 +275,8 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
   - `BubbleMarketMap.tsx`: Deterministic circle-packing solver (`computePackedBubbles`, zero D3, zero overlap) rendering flat 2D circles with `All` / `Watchlist` / `Sector` modes and hover inspection pill (no neighbor-repulsion jitter, no blur).
 
 ### 5.2 Frontend Routes (`apps/web/src/App.tsx`)
+When `useAuth().isAuthenticated` is `false`, `App.tsx` gates the workspace behind **`LoginPage.tsx`** (`apps/web/src/pages/LoginPage.tsx` — flat 2D pill UI with `Log In` / `Create Account` tabs, username-only input, and inline `role="alert"` error handling). Once signed in, the authenticated shell renders:
+
 | Route | Page Component | Key Features |
 |---|---|---|
 | `/` | `MarketOverviewPage.tsx` | Global Macro & Cross-Asset Pulse (with live USD/CAD FX), Live AI Critical Triage Radar, Personal Portfolio & Exposure summary, `BubbleMarketMap` ("Market Cap Bubble Map"), Upcoming Earnings & Macro Countdown Orbs, Tracked Equities table with Universe filter (`Focused` / `Watchlist` / `All`). |
@@ -202,9 +286,11 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
 | `/smart-money` | `SmartMoneyPage.tsx` | Tabs: `SEC 8-K` material filings, `Insiders` (Form 4 with `clusterOnly` toggle), `13F Funds` directory. |
 | `/funds/:fundId` & `/smart-money/funds/:fundId` | `FundProfilePage.tsx` | Individual 13F institutional fund holdings table & `FundPortfolioChart`. |
 | `/watchlist` | `WatchlistAlertsPage.tsx` | Drag-and-drop (`@dnd-kit`) sortable watchlist, add custom US/TSX tickers, per-stock Discord sensitivity pills (`Siren` / `Normal` / `Silent`), custom Watch Topics, price/catalyst alert rules & unread event inbox. |
-| `/settings` | `SettingsPage.tsx` | Live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Light/Dark/System theme cards, Reduce motion toggle, Dual Currency & Chart Preferences, Discord Sentinel Profile & Category toggles + Quiet Hours + Test Alert, Noise Blocklist manager, Ubuntu Server Health & Gemini Quota orbs + Hot SQLite Backup, PWA Install guide, Backend URL override & offline cache clear. |
+| `/settings` | `SettingsPage.tsx` | Compact `Account` card (`@username` + `Log Out`), live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Light/Dark/System theme cards, Reduce motion toggle, Dual Currency & Chart Preferences, Discord Sentinel Profile & Category toggles + Quiet Hours + Test Alert, Noise Blocklist manager, Ubuntu Server Health & Gemini Quota orbs + Hot SQLite Backup, PWA Install guide, Backend URL override & offline cache clear. |
 
-### 5.3 Frontend State & Hooks Architecture (CRITICAL FOR BUG TRACING!)
+### 5.3 Frontend State, Hooks & Formatting Architecture (CRITICAL FOR BUG TRACING!)
+- **`apps/web/src/hooks/useAuth.ts`**:
+  - `useSyncExternalStore` singleton auth store checking `/api/auth/me` (`isChecking` defaults to `false` under `VITEST`), validating usernames with `isValidUsername`/`normalizeUsername`, clearing API cache and reloading per-user stores (`syncPreferencesFromServer`, `reloadWatchlistForUser`, `reloadPortfolioForUser`, `reloadAlertsForUser`) on `login`/`register`, and resetting them on `logout`. Exports `resetAuthForTests()` and `seedAuthForTests()`.
 - **`apps/web/src/hooks/useTheme.ts`** *(Single Source of Truth for ALL App & Discord Settings)*:
   - Module-level external store subscribed via `useSyncExternalStore`, persisted to `localStorage` (`meridian:theme`, `meridian:primaryCurrency`, `meridian:appSettings`) and synced with `/api/settings`.
   - **CRITICAL DESIGN:**
@@ -218,8 +304,18 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
   - Singleton external store (`useSyncExternalStore`) managing live `quotesBySymbol`, `fx`, `macroQuotes`, `marketStatus`, `quotaStatus`, `serverHealthSummary`, `liveTriageItems`, `flashBySymbol`, `pendingNewsCount`.
   - Auto-connects WebSocket (`/ws`) with exponential backoff, falling back to SSE (`/api/stream`) and HTTP polling if WS drops.
   - Exposes pub-sub listeners: `onRealtimeAlert`, `onRealtimeNews`, `onRealtimeTriage`, `onRealtimeAnomaly`, `onRealtimeStateSync`, `onRealtimeQuota`.
+- **`apps/web/src/hooks/useWatchlist.ts`**:
+  - `useSyncExternalStore` store backed by `localStorage` (`meridian:watchlist`) + `/api/watchlist` mutations (`addCustomTicker`, `updateWatchlist`) and realtime `state_sync` updates.
+- **`apps/web/src/hooks/usePortfolio.ts`**:
+  - `useSyncExternalStore` store backed by `localStorage` (`meridian:portfolioPositions`) + `/api/portfolio` mutations, recomputing live dual USD/CAD metrics client-side via `computePortfolioSummary` and listening to `state_sync`.
+- **`apps/web/src/hooks/useAlerts.ts`**:
+  - `useSyncExternalStore` store for alert rules and alert event history via `/api/alerts`, subscribing to `onRealtimeAlert` and `onRealtimeStateSync`.
+- **`apps/web/src/hooks/usePwaInstall.ts`**:
+  - Tracks standalone PWA display mode and captures `beforeinstallprompt` for the install prompt flow in `SettingsPage.tsx`.
 - **`apps/web/src/lib/api.ts`**:
   - Typed HTTP client (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, `streamChat`) with offline `localStorage` fallback caching (`clearApiCache()`) and optional custom backend URL override (`getApiBaseUrlOverride()`).
+- **`apps/web/src/lib/format.ts`**:
+  - Cached `Intl.NumberFormat` currency/percentage/number formatters and USD↔CAD formatting helpers (`convertUsdToCad`, `DataProvenance` display).
 - **`apps/web/src/lib/contextBus.tsx`**:
   - Tracks current screen context (`route`, `activeSymbol`, `chartRange`, `quote`, `portfolioSummary`, `quotaRemaining`) and feeds it into `ChatWidget.tsx` so the Research AI always knows what the user is looking at, plus handles citation deep-link navigation.
 - **PWA Service Worker (`vite-plugin-pwa`, `apps/web/vite.config.ts`):**
@@ -227,9 +323,69 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
 
 ---
 
-## 6. CI/CD Pipeline & Automatic Semantic Versioning
+## 6. Recipes: How to Add Common Things
 
-### 6.1 Automatic Semantic Versioning (`scripts/auto-version.mjs`)
+Follow these exact file sequences so shared contracts, realtime sync, tests, and documentation stay aligned:
+
+1. **New REST Endpoint:**
+   `packages/shared/src/types/*.ts` (add/export request & response types) → `npm run build -w @meridian/shared` → `apps/backend/src/routes/*.ts` (validate with `zod`, mount in `apps/backend/src/app.ts`) → service/storage layer (`apps/backend/src/services/` or `pipelines/` + `storage/sqlite.ts`) → `apps/web/src/lib/api.ts` typed client helper → tests in `apps/backend/src/__tests__/` → update **§4.5**.
+2. **New SQLite Table or Column:**
+   `apps/backend/src/storage/sqlite.ts` `init()` (`CREATE TABLE IF NOT EXISTS`, plus the idempotent migration pattern already used in `sqlite.ts` — read it first before altering existing tables) → add pruning/cleanup in `runNightlyMaintenance()` if time-series/cache data → update table count in **§4.3** (verify with **§11** command).
+3. **New WebSocket Message Type:**
+   `packages/shared/src/types/ws.ts` (`WsServerMessage` or `WsClientMessage` union) → `npm run build -w @meridian/shared` → `apps/backend/src/realtime/hub.ts` broadcast helper → `apps/web/src/hooks/useLiveQuotes.ts` handler & pub-sub listener → update **§4.6**.
+4. **New Frontend Page / Route:**
+   Create `apps/web/src/pages/*Page.tsx` using flat 2D primitives (`components/glass/*`, zero `backdrop-filter`/JS springs) → register route in `apps/web/src/App.tsx` → add navigation link in `GlassPillDock.tsx` / `AppShell.tsx` → update `apps/web/src/lib/contextBus.tsx` route awareness → update **§5.2**.
+5. **New Environment Variable:**
+   Add to `AppConfig` and `loadConfig()` in `apps/backend/src/config.ts` → document default/placeholder in `.env.example` → update **§4.2** → ask the user before adding to `labserver` (`/home/hyder/meridian/.env`).
+6. **New Ticker / Fund / Entity Reference Data:**
+   Update `packages/shared/data/*.json` (`tickers.json`, `funds.json`, `entity-graph.json`, `macro-symbols.json`, `macro-calendar.json`) → `npm run build -w @meridian/shared`.
+7. **New Discord Slash Command:**
+   Register command definition in `apps/backend/src/discord/commands.ts` → handle command/button interactions in `apps/backend/src/discord/interactions.ts` → format dual-currency output in `apps/backend/src/discord/embeds.ts`.
+8. **New External Data Source:**
+   Research Terms of Service, rate limits, and free-tier rules online first (**§0.3**) → implement under `apps/backend/src/adapters/<domain>/{types,index,<source>}.ts` → enforce `provenance: 'live' | 'cached' | 'unavailable'` fallback (zero fake data) → wire feed freshness into `/api/server/health`.
+
+---
+
+## 7. External Services, Key Dependencies & Official Docs
+
+Before modifying integrations, adding packages, or upgrading versions, check the official docs below for current policies, deprecations, and migration notes.
+
+### 7.1 External Services & APIs
+| Service | Used In | Free-Tier / Policy Notes | Official Docs |
+|---|---|---|---|
+| **Gemini API** | `apps/backend/src/ai/` (`@google/genai` `^0.14.1`) | Free tier protected by `GeminiQuotaGovernor`; verify latest model names, deprecations, RPM/RPD limits, and SDK changes before editing/upgrading | [Docs](https://ai.google.dev/gemini-api/docs) · [Rate Limits](https://ai.google.dev/gemini-api/docs/rate-limits) · [Models](https://ai.google.dev/gemini-api/docs/models) |
+| **SEC EDGAR** | `apps/backend/src/adapters/sec/` | `SEC_EDGAR_USER_AGENT` required; polite rate cap `<= 10 req/s` enforced via `rateLimiter.ts` | [Accessing EDGAR Data](https://www.sec.gov/os/accessing-edgar-data) |
+| **Bank of Canada Valet** | `apps/backend/src/adapters/fx/bankOfCanada.ts` | Primary free official USD/CAD FX feed (no key required) | [Valet API Docs](https://www.bankofcanada.ca/valet/docs) |
+| **Yahoo Finance v8** | `apps/backend/src/adapters/market/yahoo.ts`, `fx/yahooFx.ts` | **Unofficial / undocumented** endpoint; can change or rate-limit without notice — keep fallbacks & cached provenance intact | — |
+| **Finnhub** | `adapters/market/finnhub.ts`, `adapters/news/finnhubNews.ts` | Optional free supplement (`FINNHUB_API_KEY`); verify free-tier endpoint limits | [Finnhub API Docs](https://finnhub.io/docs/api) |
+| **discord.js v14** | `apps/backend/src/discord/` | Optional 2-way Sentinel bot (`DISCORD_BOT_TOKEN`); Gateway intents & slash command APIs | [Docs](https://discord.js.org/docs) · [Guide](https://discordjs.guide) |
+| **Node `node:sqlite`** | `apps/backend/src/storage/sqlite.ts` | Built-in `DatabaseSync`; check stability status for the Node 22/24 version in use | [Node SQLite Docs](https://nodejs.org/api/sqlite.html) |
+| **vite-plugin-pwa** | `apps/web/vite.config.ts` | Generates `dist/sw.js` Service Worker; check caching/update strategies | [Vite PWA Docs](https://vite-pwa-org.netlify.app) |
+| **Tailscale Serve** | `labserver` optional HTTPS | Optional encrypted off-network PWA access to `http://127.0.0.1:4100` | [Tailscale Serve](https://tailscale.com/kb/1312/serve) |
+| **GitHub Actions Self-Hosted** | `.github/workflows/ci.yml`, `ops/setup-github-runner.sh` | Runner security & `labserver-meridian` service maintenance | [Self-Hosted Runners](https://docs.github.com/actions/hosting-your-own-runners) |
+
+### 7.2 Key Package Versions (Verified from `package.json` Files)
+> **Upgrade rule:** Research major-version migration guides (e.g., Express 5, React 19, Tailwind 4, Vite 7) online before any upgrade; upgrades are not automatically desirable.
+
+| Workspace | Dependency | Declared Range |
+|---|---|---|
+| `apps/web` | `react` | `^18.3.1` |
+| `apps/web` | `react-router-dom` | `^6.28.0` |
+| `apps/web` | `vite` | `^6.0.0` |
+| `apps/web` | `tailwindcss` | `^3.4.17` |
+| `apps/web` | `@dnd-kit/core` | `^6.3.1` |
+| `apps/backend` | `express` | `^4.21.2` |
+| `apps/backend` | `ws` | `^8.18.0` |
+| `apps/backend` | `zod` | `^3.24.1` |
+| `apps/backend` | `discord.js` | `^14.28.1` |
+| `apps/backend` | `@google/genai` | `^0.14.1` |
+| All workspaces | `typescript` / `vitest` | `^5.7.2` / `^3.0.4` |
+
+---
+
+## 8. CI/CD Pipeline & Automatic Semantic Versioning
+
+### 8.1 Automatic Semantic Versioning (`scripts/auto-version.mjs`)
 Every push to `master`/`main` automatically calculates and bumps the version across:
 - `package.json`
 - `packages/shared/package.json`
@@ -238,6 +394,7 @@ Every push to `master`/`main` automatically calculates and bumps the version acr
 - `packages/shared/src/version.ts`
 
 **Classification Rules (`classifyBumpLevel()` — tested in `packages/shared/src/__tests__/autoVersion.test.ts`):**
+- Excludes `package-lock.json` and `*.md` documentation files from code diff counts, and always ensures the base version is at least as high as the highest existing `v*` git tag.
 1. **`major` (`X.0.0`)**:
    - Any commit since last `v*` tag has `BREAKING CHANGE`, `BREAKING-CHANGE`, `!:`, or `[major]`, **OR**
    - Massive architectural overhaul (`>= 40` files changed AND `>= 2000` lines changed, excluding `package-lock.json`).
@@ -250,7 +407,7 @@ Every push to `master`/`main` automatically calculates and bumps the version acr
 
 Supports CLI flags: `--dry-run`, `--level <major|minor|patch>`, `--set <x.y.z>`, `--github-output`.
 
-### 6.2 GitHub Actions 3-Stage Pipeline (`.github/workflows/ci.yml`)
+### 8.2 GitHub Actions 3-Stage Pipeline (`.github/workflows/ci.yml`)
 Triggers on `push` to `master`/`main`, `pull_request`, and manual `workflow_dispatch` (with optional `bump_level` override and `skip_deploy` toggle).
 Uses `concurrency: group: meridian-${{ github.ref }}` (`cancel-in-progress: false` on `master` so deploys serialize cleanly).
 Skips commits containing `[skip ci]` or starting with `chore(release):` to prevent infinite release loops!
@@ -261,28 +418,28 @@ Skips commits containing `[skip ci]` or starting with `chore(release):` to preve
    - Runs: `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run test` → `npm run smoke`.
 2. **Job 2 — `release` (`ubuntu-latest`, `needs: ci`, `permissions: contents: write`):**
    - Full checkout (`fetch-depth: 0`), runs `node scripts/auto-version.mjs --github-output`.
-   - Commits the 5 version files as `github-actions[bot]` with `chore(release): vX.Y.Z (<bump>) [skip ci]`, tags `vX.Y.Z`, pushes branch + tag, and creates a GitHub Release via `gh release create`.
+   - Verifies `HEAD == origin/<branch>` (skipping cleanly if a newer push already superseded this run), commits the 5 version files as `github-actions[bot]` with `chore(release): vX.Y.Z (<bump>) [skip ci]`, pushes the branch commit **first**, then creates and pushes tag `vX.Y.Z` (preventing orphaned tags on non-fast-forward rejections), and creates a GitHub Release via `gh release create`.
 3. **Job 3 — `deploy` (`runs-on: [self-hosted, meridian-laptop]`, `needs: [ci, release]`):**
    - Runs on `labserver` with `PATH="$HOME/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"`.
    - `cd ~/meridian` → `git fetch origin master --tags` → `git checkout master` → `git reset --hard origin/master` (pulls the newly version-bumped commit!).
    - Executes `./ops/deploy-ubuntu.sh --no-pull` (atomic SQLite backup → Linux dep install + `git checkout -- package-lock.json` → builds shared/backend/web → installs/restarts `meridian.service` → probes `http://0.0.0.0:4100/api/health`).
    - Verifies live `/api/health` JSON and writes it to `$GITHUB_STEP_SUMMARY`.
 
-### 6.3 Developer Git Workflow on Windows
+### 8.3 Developer Git Workflow on Windows
 Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back to `origin/master` after every push:
 - **ALWAYS run `git pull --ff-only origin master` before committing/pushing new work** from Windows so local history stays fast-forward aligned with the latest auto-bumped version.
 
 ---
 
-## 7. Production Home Server (`labserver`) Operations Guide
+## 9. Production Home Server (`labserver`) Operations Guide
 
-### 7.1 Server Identity & Specs
+### 9.1 Server Identity & Specs
 - **Hostname:** `labserver` (Ubuntu Linux `6.8.x` `x86_64`)
 - **Resources:** 7.7 GB RAM (~6.9 GB available), 8 GB swap, 137 GB root disk (~122 GB free)
 - **LAN IP:** `10.0.0.180` (`wlp2s0`, home subnet `10.0.0.0/24`)
 - **Coexisting Services on `labserver`:** `pihole-FTL` (ports `53`, `80`, `443`), `dockerd` (`~/projects/*`), `smbd`/`nmbd` (`139`, `445`), SSH on port `4422`. **Never touch ports 53/80/443/4422 or `~/projects/*`!**
 
-### 7.2 How to Contact `labserver` from Windows
+### 9.2 How to Contact `labserver` from Windows
 - **SSH Config (`~/.ssh/config` on Windows):**
   ```sshconfig
   Host lab
@@ -304,14 +461,14 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
   - `/usr/bin/install -m 0644 * /etc/systemd/system/meridian.service`
   - `/usr/bin/systemctl` (and `/bin/systemctl`) `daemon-reload`, `enable meridian.service`, `restart meridian.service`
 
-### 7.3 Key Paths & Runtimes on `labserver`
+### 9.3 Key Paths & Runtimes on `labserver`
 - **Node.js 22 LTS:** `/home/hyder/.local/node/bin/node` (`v22.14.0`) & `npm` (`10.9.2`). **IMPORTANT:** `node` is NOT in `/usr/bin`! Non-interactive SSH shells must prepend `export PATH="$HOME/.local/node/bin:$PATH"`.
 - **Meridian Repo:** `/home/hyder/meridian` (cloned via SSH `git@github.com:sarcaxtic12/zeeshan-project.git` using read-only deploy key `~/.ssh/meridian_deploy_ed25519` configured in `~/.ssh/config`).
 - **Production `.env`:** `/home/hyder/meridian/.env` (`chmod 600`, `HOST=0.0.0.0`, `PORT=4100`, `NODE_ENV=production`, `SERVE_STATIC_WEB=true`, `SQLITE_PATH=./data/meridian.db`, plus `SEC_EDGAR_USER_AGENT` / Gemini vars).
 - **SQLite Database & Backups:** `/home/hyder/meridian/data/meridian.db` and `/home/hyder/meridian/data/backups/meridian-deploy-*.db` (auto-pruned to newest 7 backups by `deploy-ubuntu.sh`).
 - **GitHub Actions Self-Hosted Runner:** `/home/hyder/actions-runner` (v2.338.2, name `labserver-meridian`, labels `self-hosted,Linux,X64,meridian-laptop`).
 
-### 7.4 Systemd Services, Power-Loss Auto-Recovery & Networking
+### 9.4 Systemd Services, Power-Loss Auto-Recovery & Networking
 - **Meridian Service:** `/etc/systemd/system/meridian.service` — `enabled`, `WantedBy=multi-user.target`, `After=network-online.target`, `Restart=on-failure`, `RestartSec=5`, `MemoryHigh=300M`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`.
 - **GitHub Runner Service:** `/etc/systemd/system/actions.runner.sarcaxtic12-zeeshan-project.labserver-meridian.service` — `enabled`, runs as `hyder` (~1.5 MB idle RAM).
 - **Sudden Power Loss Behavior:** Once Ubuntu boots back up, **both** services auto-start without login, and SQLite WAL mode protects `./data/meridian.db` from corruption. *(Hardware note: automatic power-on after full battery drain depends on BIOS "Restore on AC Power Loss → Power On".)*
@@ -321,7 +478,7 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
   - Android Chrome: open `http://10.0.0.180:4100` → `⋮` → **Add to Home screen**.
   - Optional future upgrades: DHCP static reservation for `10.0.0.180`, Pi-hole Local DNS (`meridian.home`), or Tailscale Serve (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`) for encrypted off-network PWA access.
 
-### 7.5 Quick Server Diagnostics & Operations Commands
+### 9.5 Quick Server Diagnostics & Operations Commands
 ```bash
 # Check live health & version on labserver
 curl -fsS http://127.0.0.1:4100/api/health
@@ -339,31 +496,33 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 
 ---
 
-## 8. Bug-Tracing & Debugging Playbook
+## 10. Bug-Tracing & Debugging Playbook
 
 | Symptom | Most Likely Root Cause | Exact Files & Functions to Inspect |
 |---|---|---|
 | **A toggle/setting in UI glitches or snaps back after clicking** | Duplicate local `useState`, double-PUT race, or non-memoized hook dependency loop | `apps/web/src/hooks/useTheme.ts` (`updateSettings`, `lastLocalMutationAt`, `useMemo`), `apps/web/src/hooks/useOwnerSettings.ts`, `apps/web/src/pages/SettingsPage.tsx`, `apps/backend/src/routes/owner.ts` (`PUT /settings`) |
 | **Desktop header items overlap or clip at 1024–1280px** | Unbounded flex slot or missing responsive hide classes | `apps/web/src/components/glass/GlassPillDock.tsx`, `apps/web/src/components/layout/AppShell.tsx` |
+| **New AI reintroduced `backdrop-filter` / blur / glass styling** | Followed stale `DESIGN_GUIDE.md` / `README.md` / `PROJECT_PROMPT_V2.md` instead of handbook | See source-of-truth hierarchy in **§0.2**, **§5.1**, and `apps/web/src/__tests__/liquidGlass.test.tsx` |
 | **Browser still shows old UI/CSS after a successful deploy** | Vite PWA Service Worker (`dist/sw.js`) cached old `index.html`/assets on first visit | Hard reload (`Ctrl+Shift+R`) or unregister SW in DevTools → Application → Service Workers |
 | **Windows/Android gets connection timeout on `http://10.0.0.180:4100`** | UFW firewall on `labserver` blocking port `4100`, or `HOST=127.0.0.1` instead of `0.0.0.0` | Check `ss -tln \| grep 4100`, `~/meridian/.env` (`HOST=0.0.0.0`), and `sudo ufw status` |
 | **CI or `labserver` fails with `Cannot find module @rollup/rollup-linux-x64-gnu` (or `@resvg/resvg-js-*`)** | `npm/cli#4828` Windows-generated `package-lock.json` missing Linux optional deps | Ensure `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh` run `rm -f package-lock.json && npm install --no-package-lock --include=dev` |
 | **Quotes, charts, or FX show `—` or `Cached`** | Upstream Yahoo v8 or Bank of Canada timeout/rate-limit (zero fake data fallback by design) | `apps/backend/src/adapters/market/yahoo.ts`, `apps/backend/src/adapters/fx/bankOfCanada.ts`, `apps/backend/src/pipelines/market/service.ts`, `GET /api/server/health` (`feeds`) |
 | **AI Chat or Stage-2 News Triage not analyzing** | `GEMINI_API_KEY` missing in `.env`, or daily free-tier quota reached / 70-30 triage guard active | `apps/backend/src/ai/quotaGovernor.ts`, `apps/backend/src/ai/gemini.ts`, `GET /api/server/quota` |
+| **Gemini calls fail with model not found / `404`** | Deprecated or retired default model name in `GEMINI_*_MODEL` env vars or code defaults | Inspect `GEMINI_TRIAGE_MODEL` / `GEMINI_CHAT_MODEL` / `GEMINI_MODEL_*` in `.env` & `apps/backend/src/config.ts`, verify against [Gemini Models Docs](https://ai.google.dev/gemini-api/docs/models) |
 | **Discord alerts not sending** | `DISCORD_BOT_TOKEN` blank (disabled by design), Quiet Hours active, or category/profile filtered | `apps/backend/src/discord/bot.ts`, `apps/backend/src/pipelines/news/triage/cooldown.ts`, `SettingsPage.tsx` |
 | **`git push` rejected (`non-fast-forward`) from Windows** | GitHub Actions pushed a `chore(release): vX.Y.Z` commit to `origin/master` | Run `git pull --rebase origin master` (or `git pull --ff-only origin master`) then push |
 | **PowerShell command fails on `&&` or `\|\|`** | Windows PowerShell 5.1 does not support `&&`/`\|\|` operators | Use `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` |
 
 ---
 
-## 9. Local Development, Testing & Verification Commands
+## 11. Local Development, Testing & Verification Commands
 
 **Windows PowerShell 5.1 (workspace root `d:\Documents\Projects\zeeshan project`):**
 ```powershell
 # Always pull latest auto-bumped release commit first
 git pull --ff-only origin master
 
-# Build shared contracts first, then typecheck, build, and run all 92 tests
+# Build shared contracts first, then typecheck, build, and run all 101 tests
 npm run build -w @meridian/shared
 npm run typecheck
 npm run build
@@ -382,14 +541,20 @@ npm run dev
 npm run start:server
 ```
 
-**Test Suites (92 total passing as of `v0.2.1`):**
+**Re-verify handbook counts (PowerShell 5.1-safe):**
+```powershell
+(Select-String apps/backend/src/storage/sqlite.ts -Pattern 'CREATE TABLE IF NOT EXISTS (\w+)' -AllMatches).Matches | % { $_.Groups[1].Value } | Sort-Object -Unique | Measure-Object
+Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
+```
+
+**Test Suites (101 total passing):**
 - `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (43 tests): `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
-- `@meridian/web` (29 tests): `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (3 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
+- `@meridian/backend` (48 tests): `auth.test.ts` (5), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
+- `@meridian/web` (33 tests): `auth.test.tsx` (4), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (3 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
 
 ---
 
-## 10. GitHub CLI Quick Checks (Windows `gh` already authenticated as `sarcaxtic12`)
+## 12. GitHub CLI Quick Checks (Windows `gh` already authenticated as `sarcaxtic12`)
 
 ```powershell
 gh run list -R sarcaxtic12/zeeshan-project --limit 5
@@ -399,8 +564,39 @@ gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {nam
 
 ---
 
-## 11. Living Change Log (Every AI MUST Append Here on Every Change)
+## 13. Known Drift, Tech Debt & Open Questions
 
+- **Stale Liquid Glass references in legacy docs & root manifest:** `DESIGN_GUIDE.md`, `README.md`, `PROJECT_PROMPT_V2.md` §7, and the root `package.json` `"description"` still describe the removed Liquid Glass engine (blur, springs, `engine/liquidGlass/`). The flat 2D pill UI (`apps/web/src/components/glass/*`, `tokens.css`) is authoritative.
+- **Stale host binding in `README.md`:** `README.md` still states `127.0.0.1:4100`; production on `labserver` binds `HOST=0.0.0.0`, `PORT=4100`, while local Windows `.env` uses `PORT=4000`.
+- **Legacy naming kept for import compatibility:** `apps/web/src/__tests__/liquidGlass.test.tsx` and the `apps/web/src/components/glass/Glass*` component names (plus `--glass-*` CSS token aliases) are kept purely to avoid churn; they are flat 2D primitives.
+- **Gemini models & SDK version:** Default model strings (`gemini-2.5-flash-lite`, `gemini-2.5-flash`) and `@google/genai` `^0.14.1` may become outdated or deprecated over time — always verify current model availability and SDK docs online (**§7.1**) before changing AI logic.
+- **Node.js version skew across environments:** `DECISIONS.md` Part I mentions Node `v26` on Windows, CI runs on Node `24`, and `labserver` production runs Node `22.14.0` (`>=22.0.0` in `package.json`). Keep all code compatible with Node 22 LTS.
+
+---
+
+## 14. Research Log
+
+Record notable external documentation checks, API limit verifications, or best-practice findings here using this format:
+`- YYYY-MM-DD — topic — finding — source URL — decision`
+
+- `2026-11-28` — `handbook restructure` — `No external research needed; added official documentation starting points (§7) and research-first workflow (§0.3) for future feature/dependency work.` — `N/A` — `Added §7, §13, and §14 to AI_PROJECT_HANDBOOK.md.`
+
+---
+
+## 15. Living Change Log (Every AI MUST Append Here on Every Change)
+
+- **`2026-11-28` (`v0.2.2` + local accounts):**
+  - Added username-only local SQLite user accounts and DB-backed `HttpOnly` `meridian_session` cookies (`packages/shared/src/types/user.ts`, `apps/backend/src/routes/auth.ts`, `apps/backend/src/app.ts`) with zero passwords/JWTs/cloud DBs.
+  - Added `users` and `user_sessions` tables (25 total SQLite tables) plus non-destructive atomic `migrateUserOwnedTables()` scoping `app_settings`, `watchlist`, `portfolio_positions`, `custom_watch_topics`, `alert_rules`, and `alert_events` by `user_id` (`DEFAULT_USER_ID = 'default'` fallback for unauthenticated/API/Discord callers).
+  - Added frontend auth gate (`LoginPage.tsx`, `useAuth.ts`), `credentials: 'include'` API helpers (`lib/api.ts`), per-user store sync/reset on login/logout (`useTheme.ts`, `useWatchlist.ts`, `usePortfolio.ts`, `useAlerts.ts`), header `@username` + `Log Out` controls (`AppShell.tsx`), and `SettingsPage.tsx` `Account` card.
+  - Added `apps/backend/src/__tests__/auth.test.ts` (5 tests) and `apps/web/src/__tests__/auth.test.tsx` (4 tests), updated `apps/web/src/__tests__/core.test.tsx` and `scripts/smoke.mjs` (`users`/`user_sessions` + `/api/auth/*` flow), and updated `AGENTS.md` invariant #3 for username-only local SQLite auth. Verified 101/101 tests and smoke suite passing.
+- **`2026-11-28` (`v0.2.2`, docs-only):**
+  - Added an explicit "docs may be outdated — verify before relying" warning at the top of §0 and in `AGENTS.md`.
+  - Added "When to Update This File" trigger rules to `AGENTS.md` and a matching rule in §0.6 so AIs update `AGENTS.md` only for major changes.
+- **`2026-11-28` (`v0.2.2`, docs-only):**
+  - Restructured `AI_PROJECT_HANDBOOK.md` into an AI operating manual: added Table of Contents, §0.1–§0.6 (First 5 Minutes, Source-of-Truth Hierarchy, Know → Verify → Research → Build workflow, Definition of Done, Stop/Ask boundaries, Maintenance rules), **§6 Recipes**, **§7 External Services & Official Docs**, **§13 Known Drift**, **§14 Research Log**, new bug-tracing rows in **§10**, and PowerShell count-verification commands in **§11**.
+  - Verified exact `apps/backend/src/routes/owner.ts` routes (corrected `POST /alerts/:id/read`), documented `LiveSocialSentimentAdapter` (`adapters/news/social.ts`) wiring in `NewsService`, added missing frontend hooks/lib entries (`useWatchlist.ts`, `usePortfolio.ts`, `useAlerts.ts`, `usePwaInstall.ts`, `lib/format.ts`), and corrected `discord.js` version reference to `^14.28.1`.
+  - Created root `AGENTS.md` pointing agents to `AI_PROJECT_HANDBOOK.md` and prepended stale-doc warning banners to `DESIGN_GUIDE.md`, `PROJECT_PROMPT_V2.md`, and `README.md`.
 - **`2026-11-28` (`v0.2.2`):**
   - Updated `apps/backend/src/app.ts`: allowed RFC-1918 private LAN IPs (`10.x.x.x`, `192.168.x.x`, `172.16-31.x.x`) and `.local`/`.lan`/`.home` origins in `isOriginAllowed()`, and disabled `hsts` and `crossOriginOpenerPolicy` in `helmet()` so mobile browsers accessing `http://10.0.0.180:4100` over home LAN are never forced onto HTTPS or blocked by CORS on `PUT`/`POST` mutations.
   - Hardened `.github/workflows/ci.yml` and `scripts/auto-version.mjs` against rapid back-to-back pushes: release job now verifies `HEAD == origin/<branch>` before committing and pushes branch commit BEFORE creating/pushing the git tag (preventing orphaned tags on non-fast-forward rejections); `auto-version.mjs` excludes `*.md` docs from code diff line counts and always bumps strictly above the highest existing `v*` tag.
@@ -408,6 +604,6 @@ gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {nam
   - Deleted entire `apps/web/src/engine/liquidGlass/` (11 files) and converted all UI tokens, primitives (`components/glass/*`), charts (`HistoricalChart.tsx`), and all 8 pages to a fast, flat 2D pill-shaped UI with zero `backdrop-filter`, zero JS springs, and zero sliding droplets.
   - Fixed `SettingsPage.tsx` duplicate state & double-PUT races, memoized `useTheme.ts` with minimal `PUT /api/settings` patches, fixed `useOwnerSettings.ts` re-fetch loop, and fixed desktop top header spacing/overlap (`1024px–1440px`) + `gemini-quota-orb` sizing (`34px`).
   - Added automatic semantic versioning (`scripts/auto-version.mjs`, `packages/shared/src/version.ts`, `autoVersion.test.ts`), exposed `version`/`buildSha`/`releasedAt` on `/api/health` and `/api/server/health`, and added live version badge to `SettingsPage.tsx`.
-  - Replaced local stubbed `discord.js` & `@resvg/resvg-js` packages with real npm packages (`discord.js@^14.21.0`, `@resvg/resvg-js@2.6.2`) and added Linux `npm/cli#4828` workaround in `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh`.
+  - Replaced local stubbed `discord.js` & `@resvg/resvg-js` packages with real npm packages (`discord.js@^14.28.1`, `@resvg/resvg-js@2.6.2`) and added Linux `npm/cli#4828` workaround in `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh`.
   - Provisioned `labserver` (`hyder@10.0.0.180:4422`): installed Node `v22.14.0` in `~/.local/node`, registered read-only GitHub deploy key, cloned to `~/meridian`, configured production `.env` (`HOST=0.0.0.0`, `PORT=4100`), installed & started GitHub Actions self-hosted runner (`v2.338.2`, `labserver-meridian`) + scoped `/etc/sudoers.d/meridian-deploy`, and verified first end-to-end CI → Auto-Version (`v0.2.1`) → Live Laptop Deploy.
   - Created this living `AI_PROJECT_HANDBOOK.md`.

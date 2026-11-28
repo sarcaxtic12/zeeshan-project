@@ -166,7 +166,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(screen.getByTestId('calc-shares')).toHaveTextContent('20 NVDA');
   });
 
-  it('defaults to Daylight Mist light theme, switches 3-way theme toggle, and has zero Login/Register UI', async () => {
+  it('defaults to Daylight Mist light theme, switches 3-way theme toggle, and keeps SettingsPage clean without login/register buttons', async () => {
     installMatchMedia(false); // OS prefers light
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -192,7 +192,7 @@ describe('Meridian V2 Frontend Core', () => {
         ?.getAttribute('content'),
     ).toBe('#EDF2F7');
 
-    // Zero multi-user login/register UI in single-owner V2
+    // SettingsPage stays clean without Sign In / Create Account buttons
     expect(screen.queryByRole('button', { name: /Sign In/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Create Account/i })).toBeNull();
 

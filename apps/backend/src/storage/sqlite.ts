@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -6,6 +7,7 @@ import {
   MACRO_CALENDAR_EVENTS,
   TOP_12_BELLWETHERS,
   normalizeTickerSymbol,
+  normalizeUsername,
   type AlertEvent,
   type AlertEventSeverity,
   type AlertRule,
@@ -51,6 +53,7 @@ import {
   type TimeHorizon,
   type TriagePriceContext,
   type TriageUserFeedback,
+  type UserAccount,
   type WatchlistAlertSensitivity,
   type WatchlistItem,
 } from '@meridian/shared';
@@ -63,6 +66,8 @@ import type {
   StorageAdapter,
   StorageHealthResult,
 } from '../types/container.js';
+
+export const DEFAULT_USER_ID = 'default';
 
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || raw.length === 0) {
@@ -235,17 +240,27 @@ export class SqliteStorage implements StorageAdapter {
       DROP TABLE IF EXISTS analyst_consensus;
     `);
 
-    // If legacy V1 alert_rules / alert_events had user_id column, drop & recreate cleanly for single-owner V2
-    if (this.tableHasColumn(db, 'alert_rules', 'user_id')) {
-      db.exec('DROP TABLE IF EXISTS alert_rules;');
-    }
-    if (this.tableHasColumn(db, 'alert_events', 'user_id')) {
-      db.exec('DROP TABLE IF EXISTS alert_events;');
-    }
-    db.exec('DROP TABLE IF EXISTS users;');
-
-    // 2. Create / retain core market & smart-money tables
+    // 2. Create / retain user accounts, sessions, and core market & smart-money tables
     db.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id
+        ON user_sessions (user_id);
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at
+        ON user_sessions (expires_at);
+
       CREATE TABLE IF NOT EXISTS companies (
         symbol TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -451,10 +466,10 @@ export class SqliteStorage implements StorageAdapter {
       );
     }
 
-    // 4. Create all 13 V2 tables per Section 3.4
+    // 4. Create all V2 tables (user-owned tables scoped by user_id)
     db.exec(`
       CREATE TABLE IF NOT EXISTS app_settings (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
+        user_id TEXT PRIMARY KEY,
         theme TEXT NOT NULL DEFAULT 'daylight',
         glass_quality TEXT NOT NULL DEFAULT 'auto',
         primary_currency TEXT NOT NULL DEFAULT 'CAD',
@@ -474,26 +489,31 @@ export class SqliteStorage implements StorageAdapter {
       );
 
       CREATE TABLE IF NOT EXISTS watchlist (
-        symbol TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
+        symbol TEXT NOT NULL,
         sort_order INTEGER NOT NULL DEFAULT 0,
         notes TEXT,
         is_custom INTEGER NOT NULL DEFAULT 0,
         alert_sensitivity TEXT NOT NULL DEFAULT 'normal',
-        added_at TEXT NOT NULL
+        added_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, symbol)
       );
 
       CREATE TABLE IF NOT EXISTS portfolio_positions (
         id TEXT PRIMARY KEY,
-        symbol TEXT NOT NULL UNIQUE,
+        user_id TEXT NOT NULL DEFAULT 'default',
+        symbol TEXT NOT NULL,
         shares REAL NOT NULL CHECK (shares >= 0),
         avg_cost REAL NOT NULL CHECK (avg_cost >= 0),
         cost_currency TEXT NOT NULL DEFAULT 'USD',
         notes TEXT,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        UNIQUE (user_id, symbol)
       );
 
       CREATE TABLE IF NOT EXISTS custom_watch_topics (
         id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
         query TEXT NOT NULL,
         linked_tickers TEXT NOT NULL DEFAULT '[]',
         severity_boost INTEGER NOT NULL DEFAULT 20,
@@ -503,6 +523,7 @@ export class SqliteStorage implements StorageAdapter {
 
       CREATE TABLE IF NOT EXISTS alert_rules (
         id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
         symbol TEXT NOT NULL,
         type TEXT NOT NULL,
         threshold REAL,
@@ -514,6 +535,7 @@ export class SqliteStorage implements StorageAdapter {
 
       CREATE TABLE IF NOT EXISTS alert_events (
         id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
         rule_id TEXT,
         triage_id TEXT,
         symbol TEXT NOT NULL,
@@ -643,65 +665,227 @@ export class SqliteStorage implements StorageAdapter {
         ON calendar_events (event_date ASC);
     `);
 
+    // 5. Non-destructively migrate any legacy single-owner V2 tables to per-user schemas
+    this.migrateUserOwnedTables(db);
+
     this.db = db;
 
-    // 5. Purge any legacy synthetic / non-Yahoo OHLCV rows and any fake fallback quotes/articles
+    // 6. Purge any legacy synthetic / non-Yahoo OHLCV rows and any fake fallback quotes/articles
     await this.purgeNonYahooOhlcvBars();
     db.exec(`
       DELETE FROM quotes WHERE LOWER(source) LIKE '%fallback%' OR LOWER(source) LIKE '%synthetic%';
       DELETE FROM fx_rates WHERE LOWER(source) LIKE '%fallback%';
     `);
 
-    // 6. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
+    // 7. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
     this.seedInitialDefaults();
+  }
+
+  private migrateUserOwnedTables(db: DatabaseSync): void {
+    const needsAppSettings = !this.tableHasColumn(db, 'app_settings', 'user_id');
+    const needsWatchlist = !this.tableHasColumn(db, 'watchlist', 'user_id');
+    const needsPortfolio = !this.tableHasColumn(
+      db,
+      'portfolio_positions',
+      'user_id',
+    );
+    const needsTopics = !this.tableHasColumn(
+      db,
+      'custom_watch_topics',
+      'user_id',
+    );
+    const needsAlertRules = !this.tableHasColumn(db, 'alert_rules', 'user_id');
+    const needsAlertEvents = !this.tableHasColumn(db, 'alert_events', 'user_id');
+
+    if (
+      needsAppSettings ||
+      needsWatchlist ||
+      needsPortfolio ||
+      needsTopics ||
+      needsAlertRules ||
+      needsAlertEvents
+    ) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (needsAppSettings) {
+          db.exec(`
+            ALTER TABLE app_settings RENAME TO app_settings_legacy;
+            CREATE TABLE app_settings (
+              user_id TEXT PRIMARY KEY,
+              theme TEXT NOT NULL DEFAULT 'daylight',
+              glass_quality TEXT NOT NULL DEFAULT 'auto',
+              primary_currency TEXT NOT NULL DEFAULT 'CAD',
+              default_chart_range TEXT NOT NULL DEFAULT '1Y',
+              show_moving_averages INTEGER NOT NULL DEFAULT 1,
+              show_drawdowns INTEGER NOT NULL DEFAULT 0,
+              show_catalyst_markers INTEGER NOT NULL DEFAULT 1,
+              discord_alert_profile TEXT NOT NULL DEFAULT 'high_signal',
+              discord_categories_json TEXT NOT NULL DEFAULT '{"executive":true,"sec_8k":true,"anomaly":true,"supply_chain":true,"macro":true,"insiders":true,"earnings":true}',
+              quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+              quiet_hours_start_et TEXT NOT NULL DEFAULT '23:00',
+              quiet_hours_end_et TEXT NOT NULL DEFAULT '07:00',
+              quiet_hours_allow_critical INTEGER NOT NULL DEFAULT 1,
+              anomaly_pct_threshold REAL NOT NULL DEFAULT 2.5,
+              anomaly_rel_vol_threshold REAL NOT NULL DEFAULT 3.0,
+              updated_at TEXT NOT NULL
+            );
+            INSERT INTO app_settings (
+              user_id, theme, glass_quality, primary_currency, default_chart_range,
+              show_moving_averages, show_drawdowns, show_catalyst_markers,
+              discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+              quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+              anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+            )
+            SELECT
+              '${DEFAULT_USER_ID}', theme, glass_quality, primary_currency, default_chart_range,
+              show_moving_averages, show_drawdowns, show_catalyst_markers,
+              discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+              quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+              anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+            FROM app_settings_legacy
+            LIMIT 1;
+            DROP TABLE app_settings_legacy;
+          `);
+        }
+
+        if (needsWatchlist) {
+          db.exec(`
+            ALTER TABLE watchlist RENAME TO watchlist_legacy;
+            CREATE TABLE watchlist (
+              user_id TEXT NOT NULL DEFAULT 'default',
+              symbol TEXT NOT NULL,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              notes TEXT,
+              is_custom INTEGER NOT NULL DEFAULT 0,
+              alert_sensitivity TEXT NOT NULL DEFAULT 'normal',
+              added_at TEXT NOT NULL,
+              PRIMARY KEY (user_id, symbol)
+            );
+            INSERT INTO watchlist (
+              user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at
+            )
+            SELECT
+              '${DEFAULT_USER_ID}', symbol, sort_order, notes, is_custom, alert_sensitivity, added_at
+            FROM watchlist_legacy;
+            DROP TABLE watchlist_legacy;
+          `);
+        }
+
+        if (needsPortfolio) {
+          db.exec(`
+            ALTER TABLE portfolio_positions RENAME TO portfolio_positions_legacy;
+            CREATE TABLE portfolio_positions (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'default',
+              symbol TEXT NOT NULL,
+              shares REAL NOT NULL CHECK (shares >= 0),
+              avg_cost REAL NOT NULL CHECK (avg_cost >= 0),
+              cost_currency TEXT NOT NULL DEFAULT 'USD',
+              notes TEXT,
+              updated_at TEXT NOT NULL,
+              UNIQUE (user_id, symbol)
+            );
+            INSERT INTO portfolio_positions (
+              id, user_id, symbol, shares, avg_cost, cost_currency, notes, updated_at
+            )
+            SELECT
+              id, '${DEFAULT_USER_ID}', symbol, shares, avg_cost, cost_currency, notes, updated_at
+            FROM portfolio_positions_legacy;
+            DROP TABLE portfolio_positions_legacy;
+          `);
+        }
+
+        if (needsTopics) {
+          db.exec(
+            `ALTER TABLE custom_watch_topics ADD COLUMN user_id TEXT NOT NULL DEFAULT '${DEFAULT_USER_ID}';`,
+          );
+        }
+
+        if (needsAlertRules) {
+          db.exec(
+            `ALTER TABLE alert_rules ADD COLUMN user_id TEXT NOT NULL DEFAULT '${DEFAULT_USER_ID}';`,
+          );
+        }
+
+        if (needsAlertEvents) {
+          db.exec(
+            `ALTER TABLE alert_events ADD COLUMN user_id TEXT NOT NULL DEFAULT '${DEFAULT_USER_ID}';`,
+          );
+        }
+
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // Ignore rollback error if transaction already closed
+        }
+        throw err;
+      }
+    }
+
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_portfolio_positions_user_id
+        ON portfolio_positions (user_id);
+      CREATE INDEX IF NOT EXISTS idx_custom_watch_topics_user
+        ON custom_watch_topics (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_alert_rules_user
+        ON alert_rules (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_alert_events_user_triggered
+        ON alert_events (user_id, triggered_at DESC);
+    `);
+  }
+
+  private seedUserDefaults(db: DatabaseSync, userId: string, now: string): void {
+    db.prepare(`
+      INSERT INTO app_settings (
+        user_id, theme, glass_quality, primary_currency, default_chart_range,
+        show_moving_averages, show_drawdowns, show_catalyst_markers,
+        discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+        quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+        anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO NOTHING
+    `).run(
+      userId,
+      DEFAULT_APP_SETTINGS.theme,
+      DEFAULT_APP_SETTINGS.glassQuality,
+      DEFAULT_APP_SETTINGS.primaryCurrency,
+      DEFAULT_APP_SETTINGS.defaultChartRange,
+      DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
+      DEFAULT_APP_SETTINGS.showDrawdowns ? 1 : 0,
+      DEFAULT_APP_SETTINGS.showCatalystMarkers ? 1 : 0,
+      DEFAULT_APP_SETTINGS.discordAlertProfile,
+      JSON.stringify(DEFAULT_APP_SETTINGS.discordCategories),
+      DEFAULT_APP_SETTINGS.quietHoursEnabled ? 1 : 0,
+      DEFAULT_APP_SETTINGS.quietHoursStartEt,
+      DEFAULT_APP_SETTINGS.quietHoursEndEt,
+      DEFAULT_APP_SETTINGS.quietHoursAllowCritical ? 1 : 0,
+      DEFAULT_APP_SETTINGS.anomalyPctThreshold,
+      DEFAULT_APP_SETTINGS.anomalyRelVolThreshold,
+      now,
+    );
+
+    const wlCountRow = db
+      .prepare('SELECT COUNT(*) AS cnt FROM watchlist WHERE user_id = ?')
+      .get(userId);
+    if (asNumber(wlCountRow?.cnt, 0) === 0) {
+      const wlStmt = db.prepare(`
+        INSERT INTO watchlist (user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+        VALUES (?, ?, ?, NULL, 0, 'normal', ?)
+        ON CONFLICT(user_id, symbol) DO NOTHING
+      `);
+      TOP_12_BELLWETHERS.forEach((sym, idx) => {
+        wlStmt.run(userId, sym, idx, now);
+      });
+    }
   }
 
   private seedInitialDefaults(): void {
     const now = new Date().toISOString();
     this.withTransaction((db) => {
-      // Seed app_settings singleton row
-      db.prepare(`
-        INSERT INTO app_settings (
-          id, theme, glass_quality, primary_currency, default_chart_range,
-          show_moving_averages, show_drawdowns, show_catalyst_markers,
-          discord_alert_profile, discord_categories_json, quiet_hours_enabled,
-          quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
-          anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO NOTHING
-      `).run(
-        DEFAULT_APP_SETTINGS.theme,
-        DEFAULT_APP_SETTINGS.glassQuality,
-        DEFAULT_APP_SETTINGS.primaryCurrency,
-        DEFAULT_APP_SETTINGS.defaultChartRange,
-        DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
-        DEFAULT_APP_SETTINGS.showDrawdowns ? 1 : 0,
-        DEFAULT_APP_SETTINGS.showCatalystMarkers ? 1 : 0,
-        DEFAULT_APP_SETTINGS.discordAlertProfile,
-        JSON.stringify(DEFAULT_APP_SETTINGS.discordCategories),
-        DEFAULT_APP_SETTINGS.quietHoursEnabled ? 1 : 0,
-        DEFAULT_APP_SETTINGS.quietHoursStartEt,
-        DEFAULT_APP_SETTINGS.quietHoursEndEt,
-        DEFAULT_APP_SETTINGS.quietHoursAllowCritical ? 1 : 0,
-        DEFAULT_APP_SETTINGS.anomalyPctThreshold,
-        DEFAULT_APP_SETTINGS.anomalyRelVolThreshold,
-        now,
-      );
-
-      // Seed watchlist with TOP_12_BELLWETHERS if empty
-      const wlCountRow = db
-        .prepare('SELECT COUNT(*) AS cnt FROM watchlist')
-        .get();
-      if (asNumber(wlCountRow?.cnt, 0) === 0) {
-        const wlStmt = db.prepare(`
-          INSERT INTO watchlist (symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
-          VALUES (?, ?, NULL, 0, 'normal', ?)
-          ON CONFLICT(symbol) DO NOTHING
-        `);
-        TOP_12_BELLWETHERS.forEach((sym, idx) => {
-          wlStmt.run(sym, idx, now);
-        });
-      }
+      // Seed default user_id ('default') app_settings and watchlist if empty
+      this.seedUserDefaults(db, DEFAULT_USER_ID, now);
 
       // Seed default noise blocklist patterns
       const nbStmt = db.prepare(`
@@ -883,6 +1067,10 @@ export class SqliteStorage implements StorageAdapter {
       const resQuota = txDb
         .prepare('DELETE FROM gemini_quota_usage WHERE created_at < ?')
         .run(cutoff30d);
+
+      txDb
+        .prepare('DELETE FROM user_sessions WHERE expires_at <= ?')
+        .run(new Date(nowMs).toISOString());
 
       return {
         prunedArticles: Number(resArticles.changes ?? 0),
@@ -2130,7 +2318,115 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   // ==========================================================================
-  // Single-Owner State (AppSettings, Watchlist, Portfolio, Topics, Blocklist, Alerts)
+  // User Accounts & DB-Backed Sessions
+  // ==========================================================================
+
+  private mapUserRow(r: Record<string, unknown>): UserAccount {
+    return {
+      id: asString(r.id),
+      username: asString(r.username),
+      createdAt: asString(r.created_at),
+      lastLoginAt: asString(r.last_login_at),
+    };
+  }
+
+  async createUser(username: string): Promise<UserAccount> {
+    const cleanUsername = normalizeUsername(username);
+    const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
+    const now = new Date().toISOString();
+
+    this.withTransaction((db) => {
+      db.prepare(
+        `INSERT INTO users (id, username, created_at, last_login_at)
+         VALUES (?, ?, ?, ?)`,
+      ).run(id, cleanUsername, now, now);
+
+      this.seedUserDefaults(db, id, now);
+    });
+
+    return {
+      id,
+      username: cleanUsername,
+      createdAt: now,
+      lastLoginAt: now,
+    };
+  }
+
+  async getUserByUsername(username: string): Promise<UserAccount | null> {
+    const db = this.getDb();
+    const cleanUsername = normalizeUsername(username);
+    const row = db
+      .prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE')
+      .get(cleanUsername);
+    return row ? this.mapUserRow(row) : null;
+  }
+
+  async getUserById(userId: string): Promise<UserAccount | null> {
+    const db = this.getDb();
+    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    return row ? this.mapUserRow(row) : null;
+  }
+
+  async touchUserLastLogin(userId: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(
+      new Date().toISOString(),
+      userId,
+    );
+  }
+
+  async createSession(input: {
+    tokenHash: string;
+    userId: string;
+    expiresAt: string;
+  }): Promise<void> {
+    const db = this.getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO user_sessions (token_hash, user_id, created_at, expires_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(token_hash) DO UPDATE SET
+         user_id = excluded.user_id,
+         expires_at = excluded.expires_at,
+         last_seen_at = excluded.last_seen_at`,
+    ).run(input.tokenHash, input.userId, now, input.expiresAt, now);
+  }
+
+  async getSessionUser(tokenHash: string): Promise<UserAccount | null> {
+    const db = this.getDb();
+    const now = new Date().toISOString();
+    const row = db
+      .prepare(
+        `SELECT u.id, u.username, u.created_at, u.last_login_at
+         FROM user_sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?`,
+      )
+      .get(tokenHash, now);
+    if (!row) {
+      return null;
+    }
+    db.prepare(
+      'UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?',
+    ).run(now, tokenHash);
+    return this.mapUserRow(row);
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    const db = this.getDb();
+    db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(tokenHash);
+  }
+
+  async deleteExpiredSessions(): Promise<number> {
+    const db = this.getDb();
+    const res = db
+      .prepare('DELETE FROM user_sessions WHERE expires_at <= ?')
+      .run(new Date().toISOString());
+    return Number(res.changes ?? 0);
+  }
+
+  // ==========================================================================
+  // Per-User & Default Owner State (AppSettings, Watchlist, Portfolio, Topics, Blocklist, Alerts)
   // ==========================================================================
 
   private mapAppSettingsRow(r: Record<string, unknown>): AppSettings {
@@ -2188,9 +2484,11 @@ export class SqliteStorage implements StorageAdapter {
     };
   }
 
-  async getAppSettings(): Promise<AppSettings> {
+  async getAppSettings(userId = DEFAULT_USER_ID): Promise<AppSettings> {
     const db = this.getDb();
-    const row = db.prepare('SELECT * FROM app_settings WHERE id = 1').get();
+    const row = db
+      .prepare('SELECT * FROM app_settings WHERE user_id = ?')
+      .get(userId);
     if (!row) {
       return {
         ...DEFAULT_APP_SETTINGS,
@@ -2200,8 +2498,11 @@ export class SqliteStorage implements StorageAdapter {
     return this.mapAppSettingsRow(row);
   }
 
-  async updateAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-    const current = await this.getAppSettings();
+  async updateAppSettings(
+    patch: Partial<AppSettings>,
+    userId = DEFAULT_USER_ID,
+  ): Promise<AppSettings> {
+    const current = await this.getAppSettings(userId);
     const merged: AppSettings = {
       ...current,
       ...patch,
@@ -2215,13 +2516,13 @@ export class SqliteStorage implements StorageAdapter {
     const db = this.getDb();
     db.prepare(`
       INSERT INTO app_settings (
-        id, theme, glass_quality, primary_currency, default_chart_range,
+        user_id, theme, glass_quality, primary_currency, default_chart_range,
         show_moving_averages, show_drawdowns, show_catalyst_markers,
         discord_alert_profile, discord_categories_json, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
         theme = excluded.theme,
         glass_quality = excluded.glass_quality,
         primary_currency = excluded.primary_currency,
@@ -2239,6 +2540,7 @@ export class SqliteStorage implements StorageAdapter {
         anomaly_rel_vol_threshold = excluded.anomaly_rel_vol_threshold,
         updated_at = excluded.updated_at
     `).run(
+      userId,
       merged.theme,
       merged.glassQuality,
       merged.primaryCurrency,
@@ -2276,26 +2578,30 @@ export class SqliteStorage implements StorageAdapter {
     };
   }
 
-  async getWatchlist(): Promise<WatchlistItem[]> {
+  async getWatchlist(userId = DEFAULT_USER_ID): Promise<WatchlistItem[]> {
     const db = this.getDb();
     const rows = db
-      .prepare('SELECT * FROM watchlist ORDER BY sort_order ASC, added_at ASC')
-      .all();
+      .prepare(
+        'SELECT * FROM watchlist WHERE user_id = ? ORDER BY sort_order ASC, added_at ASC',
+      )
+      .all(userId);
     return rows.map((r) => this.mapWatchlistRow(r));
   }
 
   async replaceWatchlist(
     items: readonly WatchlistItem[],
+    userId = DEFAULT_USER_ID,
   ): Promise<WatchlistItem[]> {
     this.withTransaction((db) => {
-      db.prepare('DELETE FROM watchlist').run();
+      db.prepare('DELETE FROM watchlist WHERE user_id = ?').run(userId);
       const stmt = db.prepare(`
-        INSERT INTO watchlist (symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO watchlist (user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `);
       items.forEach((item, idx) => {
         const canonical = normalizeTickerSymbol(item.symbol);
         stmt.run(
+          userId,
           canonical,
           item.sortOrder ?? idx,
           item.notes ?? null,
@@ -2305,21 +2611,25 @@ export class SqliteStorage implements StorageAdapter {
         );
       });
     });
-    return this.getWatchlist();
+    return this.getWatchlist(userId);
   }
 
-  async upsertWatchlistItem(item: WatchlistItem): Promise<WatchlistItem> {
+  async upsertWatchlistItem(
+    item: WatchlistItem,
+    userId = DEFAULT_USER_ID,
+  ): Promise<WatchlistItem> {
     const db = this.getDb();
     const canonical = normalizeTickerSymbol(item.symbol);
     db.prepare(`
-      INSERT INTO watchlist (symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(symbol) DO UPDATE SET
+      INSERT INTO watchlist (user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, symbol) DO UPDATE SET
         sort_order = excluded.sort_order,
         notes = COALESCE(excluded.notes, watchlist.notes),
         is_custom = excluded.is_custom,
         alert_sensitivity = excluded.alert_sensitivity
     `).run(
+      userId,
       canonical,
       item.sortOrder,
       item.notes ?? null,
@@ -2328,14 +2638,18 @@ export class SqliteStorage implements StorageAdapter {
       item.addedAt || new Date().toISOString(),
     );
     const row = db
-      .prepare('SELECT * FROM watchlist WHERE symbol = ?')
-      .get(canonical);
+      .prepare('SELECT * FROM watchlist WHERE user_id = ? AND symbol = ?')
+      .get(userId, canonical);
     return row ? this.mapWatchlistRow(row) : { ...item, symbol: canonical };
   }
 
-  async removeWatchlistItem(symbol: string): Promise<void> {
+  async removeWatchlistItem(
+    symbol: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
     const db = this.getDb();
-    db.prepare('DELETE FROM watchlist WHERE symbol = ?').run(
+    db.prepare('DELETE FROM watchlist WHERE user_id = ? AND symbol = ?').run(
+      userId,
       normalizeTickerSymbol(symbol),
     );
   }
@@ -2352,23 +2666,28 @@ export class SqliteStorage implements StorageAdapter {
     };
   }
 
-  async getPortfolioPositions(): Promise<PortfolioPosition[]> {
+  async getPortfolioPositions(
+    userId = DEFAULT_USER_ID,
+  ): Promise<PortfolioPosition[]> {
     const db = this.getDb();
     const rows = db
-      .prepare('SELECT * FROM portfolio_positions ORDER BY symbol ASC')
-      .all();
+      .prepare(
+        'SELECT * FROM portfolio_positions WHERE user_id = ? ORDER BY symbol ASC',
+      )
+      .all(userId);
     return rows.map((r) => this.mapPortfolioRow(r));
   }
 
   async upsertPortfolioPosition(
     position: PortfolioPosition,
+    userId = DEFAULT_USER_ID,
   ): Promise<PortfolioPosition> {
     const db = this.getDb();
     const canonical = normalizeTickerSymbol(position.symbol);
     db.prepare(`
-      INSERT INTO portfolio_positions (id, symbol, shares, avg_cost, cost_currency, notes, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(symbol) DO UPDATE SET
+      INSERT INTO portfolio_positions (id, user_id, symbol, shares, avg_cost, cost_currency, notes, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, symbol) DO UPDATE SET
         shares = excluded.shares,
         avg_cost = excluded.avg_cost,
         cost_currency = excluded.cost_currency,
@@ -2376,6 +2695,7 @@ export class SqliteStorage implements StorageAdapter {
         updated_at = excluded.updated_at
     `).run(
       position.id,
+      userId,
       canonical,
       Math.max(0, position.shares),
       Math.max(0, position.avgCost),
@@ -2384,25 +2704,34 @@ export class SqliteStorage implements StorageAdapter {
       position.updatedAt,
     );
     const row = db
-      .prepare('SELECT * FROM portfolio_positions WHERE symbol = ?')
-      .get(canonical);
+      .prepare(
+        'SELECT * FROM portfolio_positions WHERE user_id = ? AND symbol = ?',
+      )
+      .get(userId, canonical);
     return row
       ? this.mapPortfolioRow(row)
       : { ...position, symbol: canonical };
   }
 
-  async deletePortfolioPosition(symbol: string): Promise<void> {
+  async deletePortfolioPosition(
+    symbol: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
     const db = this.getDb();
-    db.prepare('DELETE FROM portfolio_positions WHERE symbol = ?').run(
-      normalizeTickerSymbol(symbol),
-    );
+    db.prepare(
+      'DELETE FROM portfolio_positions WHERE user_id = ? AND symbol = ?',
+    ).run(userId, normalizeTickerSymbol(symbol));
   }
 
-  async getCustomWatchTopics(): Promise<CustomWatchTopic[]> {
+  async getCustomWatchTopics(
+    userId = DEFAULT_USER_ID,
+  ): Promise<CustomWatchTopic[]> {
     const db = this.getDb();
     const rows = db
-      .prepare('SELECT * FROM custom_watch_topics ORDER BY created_at DESC')
-      .all();
+      .prepare(
+        'SELECT * FROM custom_watch_topics WHERE user_id = ? ORDER BY created_at DESC',
+      )
+      .all(userId);
     return rows.map((r) => ({
       id: asString(r.id),
       query: asString(r.query),
@@ -2415,14 +2744,15 @@ export class SqliteStorage implements StorageAdapter {
 
   async upsertCustomWatchTopic(
     topic: CustomWatchTopic,
+    userId = DEFAULT_USER_ID,
   ): Promise<CustomWatchTopic> {
     const db = this.getDb();
     const cleanTickers = topic.linkedTickers.map((t) =>
       normalizeTickerSymbol(t),
     );
     db.prepare(`
-      INSERT INTO custom_watch_topics (id, query, linked_tickers, severity_boost, enabled, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO custom_watch_topics (id, user_id, query, linked_tickers, severity_boost, enabled, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         query = excluded.query,
         linked_tickers = excluded.linked_tickers,
@@ -2430,6 +2760,7 @@ export class SqliteStorage implements StorageAdapter {
         enabled = excluded.enabled
     `).run(
       topic.id,
+      userId,
       topic.query.trim(),
       JSON.stringify(cleanTickers),
       Math.round(topic.severityBoost),
@@ -2443,9 +2774,14 @@ export class SqliteStorage implements StorageAdapter {
     };
   }
 
-  async deleteCustomWatchTopic(id: string): Promise<void> {
+  async deleteCustomWatchTopic(
+    id: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
     const db = this.getDb();
-    db.prepare('DELETE FROM custom_watch_topics WHERE id = ?').run(id);
+    db.prepare(
+      'DELETE FROM custom_watch_topics WHERE id = ? AND user_id = ?',
+    ).run(id, userId);
   }
 
   async getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]> {
@@ -2509,18 +2845,8 @@ export class SqliteStorage implements StorageAdapter {
     db.prepare('DELETE FROM noise_blocklist WHERE id = ?').run(id);
   }
 
-  async getAlertRules(symbol?: string): Promise<AlertRule[]> {
-    const db = this.getDb();
-    const rows = symbol
-      ? db
-          .prepare(
-            'SELECT * FROM alert_rules WHERE symbol = ? ORDER BY created_at DESC',
-          )
-          .all(normalizeTickerSymbol(symbol))
-      : db
-          .prepare('SELECT * FROM alert_rules ORDER BY created_at DESC')
-          .all();
-    return rows.map((r) => ({
+  private mapAlertRuleRow(r: Record<string, unknown>): AlertRule {
+    return {
       id: asString(r.id),
       symbol: normalizeTickerSymbol(asString(r.symbol)),
       type: asString(r.type) as AlertRuleType,
@@ -2529,16 +2855,38 @@ export class SqliteStorage implements StorageAdapter {
       notifyDiscord: asBool(r.notify_discord),
       createdAt: asString(r.created_at),
       lastTriggeredAt: asNullableString(r.last_triggered_at),
-    }));
+    };
   }
 
-  async upsertAlertRule(rule: AlertRule): Promise<AlertRule> {
+  async getAlertRules(
+    symbol?: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<AlertRule[]> {
+    const db = this.getDb();
+    const rows = symbol
+      ? db
+          .prepare(
+            'SELECT * FROM alert_rules WHERE user_id = ? AND symbol = ? ORDER BY created_at DESC',
+          )
+          .all(userId, normalizeTickerSymbol(symbol))
+      : db
+          .prepare(
+            'SELECT * FROM alert_rules WHERE user_id = ? ORDER BY created_at DESC',
+          )
+          .all(userId);
+    return rows.map((r) => this.mapAlertRuleRow(r));
+  }
+
+  async upsertAlertRule(
+    rule: AlertRule,
+    userId = DEFAULT_USER_ID,
+  ): Promise<AlertRule> {
     const db = this.getDb();
     const canonical = normalizeTickerSymbol(rule.symbol);
     db.prepare(`
       INSERT INTO alert_rules (
-        id, symbol, type, threshold, enabled, notify_discord, created_at, last_triggered_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        id, user_id, symbol, type, threshold, enabled, notify_discord, created_at, last_triggered_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         symbol = excluded.symbol,
         type = excluded.type,
@@ -2548,6 +2896,7 @@ export class SqliteStorage implements StorageAdapter {
         last_triggered_at = COALESCE(excluded.last_triggered_at, alert_rules.last_triggered_at)
     `).run(
       rule.id,
+      userId,
       canonical,
       rule.type,
       rule.threshold ?? null,
@@ -2559,24 +2908,34 @@ export class SqliteStorage implements StorageAdapter {
     return { ...rule, symbol: canonical };
   }
 
-  async deleteAlertRule(ruleId: string): Promise<void> {
+  async deleteAlertRule(
+    ruleId: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
     const db = this.getDb();
-    db.prepare('DELETE FROM alert_rules WHERE id = ?').run(ruleId);
+    db.prepare('DELETE FROM alert_rules WHERE id = ? AND user_id = ?').run(
+      ruleId,
+      userId,
+    );
   }
 
-  async saveAlertEvent(event: AlertEvent): Promise<void> {
+  async saveAlertEvent(
+    event: AlertEvent,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
     const db = this.getDb();
     db.prepare(`
       INSERT INTO alert_events (
-        id, rule_id, triage_id, symbol, severity, title, body,
+        id, user_id, rule_id, triage_id, symbol, severity, title, body,
         discord_message_id, discord_channel_id, is_read, triggered_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         is_read = excluded.is_read,
         discord_message_id = COALESCE(excluded.discord_message_id, alert_events.discord_message_id),
         discord_channel_id = COALESCE(excluded.discord_channel_id, alert_events.discord_channel_id)
     `).run(
       event.id,
+      userId,
       event.ruleId ?? null,
       event.triageId ?? null,
       normalizeTickerSymbol(event.symbol),
@@ -2590,14 +2949,17 @@ export class SqliteStorage implements StorageAdapter {
     );
   }
 
-  async getAlertEvents(limit = 100): Promise<AlertEvent[]> {
+  async getAlertEvents(
+    limit = 100,
+    userId = DEFAULT_USER_ID,
+  ): Promise<AlertEvent[]> {
     const db = this.getDb();
     const safeLimit = Math.max(1, Math.min(limit, 500));
     const rows = db
       .prepare(
-        'SELECT * FROM alert_events ORDER BY triggered_at DESC LIMIT ?',
+        'SELECT * FROM alert_events WHERE user_id = ? ORDER BY triggered_at DESC LIMIT ?',
       )
-      .all(safeLimit);
+      .all(userId, safeLimit);
     return rows.map((r) => ({
       id: asString(r.id),
       ruleId: asNullableString(r.rule_id),
@@ -2613,11 +2975,43 @@ export class SqliteStorage implements StorageAdapter {
     }));
   }
 
-  async markAlertRead(eventId: string): Promise<void> {
+  async markAlertRead(
+    eventId: string,
+    userId = DEFAULT_USER_ID,
+  ): Promise<void> {
     const db = this.getDb();
-    db.prepare('UPDATE alert_events SET is_read = 1 WHERE id = ?').run(
-      eventId,
-    );
+    db.prepare(
+      'UPDATE alert_events SET is_read = 1 WHERE id = ? AND user_id = ?',
+    ).run(eventId, userId);
+  }
+
+  async getAllTrackedSymbolsFromUsers(): Promise<string[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT symbol FROM watchlist
+         UNION
+         SELECT DISTINCT symbol FROM portfolio_positions WHERE shares > 0`,
+      )
+      .all();
+    return rows
+      .map((r) => normalizeTickerSymbol(asString(r.symbol)))
+      .filter(Boolean);
+  }
+
+  async getAllEnabledAlertRules(): Promise<
+    Array<{ userId: string; rule: AlertRule }>
+  > {
+    const db = this.getDb();
+    const rows = db
+      .prepare(
+        'SELECT * FROM alert_rules WHERE enabled = 1 ORDER BY created_at DESC',
+      )
+      .all();
+    return rows.map((r) => ({
+      userId: asString(r.user_id, DEFAULT_USER_ID),
+      rule: this.mapAlertRuleRow(r),
+    }));
   }
 
   // ==========================================================================

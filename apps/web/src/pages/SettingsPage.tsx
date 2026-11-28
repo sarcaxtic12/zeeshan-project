@@ -6,6 +6,7 @@ import {
   Database,
   Download,
   HardDrive,
+  LogOut,
   Monitor,
   Moon,
   Plus,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  User,
 } from 'lucide-react';
 import {
   APP_BUILD_SHA,
@@ -40,6 +42,7 @@ import {
   onRealtimeStateSync,
   useLiveQuotes,
 } from '../hooks/useLiveQuotes';
+import { useAuth } from '../hooks/useAuth';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTheme } from '../hooks/useTheme';
 import {
@@ -110,6 +113,7 @@ const CATEGORY_LABELS: Array<{
 ];
 
 export const SettingsPage: React.FC = () => {
+  const { user, logout } = useAuth();
   const {
     settings,
     theme,
@@ -383,6 +387,42 @@ export const SettingsPage: React.FC = () => {
             : ''}
         </GlassBadge>
       </div>
+
+      {/* Account */}
+      <GlassVessel
+        padding="md"
+        header={
+          <div className="flex items-center gap-2">
+            <User className="h-4 w-4 text-accent" aria-hidden="true" />
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+              Account
+            </h2>
+          </div>
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-primary">
+              {user ? `@${user.username}` : 'Not signed in'}
+            </div>
+            <div className="text-[11px] text-secondary">
+              {user
+                ? 'Watchlist, portfolio, alerts, and theme preferences are scoped to this account.'
+                : 'No active user session in this view.'}
+            </div>
+          </div>
+          {user && (
+            <GlassButton
+              size="sm"
+              variant="subtle"
+              leftIcon={<LogOut className="h-3.5 w-3.5" />}
+              onClick={() => void logout()}
+            >
+              Log Out
+            </GlassButton>
+          )}
+        </div>
+      </GlassVessel>
 
       {/* 1. Appearance & Theme */}
       <GlassVessel

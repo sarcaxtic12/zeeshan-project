@@ -9,8 +9,10 @@ import {
 import { ChatWidget } from './components/chat/ChatWidget';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
+import { useAuth } from './hooks/useAuth';
 import { useScreenContext } from './lib/contextBus';
 import { FundProfilePage } from './pages/FundProfilePage';
+import { LoginPage } from './pages/LoginPage';
 import { MarketOverviewPage } from './pages/MarketOverviewPage';
 import { NewsPage } from './pages/NewsPage';
 import { PortfolioPage } from './pages/PortfolioPage';
@@ -20,6 +22,7 @@ import { StockDetailPage } from './pages/StockDetailPage';
 import { WatchlistAlertsPage } from './pages/WatchlistAlertsPage';
 
 export const App: React.FC = () => {
+  const { isAuthenticated, isChecking } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const {
@@ -85,35 +88,55 @@ export const App: React.FC = () => {
 
   return (
     <>
-      <AppShell>
-        <ErrorBoundary
-          resetKey={location.pathname}
-          onNavigateHome={() => navigate('/')}
-        >
-          <Routes>
-            <Route path="/" element={<MarketOverviewPage />} />
-            <Route path="/stock/:symbol" element={<StockDetailPage />} />
-            <Route path="/news" element={<NewsPage />} />
-            <Route path="/portfolio" element={<PortfolioPage />} />
-            <Route path="/smart-money" element={<SmartMoneyPage />} />
-            <Route path="/funds/:fundId" element={<FundProfilePage />} />
-            <Route
-              path="/smart-money/funds/:fundId"
-              element={<FundProfilePage />}
+      {isChecking ? (
+        <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 text-[var(--text-primary)]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="inline-flex items-center gap-3 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--text-secondary)]"
+          >
+            <span
+              aria-hidden="true"
+              className="lg-orbital-spin inline-block h-4 w-4 rounded-full border-2 border-[var(--border-subtle)] border-t-[var(--accent)]"
             />
-            <Route path="/watchlist" element={<WatchlistAlertsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </ErrorBoundary>
-      </AppShell>
+            <span>Checking session…</span>
+          </div>
+        </div>
+      ) : !isAuthenticated ? (
+        <LoginPage />
+      ) : (
+        <>
+          <AppShell>
+            <ErrorBoundary
+              resetKey={location.pathname}
+              onNavigateHome={() => navigate('/')}
+            >
+              <Routes>
+                <Route path="/" element={<MarketOverviewPage />} />
+                <Route path="/stock/:symbol" element={<StockDetailPage />} />
+                <Route path="/news" element={<NewsPage />} />
+                <Route path="/portfolio" element={<PortfolioPage />} />
+                <Route path="/smart-money" element={<SmartMoneyPage />} />
+                <Route path="/funds/:fundId" element={<FundProfilePage />} />
+                <Route
+                  path="/smart-money/funds/:fundId"
+                  element={<FundProfilePage />}
+                />
+                <Route path="/watchlist" element={<WatchlistAlertsPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </ErrorBoundary>
+          </AppShell>
 
-      <ChatWidget
-        screenContext={screenContext}
-        isOpen={chatOpen}
-        onOpenChange={setChatOpen}
-        onNavigateCitation={navigateCitation}
-      />
+          <ChatWidget
+            screenContext={screenContext}
+            isOpen={chatOpen}
+            onOpenChange={setChatOpen}
+            onNavigateCitation={navigateCitation}
+          />
+        </>
+      )}
     </>
   );
 };

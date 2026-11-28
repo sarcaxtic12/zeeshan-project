@@ -57,6 +57,10 @@ import { createMacroRouter } from './routes/macro.js';
 import { createMarketRouter } from './routes/market.js';
 import { createNewsRouter } from './routes/news.js';
 import {
+  createAuthRouter,
+  createSessionMiddleware,
+} from './routes/auth.js';
+import {
   createAccessGateMiddleware,
   createOwnerRouter,
 } from './routes/owner.js';
@@ -721,6 +725,9 @@ export async function createApp(
   // Optional single-passphrase access gate (active ONLY when SERVER_ACCESS_TOKEN is set)
   app.use('/api', createAccessGateMiddleware(cfg));
 
+  // Resolve DB-backed HttpOnly session (req.user)
+  app.use('/api', createSessionMiddleware(storage));
+
   // Public health probe
   app.get('/api/health', async (_req, res) => {
     const [dbHealth, cacheHealth] = await Promise.all([
@@ -752,6 +759,7 @@ export async function createApp(
   });
 
   // Mount V2 REST Routers
+  app.use('/api/auth', createAuthRouter({ storage }));
   app.use(
     '/api/server',
     createServerRouter({

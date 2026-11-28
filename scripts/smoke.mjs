@@ -266,6 +266,8 @@ function inspectV2Tables(sqlitePath) {
       .all()
       .map((r) => String(r.name));
     const required = [
+      'users',
+      'user_sessions',
       'app_settings',
       'watchlist',
       'portfolio_positions',
@@ -426,6 +428,56 @@ async function main() {
           assert(
             typeof quota?.datePt === 'string' && quota.triageCapDaily > 0,
             '/api/server/quota invalid',
+          );
+
+          // Username-only auth: register -> me (with cookie) -> logout -> me (revoked)
+          const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'smoke_tester' }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert(
+            regRes.status === 201,
+            `POST /api/auth/register expected 201, got ${regRes.status}`,
+          );
+          const regBody = await regRes.json();
+          assert(
+            regBody?.authenticated === true &&
+              regBody?.user?.username === 'smoke_tester',
+            'POST /api/auth/register returned invalid payload',
+          );
+          const setCookieHeader = regRes.headers.get('set-cookie') ?? '';
+          const sessionCookie = setCookieHeader.split(';')[0] ?? '';
+          assert(
+            sessionCookie.startsWith('meridian_session='),
+            'POST /api/auth/register missing meridian_session Set-Cookie',
+          );
+
+          const meAuthed = await fetchJson(`${baseUrl}/api/auth/me`, {
+            headers: { Cookie: sessionCookie },
+          });
+          assert(
+            meAuthed?.authenticated === true &&
+              meAuthed?.user?.username === 'smoke_tester',
+            'GET /api/auth/me with cookie failed',
+          );
+
+          const logoutRes = await fetchJson(`${baseUrl}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: sessionCookie },
+          });
+          assert(
+            logoutRes?.authenticated === false && logoutRes?.user === null,
+            'POST /api/auth/logout failed',
+          );
+
+          const meAfterLogout = await fetchJson(`${baseUrl}/api/auth/me`, {
+            headers: { Cookie: sessionCookie },
+          });
+          assert(
+            meAfterLogout?.authenticated === false && meAfterLogout?.user === null,
+            'GET /api/auth/me after logout should be unauthenticated',
           );
 
           // Single-owner settings, watchlist, portfolio, topics, blocklist

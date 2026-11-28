@@ -262,6 +262,23 @@ export function resetPreferencesForTests(): void {
   }
 }
 
+export function resetPreferencesOnLogout(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SETTINGS_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  lastLocalMutationAt = 0;
+  serverSyncStarted = false;
+  state = loadInitialState();
+  applyDomTheme(state);
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
 export function useTheme() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 

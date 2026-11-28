@@ -1,3 +1,5 @@
+> [!WARNING] Partially outdated: the Liquid Glass engine (blur, springs, droplets, `engine/liquidGlass/`) described here was removed in `v0.2.1`. The UI is flat 2D pills. See `AI_PROJECT_HANDBOOK.md` §0.2 and §5.1 for the authoritative state.
+
 # MERIDIAN V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass Web App
 
 > **Master Architectural Specification, Complete Codebase Context Guide & Implementation Blueprint**

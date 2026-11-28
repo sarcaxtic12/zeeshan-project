@@ -3,6 +3,7 @@ import type {
   AlertRule,
   AlertRuleType,
   AppSettings,
+  AuthSessionResponse,
   BubbleMarketStock,
   CalendarEvent,
   CalendarResponse,
@@ -396,6 +397,7 @@ export async function apiGet<T>(
   try {
     const res = await fetch(url, {
       method: 'GET',
+      credentials: 'include',
       headers: getClientHeaders({ Accept: 'application/json' }),
       signal: controller.signal,
     });
@@ -464,6 +466,7 @@ async function apiMutate<T>(
 ): Promise<T> {
   const res = await fetch(buildApiUrl(path), {
     method,
+    credentials: 'include',
     headers: getClientHeaders({
       Accept: 'application/json',
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -547,6 +550,7 @@ export const queryKeys = {
   noiseBlocklist: ['noise-blocklist'] as const,
   alerts: ['alerts'] as const,
   unlockStatus: ['unlock', 'status'] as const,
+  authMe: ['auth', 'me'] as const,
 };
 
 export interface HealthProbeResponse {
@@ -1133,6 +1137,7 @@ export async function streamChat(
 ): Promise<void> {
   const res = await fetch(buildApiUrl('/api/chat/stream'), {
     method: 'POST',
+    credentials: 'include',
     headers: getClientHeaders({
       Accept: 'text/event-stream',
       'Content-Type': 'application/json',
@@ -1236,6 +1241,31 @@ export async function unlockServer(token: string): Promise<UnlockStatus> {
   return apiPost<UnlockStatus>('/api/unlock', { token });
 }
 
+export function getAuthMe(
+  options?: ApiGetOptions,
+): Promise<AuthSessionResponse> {
+  return apiGet<AuthSessionResponse>('/api/auth/me', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export function loginWithUsername(
+  username: string,
+): Promise<AuthSessionResponse> {
+  return apiPost<AuthSessionResponse>('/api/auth/login', { username });
+}
+
+export function registerWithUsername(
+  username: string,
+): Promise<AuthSessionResponse> {
+  return apiPost<AuthSessionResponse>('/api/auth/register', { username });
+}
+
+export function logoutSession(): Promise<AuthSessionResponse | void> {
+  return apiPost<AuthSessionResponse | void>('/api/auth/logout');
+}
+
 export const api = {
   getHealth,
   getServerHealth,
@@ -1282,4 +1312,8 @@ export const api = {
   getChatSuggestions,
   getUnlockStatus,
   unlockServer,
+  getAuthMe,
+  loginWithUsername,
+  registerWithUsername,
+  logoutSession,
 };

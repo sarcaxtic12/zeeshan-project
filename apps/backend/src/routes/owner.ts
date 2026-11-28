@@ -13,7 +13,12 @@ import {
   type WatchlistItem,
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
+import { DEFAULT_USER_ID } from '../storage/sqlite.js';
 import type { OwnerStateService } from '../types/container.js';
+
+function resolveUserId(req: Request): string {
+  return req.user?.id ?? DEFAULT_USER_ID;
+}
 
 const UNLOCK_COOKIE_NAME = 'meridian_unlock';
 
@@ -293,11 +298,11 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
     } satisfies UnlockStatus);
   });
 
-  // Settings (Single-Owner)
+  // Settings (Per-User / Default Owner)
   router.get(
     '/settings',
-    asyncHandler(async (_req, res) => {
-      const settings = await ownerState.getSettings();
+    asyncHandler(async (req, res) => {
+      const settings = await ownerState.getSettings(resolveUserId(req));
       res.json(settings);
     }),
   );
@@ -314,7 +319,8 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
 
-      const current = await ownerState.getSettings();
+      const userId = resolveUserId(req);
+      const current = await ownerState.getSettings(userId);
       const patch: Partial<AppSettings> = {
         ...parsed.data,
         discordCategories: parsed.data.discordCategories
@@ -324,7 +330,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
             }
           : undefined,
       };
-      const updated = await ownerState.updateSettings(patch);
+      const updated = await ownerState.updateSettings(patch, userId);
       res.json(updated);
     }),
   );
@@ -332,8 +338,8 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
   // Watchlist
   router.get(
     '/watchlist',
-    asyncHandler(async (_req, res) => {
-      const items = await ownerState.getWatchlist();
+    asyncHandler(async (req, res) => {
+      const items = await ownerState.getWatchlist(resolveUserId(req));
       res.json({ items });
     }),
   );
@@ -363,7 +369,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         addedAt: item.addedAt ?? nowIso,
       }));
 
-      const items = await ownerState.updateWatchlist(normalized);
+      const items = await ownerState.updateWatchlist(
+        normalized,
+        resolveUserId(req),
+      );
       res.json({ items });
     }),
   );
@@ -380,13 +389,17 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
 
-      const added = await ownerState.addWatchlistTicker({
-        symbol: parsed.data.symbol,
-        notes: parsed.data.notes ?? null,
-        alertSensitivity: parsed.data.alertSensitivity ?? 'normal',
-        isCustom: true,
-      });
-      const items = await ownerState.getWatchlist();
+      const userId = resolveUserId(req);
+      const added = await ownerState.addWatchlistTicker(
+        {
+          symbol: parsed.data.symbol,
+          notes: parsed.data.notes ?? null,
+          alertSensitivity: parsed.data.alertSensitivity ?? 'normal',
+          isCustom: true,
+        },
+        userId,
+      );
+      const items = await ownerState.getWatchlist(userId);
       res.status(201).json({
         item: added.item,
         profile: added.profile,
@@ -404,7 +417,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         res.status(400).json({ error: 'Invalid ticker symbol' });
         return;
       }
-      const items = await ownerState.removeWatchlistTicker(symbol);
+      const items = await ownerState.removeWatchlistTicker(
+        symbol,
+        resolveUserId(req),
+      );
       res.json({ items });
     }),
   );
@@ -412,8 +428,8 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
   // Portfolio Tracker (Dual USD/CAD)
   router.get(
     '/portfolio',
-    asyncHandler(async (_req, res) => {
-      const summary = await ownerState.getPortfolio();
+    asyncHandler(async (req, res) => {
+      const summary = await ownerState.getPortfolio(resolveUserId(req));
       res.json(summary);
     }),
   );
@@ -436,13 +452,16 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
 
-      const summary = await ownerState.upsertPortfolioPosition({
-        symbol,
-        shares: parsed.data.shares,
-        avgCost: parsed.data.avgCost,
-        costCurrency: parsed.data.costCurrency,
-        notes: parsed.data.notes ?? null,
-      });
+      const summary = await ownerState.upsertPortfolioPosition(
+        {
+          symbol,
+          shares: parsed.data.shares,
+          avgCost: parsed.data.avgCost,
+          costCurrency: parsed.data.costCurrency,
+          notes: parsed.data.notes ?? null,
+        },
+        resolveUserId(req),
+      );
 
       const position =
         summary.positions.find((p) => p.position.symbol === symbol)?.position ??
@@ -459,7 +478,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         res.status(400).json({ error: 'Invalid ticker symbol' });
         return;
       }
-      const summary = await ownerState.deletePortfolioPosition(symbol);
+      const summary = await ownerState.deletePortfolioPosition(
+        symbol,
+        resolveUserId(req),
+      );
       res.json({ ok: true, summary });
     }),
   );
@@ -467,8 +489,8 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
   // Custom Watch Topics (Keywords / Entities)
   router.get(
     '/topics',
-    asyncHandler(async (_req, res) => {
-      const topics = await ownerState.getCustomWatchTopics();
+    asyncHandler(async (req, res) => {
+      const topics = await ownerState.getCustomWatchTopics(resolveUserId(req));
       res.json({ topics });
     }),
   );
@@ -485,12 +507,15 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
 
-      const topic = await ownerState.addCustomWatchTopic({
-        query: parsed.data.query,
-        linkedTickers: parsed.data.linkedTickers ?? [],
-        severityBoost: parsed.data.severityBoost ?? 15,
-        enabled: parsed.data.enabled ?? true,
-      });
+      const topic = await ownerState.addCustomWatchTopic(
+        {
+          query: parsed.data.query,
+          linkedTickers: parsed.data.linkedTickers ?? [],
+          severityBoost: parsed.data.severityBoost ?? 15,
+          enabled: parsed.data.enabled ?? true,
+        },
+        resolveUserId(req),
+      );
       res.status(201).json(topic);
     }),
   );
@@ -503,7 +528,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         res.status(400).json({ error: 'Invalid topic id' });
         return;
       }
-      await ownerState.deleteCustomWatchTopic(id);
+      await ownerState.deleteCustomWatchTopic(id, resolveUserId(req));
       res.status(204).end();
     }),
   );
@@ -563,8 +588,8 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
   // Alerts (Rules + Alert History)
   router.get(
     '/alerts',
-    asyncHandler(async (_req, res) => {
-      const data = await ownerState.getAlerts();
+    asyncHandler(async (req, res) => {
+      const data = await ownerState.getAlerts(resolveUserId(req));
       res.json(data);
     }),
   );
@@ -581,13 +606,16 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
 
-      const rule = await ownerState.createAlertRule({
-        symbol: normalizeTickerSymbol(parsed.data.symbol),
-        type: parsed.data.type,
-        threshold: parsed.data.threshold ?? null,
-        enabled: parsed.data.enabled,
-        notifyDiscord: parsed.data.notifyDiscord,
-      });
+      const rule = await ownerState.createAlertRule(
+        {
+          symbol: normalizeTickerSymbol(parsed.data.symbol),
+          type: parsed.data.type,
+          threshold: parsed.data.threshold ?? null,
+          enabled: parsed.data.enabled,
+          notifyDiscord: parsed.data.notifyDiscord,
+        },
+        resolveUserId(req),
+      );
       res.status(201).json(rule);
     }),
   );
@@ -600,7 +628,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         res.status(400).json({ error: 'Invalid alert rule id' });
         return;
       }
-      await ownerState.deleteAlertRule(id);
+      await ownerState.deleteAlertRule(id, resolveUserId(req));
       res.status(204).end();
     }),
   );
@@ -613,7 +641,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         res.status(400).json({ error: 'Invalid alert event id' });
         return;
       }
-      await ownerState.markAlertRead(id);
+      await ownerState.markAlertRead(id, resolveUserId(req));
       res.json({ ok: true });
     }),
   );

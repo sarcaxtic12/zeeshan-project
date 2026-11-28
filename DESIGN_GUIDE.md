@@ -1,3 +1,5 @@
+> [!WARNING] Partially outdated: the Liquid Glass engine (blur, springs, droplets, `engine/liquidGlass/`) described here was removed in `v0.2.1`. The UI is flat 2D pills. See `AI_PROJECT_HANDBOOK.md` §0.2 and §5.1 for the authoritative state.
+
 # Meridian V2 Design Guide — Daylight Mist & Twilight Slate (Native Liquid Glass Design System)
 
 > Authoritative visual, motion, optical, and accessibility specification for **Meridian V2** — a calm, single-owner personal market intelligence server, dynamic Critical News Discord Sentinel, and installable mobile/desktop PWA.
