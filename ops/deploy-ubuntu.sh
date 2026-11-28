@@ -219,13 +219,9 @@ else
   log "No existing SQLite DB at ${SQLITE_PATH}; skipping pre-deploy backup."
 fi
 
-# 5. Install workspace dependencies (including devDependencies needed for tsc/vite build)
+# 5. Install workspace dependencies (use npm install so Linux native optional deps resolve cleanly even when lockfile was updated on Windows)
 log "Installing workspace dependencies..."
-if [[ -f "${REPO_DIR}/package-lock.json" ]]; then
-  NODE_ENV=development npm ci --include=dev
-else
-  NODE_ENV=development npm install --include=dev
-fi
+NODE_ENV=development npm install --include=dev --no-audit --no-fund
 
 # 6. Build all V2 workspaces in dependency order
 log "Building @meridian/shared..."
