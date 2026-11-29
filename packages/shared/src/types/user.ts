@@ -44,6 +44,7 @@ export type ActivityEventType =
   | 'login'
   | 'login_rejected'
   | 'logout'
+  | 'account_deleted'
   | 'unlock_success'
   | 'unlock_rejected'
   | 'access_blocked'

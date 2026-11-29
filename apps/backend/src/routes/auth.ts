@@ -252,6 +252,52 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     res.json(payload);
   });
 
+  router.delete(
+    '/me',
+    asyncHandler(async (req, res) => {
+      if (!req.user) {
+        res.status(401).json({
+          error: 'Authentication required.',
+          code: 'AUTH_REQUIRED',
+        });
+        return;
+      }
+
+      if (
+        req.user.role === 'admin' ||
+        isConfiguredAdminUsername(req.user.username, config)
+      ) {
+        res.status(403).json({
+          error: 'Admin accounts cannot be self-deleted.',
+          code: 'ADMIN_DELETE_FORBIDDEN',
+        });
+        return;
+      }
+
+      const deletedUser = req.user;
+      await storage.deleteUserAndData(deletedUser.id);
+      clearSessionCookie(req, res);
+
+      await storage
+        .recordActivityLog({
+          eventType: 'account_deleted',
+          userId: deletedUser.id,
+          username: deletedUser.username,
+          ip: getRequestClientIp(req),
+          route: '/api/auth/me',
+          statusCode: 200,
+        })
+        .catch(() => {
+          // Never fail account deletion on activity log write failure
+        });
+
+      res.status(200).json({
+        ok: true,
+        deletedUserId: deletedUser.id,
+      });
+    }),
+  );
+
   router.post(
     '/register',
     authRateLimiter,

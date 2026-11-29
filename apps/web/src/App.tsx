@@ -12,7 +12,6 @@ import { AppShell } from './components/layout/AppShell';
 import { useAuth } from './hooks/useAuth';
 import { useScreenContext } from './lib/contextBus';
 import { AccessStatusPage } from './pages/AccessStatusPage';
-import { AdminPage } from './pages/AdminPage';
 import { FundProfilePage } from './pages/FundProfilePage';
 import { LoginPage } from './pages/LoginPage';
 import { MarketOverviewPage } from './pages/MarketOverviewPage';
@@ -134,7 +133,11 @@ export const App: React.FC = () => {
                 <Route
                   path="/admin"
                   element={
-                    isAdmin ? <AdminPage /> : <Navigate to="/" replace />
+                    isAdmin ? (
+                      <Navigate to="/settings?tab=admin" replace />
+                    ) : (
+                      <Navigate to="/" replace />
+                    )
                   }
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />

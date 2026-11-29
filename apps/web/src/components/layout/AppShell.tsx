@@ -11,7 +11,6 @@ import {
   Radio,
   Search,
   Settings,
-  Shield,
   Sun,
 } from 'lucide-react';
 import {
@@ -43,15 +42,16 @@ function resolveActiveDockId(pathname: string): string {
     return 'smart-money';
   }
   if (pathname.startsWith('/watchlist')) return 'watchlist';
-  if (pathname.startsWith('/settings')) return 'settings';
-  if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/settings') || pathname.startsWith('/admin')) {
+    return 'settings';
+  }
   return 'overview';
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAdmin, logout } = useAuth();
+  const { user, logout } = useAuth();
   const {
     resolvedTheme,
     setTheme,
@@ -158,19 +158,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         href: '/settings',
         icon: <Settings className="h-4 w-4" aria-hidden="true" />,
       },
-      ...(isAdmin
-        ? [
-            {
-              id: 'admin',
-              label: 'Admin',
-              shortLabel: 'Admin',
-              href: '/admin',
-              icon: <Shield className="h-4 w-4" aria-hidden="true" />,
-            },
-          ]
-        : []),
     ],
-    [pendingNewsCount, unreadCount, isAdmin],
+    [pendingNewsCount, unreadCount],
   );
 
   const activeDockId = resolveActiveDockId(location.pathname);

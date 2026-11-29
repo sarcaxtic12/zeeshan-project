@@ -1352,6 +1352,13 @@ export function logoutSession(): Promise<AuthSessionResponse | void> {
   return apiPost<AuthSessionResponse | void>('/api/auth/logout');
 }
 
+export function deleteMyAccount(): Promise<{
+  ok: boolean;
+  deletedUserId: string;
+}> {
+  return apiDelete<{ ok: boolean; deletedUserId: string }>('/api/auth/me');
+}
+
 // 7. Admin Management & Bounded Activity Logs
 export interface GetAdminActivityLogsParams {
   eventType?: ActivityEventType | string;
@@ -1477,6 +1484,7 @@ export const api = {
   loginWithUsername,
   registerWithUsername,
   logoutSession,
+  deleteMyAccount,
   getAdminUsers,
   approveAdminUser,
   suspendAdminUser,

@@ -9,6 +9,7 @@ import {
 } from '@meridian/shared';
 import {
   ApiError,
+  deleteMyAccount,
   getAuthMe,
   getUnlockStatus,
   loginAccount,
@@ -468,6 +469,35 @@ export function useAuth() {
     });
   }, []);
 
+  const deleteAccount = useCallback(async (): Promise<boolean> => {
+    emit({ ...state, isSubmitting: true, error: null, errorCode: null });
+    try {
+      await deleteMyAccount();
+      await purgeClientCaches();
+      resetPerUserStores();
+      emit({
+        ...state,
+        user: null,
+        isChecking: false,
+        isSubmitting: false,
+        error: null,
+        errorCode: null,
+      });
+      return true;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to delete account';
+      const errorCode = err instanceof ApiError ? (err.code ?? null) : null;
+      emit({
+        ...state,
+        isSubmitting: false,
+        error: message,
+        errorCode,
+      });
+      return false;
+    }
+  }, []);
+
   const clearError = useCallback((): void => {
     if (state.error !== null || state.errorCode !== null) {
       emit({ ...state, error: null, errorCode: null });
@@ -498,7 +528,17 @@ export function useAuth() {
       login,
       register,
       logout,
+      deleteAccount,
       clearError,
     };
-  }, [snap, refreshSession, unlock, login, register, logout, clearError]);
+  }, [
+    snap,
+    refreshSession,
+    unlock,
+    login,
+    register,
+    logout,
+    deleteAccount,
+    clearError,
+  ]);
 }

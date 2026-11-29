@@ -240,7 +240,7 @@ Base URL: same-origin in production (`http://10.0.0.180:4100`).
 | `routes/smartMoney.ts` | `/api/smart-money` | `GET /tickers/:symbol`, `GET /8k`, `GET /funds`, `GET /funds/:fundId`, `GET /insiders`, `GET /alerts` |
 | `routes/chat.ts` | `/api/chat` | `POST /stream` *(SSE token/tool/citation stream; logs `chat_request`)*, `POST /suggestions` |
 | `routes/search.ts` | `/api/search` | `GET /?q=...` *(tickers, executives, funds, custom watch topics)* |
-| `routes/auth.ts` | `/api/auth` | `GET /me`, `POST /register` *(waitlist `status: 'pending'`, `429 WAITLIST_FULL` cap)*, `POST /login` *(username-only for users, timing-safe `adminSecret` for `ADMIN_USERNAME`, uniform `401 INVALID_CREDENTIALS`)*, `POST /logout` *(`HttpOnly` `meridian_session` cookie, `20 / 15 min` rate limit, `Cache-Control: no-store`)* |
+| `routes/auth.ts` | `/api/auth` | `GET /me`, `DELETE /me` *(self-service account deletion for regular users; clears `meridian_session`, deletes user + scoped data, logs `account_deleted`; rejects admins with `403 ADMIN_DELETE_FORBIDDEN` and unauthenticated with `401 AUTH_REQUIRED`)*, `POST /register` *(waitlist `status: 'pending'`, `429 WAITLIST_FULL` cap)*, `POST /login` *(username-only for users, timing-safe `adminSecret` for `ADMIN_USERNAME`, uniform `401 INVALID_CREDENTIALS`)*, `POST /logout` *(`HttpOnly` `meridian_session` cookie, `20 / 15 min` rate limit, `Cache-Control: no-store`)* |
 | `routes/admin.ts` | `/api/admin` | `GET /users`, `POST /users/:id/approve`, `POST /users/:id/suspend` *(self-protected, revokes sessions)*, `POST /users/:id/force-logout`, `DELETE /users/:id` *(self-protected, atomic delete)*, `GET /logs` *(`eventType`, `username`, `limit`, `offset`; admin-only `401 AUTH_REQUIRED` / `403 ADMIN_REQUIRED`, `Cache-Control: no-store`)* |
 | `routes/owner.ts` | `/api` | `GET /unlock/status` *(reports `gateEnabled`, `unlocked`, `bypassedOnLan`, `accessContext`)*, `POST /unlock` *(`10` failed / `15 min` rate limit)*, `POST /unlock/logout`, `GET /settings`, `PUT /settings`, `GET /watchlist`, `PUT /watchlist`, `POST /watchlist/add-custom`, `DELETE /watchlist/:symbol`, `GET /portfolio`, `PUT /portfolio/:symbol`, `DELETE /portfolio/:symbol`, `GET /topics`, `POST /topics`, `DELETE /topics/:id`, `GET /noise-blocklist`, `POST /noise-blocklist`, `DELETE /noise-blocklist/:id`, `GET /alerts`, `POST /alerts`, `DELETE /alerts/:id`, `POST /alerts/:id/read` *(per-user `req.user?.id ?? 'default'` scoping)* |
 
@@ -286,7 +286,7 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
 3. `!user` → **`LoginPage.tsx`** (`apps/web/src/pages/LoginPage.tsx` — `Log In` / `Create Account` tabs, username-only input `#username-input`, optional flat 2D `Admin Sign In` toggle revealing `#admin-secret-input`, waitlist notice on signup, neutral `INVALID_CREDENTIALS` / `WAITLIST_FULL` / `RATE_LIMITED` alerts).
 4. `user.status !== 'approved'` → **`AccessStatusPage.tsx`** (`apps/web/src/pages/AccessStatusPage.tsx` — `"Pending Admin Approval"` or `"Access Suspended"` screen with `@username` pill, status `GlassBadge`, `Check Status`, and `Log Out`).
 
-Once unlocked and approved, `AppShell.tsx` (which conditionally appends the `Admin` pill item only when `user.role === 'admin'`) renders:
+Once unlocked and approved, `AppShell.tsx` (6-tab Flat 2D pill dock: `Overview`, `Radar`, `Portfolio`, `Filings`, `Watch`, `Settings`) renders:
 
 | Route | Page Component | Key Features |
 |---|---|---|
@@ -297,8 +297,8 @@ Once unlocked and approved, `AppShell.tsx` (which conditionally appends the `Adm
 | `/smart-money` | `SmartMoneyPage.tsx` | Tabs: `SEC 8-K` material filings, `Insiders` (Form 4 with `clusterOnly` toggle), `13F Funds` directory. |
 | `/funds/:fundId` & `/smart-money/funds/:fundId` | `FundProfilePage.tsx` | Individual 13F institutional fund holdings table & `FundPortfolioChart`. |
 | `/watchlist` | `WatchlistAlertsPage.tsx` | Drag-and-drop (`@dnd-kit`) sortable watchlist, add custom US/TSX tickers, per-stock Discord sensitivity pills (`Siren` / `Normal` / `Silent`), custom Watch Topics, price/catalyst alert rules & unread event inbox. |
-| `/settings` | `SettingsPage.tsx` | Compact `Account` card (`@username` + `Log Out`), live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Light/Dark/System theme cards, Reduce motion toggle, Dual Currency & Chart Preferences, Discord Sentinel Profile & Category toggles + Quiet Hours + Test Alert, Noise Blocklist manager, Ubuntu Server Health & Gemini Quota orbs + Hot SQLite Backup, PWA Install guide, Backend URL override & offline cache clear. |
-| `/admin` | `AdminPage.tsx` | Admin-only console (`user.role === 'admin'`; non-admins redirected to `/`). Summary stat pills (`Total Users`, `Pending X / maxPendingUsers`, `Approved`, `Active Sessions`), `Users` tab (status filters + `Approve`, `Suspend`, `Force Logout`, inline-confirm `Delete` with self-protection), and `Activity Logs` tab (event + username filters, retention badge `Max 5,000 rows · 30d`). |
+| `/settings` | `SettingsPage.tsx` | For admins (`user.role === 'admin'`), renders a Flat 2D `GlassSegmentedPill` switcher (`Settings` \| `Admin Portal`, synced with `?tab=admin`) embedding `<AdminPage embedded />` directly inside Settings; non-admins never see the `Admin Portal` option. `Account` card (`@username` + `Log Out` + self-service `Delete Account` with inline two-step confirmation for regular users only, hidden for admins), live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Light/Dark/System theme cards, Reduce motion toggle, Dual Currency & Chart Preferences, Discord Sentinel Profile & Category toggles + Quiet Hours + Test Alert, Noise Blocklist manager, Ubuntu Server Health & Gemini Quota orbs + Hot SQLite Backup, PWA Install guide, Backend URL override & offline cache clear. |
+| `/admin` | Redirect | Legacy/deep-link redirect: sends admins (`user.role === 'admin'`) to `/settings?tab=admin` and non-admins to `/`. The embedded `AdminPage.tsx` provides summary stat pills (`Total Users`, `Pending X / maxPendingUsers`, `Approved`, `Active Sessions`), `Users` tab (status filters + `Approve`, `Suspend`, `Force Logout`, inline-confirm `Delete` with self-protection), and `Activity Logs` tab (event + username filters incl. `account_deleted`, retention badge `Max 5,000 rows · 30d`). |
 
 ### 5.3 Frontend State, Hooks & Formatting Architecture (CRITICAL FOR BUG TRACING!)
 - **`apps/web/src/hooks/useAuth.ts`**:
@@ -552,7 +552,7 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 # Always pull latest auto-bumped release commit first
 git pull --ff-only origin master
 
-# Build shared contracts first, then typecheck, build, and run all 114 tests
+# Build shared contracts first, then typecheck, build, and run all 116 tests
 npm run build -w @meridian/shared
 npm run typecheck
 npm run build
@@ -577,10 +577,10 @@ npm run start:server
 Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
 ```
 
-**Test Suites (114 total passing):**
+**Test Suites (116 total passing):**
 - `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (55 tests): `adminGate.test.ts` (5), `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
-- `@meridian/web` (39 tests): `auth.test.tsx` (7), `admin.test.tsx` (2), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (4 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
+- `@meridian/backend` (56 tests): `adminGate.test.ts` (6), `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
+- `@meridian/web` (40 tests): `auth.test.tsx` (7), `admin.test.tsx` (3), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (4 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
 
 ---
 
@@ -622,6 +622,12 @@ Record notable external documentation checks, API limit verifications, or best-p
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
+- **`2026-11-28` (`v0.6.0` → next release, Admin Portal inside Settings & self-service account deletion):**
+  - Added `'account_deleted'` to `ActivityEventType` in `packages/shared/src/types/user.ts`.
+  - Added `DELETE /api/auth/me` in `apps/backend/src/routes/auth.ts`: authenticates via `req.user` (`401 AUTH_REQUIRED`), blocks admin accounts (`role === 'admin' || isConfiguredAdminUsername(...)` → `403 ADMIN_DELETE_FORBIDDEN`), deletes regular user + sessions + user-scoped SQLite data via `storage.deleteUserAndData(req.user.id)`, clears `meridian_session` (`; Secure` strictly via `Boolean(req.secure)`), and records `account_deleted` in `activity_logs` (`route: '/api/auth/me'`, `statusCode: 200`).
+  - Moved Admin Portal inside `SettingsPage.tsx` as a Flat 2D `GlassSegmentedPill` switcher (`Settings` | `Admin Portal`, synced with `?tab=admin`, visible only when `user.role === 'admin'`), removed the standalone `Admin` tab from `AppShell.tsx` (restoring the clean 6-tab dock), added `embedded` prop to `AdminPage.tsx` (plus `account_deleted` log filter/badge support), and updated `/admin` in `App.tsx` to redirect admins to `/settings?tab=admin` and non-admins to `/`.
+  - Added self-service `deleteMyAccount()` (`apps/web/src/lib/api.ts`) and `deleteAccount()` (`apps/web/src/hooks/useAuth.ts`, purging caches + resetting per-user stores), wired to an inline two-step `Delete Account` (`Confirm Delete` / `Cancel`) button in `SettingsPage.tsx`'s `Account` card for regular users only (hidden for admins).
+  - Updated `apps/backend/src/__tests__/adminGate.test.ts` (+1 test) and `apps/web/src/__tests__/admin.test.tsx` (+1 test, updated for embedded Admin Portal + 6-tab dock) — **116/116 tests passing** + `npm run smoke` green. Checked `AGENTS.md` against all 6 update triggers — no changes needed.
 - **`2026-11-28` (`v0.5.1` → next release, Tailscale Funnel gate, waitlist approval & `/admin` console):**
   - Added shared RBAC/waitlist/activity types in `packages/shared/src/types/user.ts` (`UserRole`, `UserStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, extended `UserAccount` & `UnlockStatus`).
   - Hardened backend (`apps/backend/src/utils/security.ts`, `storage/sqlite.ts`, `routes/owner.ts`, `routes/auth.ts`, `routes/admin.ts`, `routes/chat.ts`, `app.ts`, `index.ts`, `config.ts`, `.env.example`): socket-anchored LAN vs Funnel origin classification (bypassing `SERVER_ACCESS_TOKEN` on direct RFC-1918 LAN & direct loopback while failing closed on Funnel/proxied requests for both REST and `/ws` upgrades), timing-safe HMAC-SHA256 secret verification, IPv6 `/56`-masked rate limiters on `/api/unlock` & `/api/auth/*`, non-destructive `users.role`/`users.status` migration preserving existing users as `'approved'`, waitlist signup (`pending`, `MAX_PENDING_USERS=25`), env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, `/api/admin/*` router (`GET /users`, `approve`, `suspend`, `force-logout`, `DELETE`, `GET /logs`), and bounded `activity_logs` (26th SQLite table; 5,000-row / 30d O(log N) retention pruning).

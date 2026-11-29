@@ -945,4 +945,149 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const nightly = await created.services.storage.runNightlyMaintenance();
     expect((nightly.prunedActivityLogs ?? 0)).toBeGreaterThanOrEqual(1);
   });
+
+  it('supports self-service DELETE /api/auth/me for regular users (approved/pending), blocks admins (403), and requires auth (401)', async () => {
+    const created = await createApp({
+      config: makeTestConfig(),
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+    cleanups.push(() => created.close());
+
+    // 1. Unauthenticated DELETE /api/auth/me -> 401 AUTH_REQUIRED
+    const unauthDel = await dispatchExpress<{ code: string }>(created.app, {
+      method: 'DELETE',
+      path: '/api/auth/me',
+    });
+    expect(unauthDel.status).toBe(401);
+    expect(unauthDel.body.code).toBe('AUTH_REQUIRED');
+
+    // 2. Admin signs in and attempts self-delete -> 403 ADMIN_DELETE_FORBIDDEN, account intact
+    const adminLogin = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: {
+        username: 'owner_admin',
+        adminSecret: 'super-secret-admin-key-999',
+      },
+    });
+    expect(adminLogin.status).toBe(200);
+    const adminId = adminLogin.body.user!.id;
+    const adminCookie = extractCookiePair(
+      adminLogin.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    const adminSelfDel = await dispatchExpress<{ code: string; error: string }>(
+      created.app,
+      {
+        method: 'DELETE',
+        path: '/api/auth/me',
+        headers: { Cookie: adminCookie },
+      },
+    );
+    expect(adminSelfDel.status).toBe(403);
+    expect(adminSelfDel.body.code).toBe('ADMIN_DELETE_FORBIDDEN');
+    expect(await created.services.storage.getUserById(adminId)).not.toBeNull();
+
+    // 3. Pending regular user registers and self-deletes -> 200, deletes user + session + clears cookie + logs account_deleted
+    const pendingReg = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/register',
+      body: { username: 'pending_self_del' },
+    });
+    expect(pendingReg.status).toBe(201);
+    const pendingId = pendingReg.body.user!.id;
+    const pendingCookie = extractCookiePair(
+      pendingReg.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    const pendingDel = await dispatchExpress<{
+      ok: boolean;
+      deletedUserId: string;
+    }>(created.app, {
+      method: 'DELETE',
+      path: '/api/auth/me',
+      headers: { Cookie: pendingCookie },
+    });
+    expect(pendingDel.status).toBe(200);
+    expect(pendingDel.body).toEqual({ ok: true, deletedUserId: pendingId });
+    const pendingClearedCookie = extractCookiePair(
+      pendingDel.headers,
+      SESSION_COOKIE_NAME,
+    ).fullHeader;
+    expect(pendingClearedCookie).toContain('Max-Age=0');
+    expect(pendingClearedCookie).not.toContain('; Secure');
+    expect(await created.services.storage.getUserById(pendingId)).toBeNull();
+
+    // 4. Approved regular user with scoped portfolio data self-deletes -> 200, removes user + scoped data + logs account_deleted
+    const approvedReg = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/register',
+      body: { username: 'approved_self_del' },
+    });
+    const approvedId = approvedReg.body.user!.id;
+    const approvedCookie = extractCookiePair(
+      approvedReg.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    await dispatchExpress(created.app, {
+      method: 'POST',
+      path: `/api/admin/users/${approvedId}/approve`,
+      headers: { Cookie: adminCookie },
+    });
+    await created.services.storage.upsertPortfolioPosition(
+      {
+        id: 'pos-self-del-nvda',
+        symbol: 'NVDA',
+        shares: 4,
+        avgCost: 120,
+        costCurrency: 'USD',
+        notes: null,
+        updatedAt: new Date().toISOString(),
+      },
+      approvedId,
+    );
+
+    const approvedDel = await dispatchExpress<{
+      ok: boolean;
+      deletedUserId: string;
+    }>(created.app, {
+      method: 'DELETE',
+      path: '/api/auth/me',
+      headers: { Cookie: approvedCookie },
+    });
+    expect(approvedDel.status).toBe(200);
+    expect(approvedDel.body).toEqual({ ok: true, deletedUserId: approvedId });
+    expect(await created.services.storage.getUserById(approvedId)).toBeNull();
+    expect(
+      await created.services.storage.getPortfolioPositions(approvedId),
+    ).toEqual([]);
+
+    // Old session cookie is now invalid
+    const meAfterDel = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'GET',
+      path: '/api/auth/me',
+      headers: { Cookie: approvedCookie },
+    });
+    expect(meAfterDel.body.authenticated).toBe(false);
+
+    // Activity logs recorded account_deleted for both regular users
+    const logsRes = await dispatchExpress<AdminActivityLogsResponse>(
+      created.app,
+      {
+        method: 'GET',
+        path: '/api/admin/logs?eventType=account_deleted',
+        headers: { Cookie: adminCookie },
+      },
+    );
+    expect(logsRes.status).toBe(200);
+    const deletedUsernames = logsRes.body.logs.map((l) => l.username);
+    expect(deletedUsernames).toContain('pending_self_del');
+    expect(deletedUsernames).toContain('approved_self_del');
+    expect(logsRes.body.logs.every((l) => l.route === '/api/auth/me')).toBe(true);
+    expect(logsRes.body.logs.every((l) => l.statusCode === 200)).toBe(true);
+  });
 });

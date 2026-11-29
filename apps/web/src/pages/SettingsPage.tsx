@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Activity,
   Bell,
@@ -13,6 +14,8 @@ import {
   RefreshCw,
   Send,
   Server,
+  Settings as SettingsIcon,
+  Shield,
   ShieldAlert,
   Smartphone,
   Sparkles,
@@ -58,6 +61,9 @@ import {
 } from '../lib/api';
 import { useScreenContext } from '../lib/contextBus';
 import { formatRelativeSeconds } from '../lib/format';
+import { AdminPage } from './AdminPage';
+
+type SettingsSection = 'settings' | 'admin';
 
 const CHART_RANGES: ChartRange[] = [
   '1D',
@@ -113,7 +119,28 @@ const CATEGORY_LABELS: Array<{
 ];
 
 export const SettingsPage: React.FC = () => {
-  const { user, logout } = useAuth();
+  const {
+    user,
+    isAdmin,
+    isSubmitting: authSubmitting,
+    error: authError,
+    logout,
+    deleteAccount,
+  } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeSection: SettingsSection =
+    isAdmin && searchParams.get('tab') === 'admin' ? 'admin' : 'settings';
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+
+  const handleSectionChange = (next: SettingsSection) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'admin') {
+      nextParams.set('tab', 'admin');
+    } else {
+      nextParams.delete('tab');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
   const {
     settings,
     theme,
@@ -388,41 +415,126 @@ export const SettingsPage: React.FC = () => {
         </GlassBadge>
       </div>
 
-      {/* Account */}
-      <GlassVessel
-        padding="md"
-        header={
-          <div className="flex items-center gap-2">
-            <User className="h-4 w-4 text-accent" aria-hidden="true" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Account
-            </h2>
-          </div>
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-semibold text-primary">
-              {user ? `@${user.username}` : 'Not signed in'}
-            </div>
-            <div className="text-[11px] text-secondary">
-              {user
-                ? 'Watchlist, portfolio, alerts, and theme preferences are scoped to this account.'
-                : 'No active user session in this view.'}
-            </div>
-          </div>
-          {user && (
-            <GlassButton
-              size="sm"
-              variant="subtle"
-              leftIcon={<LogOut className="h-3.5 w-3.5" />}
-              onClick={() => void logout()}
-            >
-              Log Out
-            </GlassButton>
-          )}
+      {isAdmin && (
+        <div
+          data-testid="settings-admin-switcher"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <GlassSegmentedPill<SettingsSection>
+            ariaLabel="Settings menu"
+            value={activeSection}
+            onChange={handleSectionChange}
+            options={[
+              {
+                value: 'settings',
+                label: 'Settings',
+                icon: (
+                  <SettingsIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                ),
+              },
+              {
+                value: 'admin',
+                label: 'Admin Portal',
+                icon: <Shield className="h-3.5 w-3.5" aria-hidden="true" />,
+              },
+            ]}
+          />
         </div>
-      </GlassVessel>
+      )}
+
+      {activeSection === 'admin' && isAdmin ? (
+        <AdminPage embedded />
+      ) : (
+        <>
+          {/* Account */}
+          <GlassVessel
+            padding="md"
+            header={
+              <div className="flex items-center gap-2">
+                <User className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                  Account
+                </h2>
+              </div>
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-primary">
+                  {user ? `@${user.username}` : 'Not signed in'}
+                </div>
+                <div className="text-[11px] text-secondary">
+                  {user
+                    ? 'Watchlist, portfolio, alerts, and theme preferences are scoped to this account.'
+                    : 'No active user session in this view.'}
+                </div>
+              </div>
+              {user && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <GlassButton
+                    size="sm"
+                    variant="subtle"
+                    leftIcon={<LogOut className="h-3.5 w-3.5" />}
+                    onClick={() => void logout()}
+                  >
+                    Log Out
+                  </GlassButton>
+
+                  {user.role !== 'admin' &&
+                    (confirmDeleteAccount ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <GlassButton
+                          size="sm"
+                          variant="loss"
+                          disabled={authSubmitting}
+                          data-testid="settings-confirm-delete-account-btn"
+                          leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                          onClick={async () => {
+                            const ok = await deleteAccount();
+                            if (ok) setConfirmDeleteAccount(false);
+                          }}
+                        >
+                          Confirm Delete
+                        </GlassButton>
+                        <GlassButton
+                          size="sm"
+                          variant="ghost"
+                          disabled={authSubmitting}
+                          onClick={() => setConfirmDeleteAccount(false)}
+                        >
+                          Cancel
+                        </GlassButton>
+                      </div>
+                    ) : (
+                      <GlassButton
+                        size="sm"
+                        variant="loss"
+                        disabled={authSubmitting}
+                        data-testid="settings-delete-account-btn"
+                        leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                        onClick={() => setConfirmDeleteAccount(true)}
+                      >
+                        Delete Account
+                      </GlassButton>
+                    ))}
+                </div>
+              )}
+            </div>
+            {confirmDeleteAccount && user && user.role !== 'admin' && (
+              <p className="mt-2.5 text-[11px] font-medium text-[var(--loss-text)]">
+                This permanently deletes @{user.username} and all saved
+                watchlist, portfolio, alert, and theme data.
+              </p>
+            )}
+            {authError && (
+              <p
+                role="alert"
+                className="mt-2.5 text-xs font-medium text-[var(--loss-text)]"
+              >
+                {authError}
+              </p>
+            )}
+          </GlassVessel>
 
       {/* 1. Appearance & Theme */}
       <GlassVessel
@@ -1230,6 +1342,8 @@ export const SettingsPage: React.FC = () => {
           )}
         </GlassVessel>
       </div>
+        </>
+      )}
     </div>
   );
 };

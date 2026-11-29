@@ -50,6 +50,7 @@ const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'login', label: 'Login' },
   { value: 'login_rejected', label: 'Login Rejected' },
   { value: 'logout', label: 'Logout' },
+  { value: 'account_deleted', label: 'Account Deleted' },
   { value: 'unlock_success', label: 'Unlock Success' },
   { value: 'unlock_rejected', label: 'Unlock Rejected' },
   { value: 'access_blocked', label: 'Access Blocked' },
@@ -84,7 +85,8 @@ function toneForEventType(eventType: ActivityEventType | string): GlassBadgeTone
     eventType === 'register_rejected' ||
     eventType === 'access_blocked' ||
     eventType === 'admin_suspend' ||
-    eventType === 'admin_delete_user'
+    eventType === 'admin_delete_user' ||
+    eventType === 'account_deleted'
   ) {
     return 'loss';
   }
@@ -116,7 +118,11 @@ function formatMetadataSummary(metadata: Record<string, unknown>): string {
     .join(' · ');
 }
 
-export const AdminPage: React.FC = () => {
+export interface AdminPageProps {
+  embedded?: boolean;
+}
+
+export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
   const { user: currentUser } = useAuth();
   const { primaryCurrency } = useTheme();
   const { setScreenContext } = useScreenContext();
@@ -144,11 +150,11 @@ export const AdminPage: React.FC = () => {
 
   useEffect(() => {
     setScreenContext({
-      route: '/admin',
+      route: embedded ? '/settings?tab=admin' : '/admin',
       primaryCurrency,
-      contextChipLabel: 'Admin Console · Waitlist & Activity Logs',
+      contextChipLabel: 'Admin Portal · Waitlist & Activity Logs',
     });
-  }, [primaryCurrency, setScreenContext]);
+  }, [embedded, primaryCurrency, setScreenContext]);
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);
@@ -312,7 +318,10 @@ export const AdminPage: React.FC = () => {
   };
 
   return (
-    <div data-testid="admin-page" className="mx-auto max-w-5xl space-y-6">
+    <div
+      data-testid="admin-page"
+      className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}
+    >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

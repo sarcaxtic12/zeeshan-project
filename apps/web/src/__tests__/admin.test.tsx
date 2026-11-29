@@ -93,7 +93,7 @@ describe('Meridian Admin Console & Role Gating', () => {
     vi.restoreAllMocks();
   });
 
-  it('hides Admin nav pill for non-admin users and redirects /admin to /', async () => {
+  it('hides Admin nav pill and Settings Admin Portal option for non-admin users, and redirects /admin to /', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/api/market/overview')) {
@@ -119,9 +119,21 @@ describe('Meridian Admin Console & Role Gating', () => {
       within(topTrack).queryByRole('button', { name: /Admin/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByTestId('admin-page')).not.toBeInTheDocument();
+
+    // Navigating to /settings must not expose the Admin Portal menu option
+    fireEvent.click(within(topTrack).getByRole('button', { name: /Settings/i }));
+    expect(
+      await screen.findByTestId('settings-delete-account-btn'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('settings-admin-switcher'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('tab', { name: /Admin Portal/i }),
+    ).not.toBeInTheDocument();
   });
 
-  it('shows Admin nav pill ONLY for admins and supports Approve, Suspend, Force Logout, Delete & Activity Log filters with flat 2D UI', async () => {
+  it('keeps 6-tab dock (no standalone Admin tab), redirects /admin to /settings?tab=admin, embeds Admin Portal in Settings, and hides Delete Account for admins', async () => {
     const calledEndpoints: Array<{ method: string; url: string }> = [];
 
     let usersState: AdminUserSummary[] = [
@@ -226,12 +238,21 @@ describe('Meridian Admin Console & Role Gating', () => {
     seedAuthForTests(ADMIN_USER);
     const { container } = renderAppAt('/admin');
 
-    // Admin pill visible in desktop dock
+    // Dock must NOT have a standalone Admin pill; Settings pill is active
     const topTrack = screen.getByTestId('glass-dock-track-top');
-    const adminNavBtn = within(topTrack).getByRole('button', {
-      name: /Admin/i,
+    expect(
+      within(topTrack).queryByRole('button', { name: /Admin/i }),
+    ).not.toBeInTheDocument();
+    const settingsNavBtn = within(topTrack).getByRole('button', {
+      name: /Settings/i,
     });
-    expect(adminNavBtn).toHaveAttribute('aria-current', 'page');
+    expect(settingsNavBtn).toHaveAttribute('aria-current', 'page');
+
+    // Settings menu switcher shows Settings | Admin Portal with Admin Portal active
+    const switcher = screen.getByTestId('settings-admin-switcher');
+    expect(
+      within(switcher).getByRole('tab', { name: /Admin Portal/i }),
+    ).toHaveAttribute('aria-selected', 'true');
 
     // Summary stats & user rows loaded
     expect(await screen.findByTestId('admin-user-row-bob_waitlist')).toBeInTheDocument();
@@ -341,11 +362,50 @@ describe('Meridian Admin Console & Role Gating', () => {
       ).toBe(true);
     });
 
+    // Switching back to Settings tab shows Account card WITHOUT Delete Account for admin
+    fireEvent.click(within(switcher).getByRole('tab', { name: /^Settings$/i }));
+    expect(
+      await screen.findByRole('heading', { name: /^Account$/i }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('@owner_admin').length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.queryByTestId('settings-delete-account-btn'),
+    ).not.toBeInTheDocument();
+
     // Flat 2D Pill UI invariant check
     expect(container.querySelector('.lg-droplet')).toBeNull();
     expect(container.querySelector('.lg-specular-layer')).toBeNull();
     expect(container.querySelector('.lg-specular-rim')).toBeNull();
     expect(container.innerHTML).not.toContain('backdrop-blur');
     expect(container.innerHTML).not.toContain('backdrop-filter');
+  });
+
+  it('allows regular users to self-delete their account from Settings with inline confirmation and logs them out', async () => {
+    let deleteCalled = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/auth/me') && method === 'DELETE') {
+        deleteCalled = true;
+        return jsonResponse({ ok: true, deletedUserId: REGULAR_USER.id }, 200);
+      }
+      return jsonResponse({});
+    });
+
+    seedAuthForTests(REGULAR_USER);
+    renderAppAt('/settings');
+
+    const deleteBtn = await screen.findByTestId('settings-delete-account-btn');
+    fireEvent.click(deleteBtn);
+
+    const confirmBtn = await screen.findByTestId(
+      'settings-confirm-delete-account-btn',
+    );
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(deleteCalled).toBe(true);
+      expect(screen.getByLabelText('Username')).toBeInTheDocument();
+    });
   });
 });
