@@ -32,6 +32,11 @@ export interface AppConfig {
   serveStaticWeb: boolean;
   publicBaseUrl?: string;
   serverAccessToken?: string;
+  adminUsername: string;
+  adminSecret: string;
+  maxPendingUsers: number;
+  activityLogMaxRows: number;
+  activityLogRetentionDays: number;
   secUserAgent: string;
   finnhubApiKey?: string;
   gemini: {
@@ -141,6 +146,17 @@ export function loadConfig(): AppConfig {
     serveStaticWeb,
     publicBaseUrl,
     serverAccessToken: optionalEnv('SERVER_ACCESS_TOKEN'),
+    adminUsername: optionalEnv('ADMIN_USERNAME') ?? '',
+    adminSecret: optionalEnv('ADMIN_SECRET') ?? '',
+    maxPendingUsers: parsePositiveInt(optionalEnv('MAX_PENDING_USERS'), 25),
+    activityLogMaxRows: parsePositiveInt(
+      optionalEnv('ACTIVITY_LOG_MAX_ROWS'),
+      5000,
+    ),
+    activityLogRetentionDays: parsePositiveInt(
+      optionalEnv('ACTIVITY_LOG_RETENTION_DAYS'),
+      30,
+    ),
     secUserAgent,
     finnhubApiKey,
     gemini: {

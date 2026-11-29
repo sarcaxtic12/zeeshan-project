@@ -268,6 +268,7 @@ function inspectV2Tables(sqlitePath) {
     const required = [
       'users',
       'user_sessions',
+      'activity_logs',
       'app_settings',
       'watchlist',
       'portfolio_positions',
@@ -385,6 +386,8 @@ async function main() {
             SQLITE_PATH: tmpDb,
             SERVE_STATIC_WEB: 'true',
             SERVER_ACCESS_TOKEN: '',
+            ADMIN_USERNAME: 'smoke_admin',
+            ADMIN_SECRET: 'smoke-test-admin-secret',
             DISCORD_BOT_TOKEN: '',
             NODE_ENV: 'production',
           },
@@ -430,7 +433,17 @@ async function main() {
             '/api/server/quota invalid',
           );
 
-          // Username-only auth: register -> me (with cookie) -> logout -> me (revoked)
+          // Unlock status probe (direct loopback / LAN bypasses remote gate)
+          const unlockStatus = await fetchJson(`${baseUrl}/api/unlock/status`);
+          assert(
+            unlockStatus?.gateEnabled === false &&
+              unlockStatus?.unlocked === true &&
+              unlockStatus?.accessContext === 'lan',
+            `/api/unlock/status returned invalid payload: ${JSON.stringify(unlockStatus)}`,
+          );
+
+          // Waitlist auth + admin approval flow:
+          // 1) register pending user -> me -> 403 ACCOUNT_PENDING on /api/settings
           const regRes = await fetch(`${baseUrl}/api/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -444,9 +457,12 @@ async function main() {
           const regBody = await regRes.json();
           assert(
             regBody?.authenticated === true &&
-              regBody?.user?.username === 'smoke_tester',
-            'POST /api/auth/register returned invalid payload',
+              regBody?.user?.username === 'smoke_tester' &&
+              regBody?.user?.status === 'pending' &&
+              regBody?.user?.role === 'user',
+            `POST /api/auth/register returned invalid payload: ${JSON.stringify(regBody)}`,
           );
+          const smokeTesterId = regBody.user.id;
           const setCookieHeader = regRes.headers.get('set-cookie') ?? '';
           const sessionCookie = setCookieHeader.split(';')[0] ?? '';
           assert(
@@ -459,10 +475,87 @@ async function main() {
           });
           assert(
             meAuthed?.authenticated === true &&
-              meAuthed?.user?.username === 'smoke_tester',
-            'GET /api/auth/me with cookie failed',
+              meAuthed?.user?.username === 'smoke_tester' &&
+              meAuthed?.user?.status === 'pending',
+            'GET /api/auth/me with pending user cookie failed',
           );
 
+          const pendingSettingsRes = await fetch(`${baseUrl}/api/settings`, {
+            headers: { Cookie: sessionCookie },
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert(
+            pendingSettingsRes.status === 403,
+            `GET /api/settings with pending user expected 403, got ${pendingSettingsRes.status}`,
+          );
+          const pendingSettingsBody = await pendingSettingsRes.json();
+          assert(
+            pendingSettingsBody?.code === 'ACCOUNT_PENDING',
+            `Expected ACCOUNT_PENDING code, got ${JSON.stringify(pendingSettingsBody)}`,
+          );
+
+          // 2) Admin login -> approve smoke_tester -> smoke_tester can access /api/settings -> check /api/admin/logs
+          const adminLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: 'smoke_admin',
+              adminSecret: 'smoke-test-admin-secret',
+            }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert(
+            adminLoginRes.status === 200,
+            `POST /api/auth/login (admin) expected 200, got ${adminLoginRes.status}`,
+          );
+          const adminLoginBody = await adminLoginRes.json();
+          assert(
+            adminLoginBody?.authenticated === true &&
+              adminLoginBody?.user?.role === 'admin' &&
+              adminLoginBody?.user?.status === 'approved',
+            `Admin login returned invalid payload: ${JSON.stringify(adminLoginBody)}`,
+          );
+          const adminSetCookie = adminLoginRes.headers.get('set-cookie') ?? '';
+          const adminCookie = adminSetCookie.split(';')[0] ?? '';
+          assert(
+            adminCookie.startsWith('meridian_session='),
+            'Admin login missing meridian_session Set-Cookie',
+          );
+
+          const approveBody = await fetchJson(
+            `${baseUrl}/api/admin/users/${encodeURIComponent(smokeTesterId)}/approve`,
+            {
+              method: 'POST',
+              headers: { Cookie: adminCookie },
+            },
+          );
+          assert(
+            approveBody?.ok === true && approveBody?.user?.status === 'approved',
+            `POST /api/admin/users/:id/approve failed: ${JSON.stringify(approveBody)}`,
+          );
+
+          const approvedSettings = await fetchJson(`${baseUrl}/api/settings`, {
+            headers: { Cookie: sessionCookie },
+          });
+          assert(
+            typeof approvedSettings?.discordAlertProfile === 'string',
+            'Approved smoke_tester /api/settings missing discordAlertProfile',
+          );
+
+          const adminLogs = await fetchJson(`${baseUrl}/api/admin/logs?limit=50`, {
+            headers: { Cookie: adminCookie },
+          });
+          assert(
+            Array.isArray(adminLogs?.logs) && adminLogs.logs.length > 0,
+            'GET /api/admin/logs returned no recorded activity logs',
+          );
+          const eventTypes = new Set(adminLogs.logs.map((entry) => entry?.eventType));
+          assert(
+            eventTypes.has('register') && eventTypes.has('admin_approve'),
+            `GET /api/admin/logs missing expected events (got ${[...eventTypes].join(', ')})`,
+          );
+
+          // 3) Logout smoke_tester & admin, verify session revocation
           const logoutRes = await fetchJson(`${baseUrl}/api/auth/logout`, {
             method: 'POST',
             headers: { Cookie: sessionCookie },
@@ -479,6 +572,11 @@ async function main() {
             meAfterLogout?.authenticated === false && meAfterLogout?.user === null,
             'GET /api/auth/me after logout should be unauthenticated',
           );
+
+          await fetchJson(`${baseUrl}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: adminCookie },
+          });
 
           // Single-owner settings, watchlist, portfolio, topics, blocklist
           const settings = await fetchJson(`${baseUrl}/api/settings`);

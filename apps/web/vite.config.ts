@@ -46,12 +46,14 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/],
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
               url.pathname.startsWith('/api/auth/') ||
+              url.pathname === '/api/unlock' ||
               url.pathname.startsWith('/api/unlock/') ||
+              url.pathname.startsWith('/api/admin/') ||
               url.pathname === '/api/health' ||
               url.pathname.startsWith('/api/server/') ||
               url.pathname.startsWith('/api/stream') ||
@@ -82,7 +84,7 @@ export default defineConfig({
                 maxAgeSeconds: 60 * 60 * 24,
               },
               cacheableResponse: {
-                statuses: [0, 200],
+                statuses: [200],
               },
             },
           },

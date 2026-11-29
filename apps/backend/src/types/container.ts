@@ -1,4 +1,7 @@
 import type {
+  ActivityEventType,
+  ActivityLogEntry,
+  AdminUserSummary,
   AlertEvent,
   AlertRule,
   AnalysisStatus,
@@ -50,6 +53,8 @@ import type {
   TriageFeedResponse,
   TriageUserFeedback,
   UserAccount,
+  UserRole,
+  UserStatus,
   WatchlistAlertSensitivity,
   WatchlistItem,
   WsServerMessage,
@@ -100,7 +105,26 @@ export interface NightlyMaintenanceResult {
   prunedTriageNoise: number;
   prunedFxRates: number;
   prunedQuotaRows: number;
+  prunedActivityLogs?: number;
   backupFile: string | null;
+}
+
+export interface RecordActivityLogInput {
+  eventType: ActivityEventType | string;
+  userId?: string | null;
+  username?: string | null;
+  ip?: string | null;
+  route?: string | null;
+  statusCode?: number | null;
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
+}
+
+export interface ListActivityLogsFilters {
+  eventType?: string;
+  username?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface HotBackupResult {
@@ -243,10 +267,23 @@ export interface StorageAdapter {
     Array<{ userId: string; rule: AlertRule }>
   >;
 
-  // User Accounts & DB-Backed Sessions
-  createUser(username: string): Promise<UserAccount>;
+  // User Accounts, DB-Backed Sessions & Activity Audit Logs
+  createUser(
+    username: string,
+    opts?: { role?: UserRole; status?: UserStatus },
+  ): Promise<UserAccount>;
+  upsertAdminUser(username: string): Promise<UserAccount>;
+  syncConfiguredAdmin(adminUsername: string): Promise<UserAccount | null>;
   getUserByUsername(username: string): Promise<UserAccount | null>;
   getUserById(userId: string): Promise<UserAccount | null>;
+  countPendingUsers(): Promise<number>;
+  listUsersWithSessionCounts(): Promise<AdminUserSummary[]>;
+  updateUserStatus(
+    userId: string,
+    status: UserStatus,
+  ): Promise<UserAccount | null>;
+  deleteUserSessions(userId: string): Promise<number>;
+  deleteUserAndData(userId: string): Promise<boolean>;
   touchUserLastLogin(userId: string): Promise<void>;
   createSession(input: {
     tokenHash: string;
@@ -256,6 +293,12 @@ export interface StorageAdapter {
   getSessionUser(tokenHash: string): Promise<UserAccount | null>;
   deleteSession(tokenHash: string): Promise<void>;
   deleteExpiredSessions(): Promise<number>;
+  recordActivityLog(entry: RecordActivityLogInput): Promise<void>;
+  pruneActivityLogs(maxRows?: number, retentionDays?: number): Promise<number>;
+  listActivityLogs(filters?: ListActivityLogsFilters): Promise<{
+    logs: ActivityLogEntry[];
+    total: number;
+  }>;
 
   // Calendar & Gemini Quota Ledger
   upsertCalendarEvents(events: readonly CalendarEvent[]): Promise<void>;

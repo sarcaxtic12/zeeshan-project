@@ -15,6 +15,10 @@ import {
   computePackedBubbles,
   type BubbleMarketItem,
 } from '../components/glass';
+import { resetAuthForTests, seedAuthForTests } from '../hooks/useAuth';
+import { AccessStatusPage } from '../pages/AccessStatusPage';
+import { LoginPage } from '../pages/LoginPage';
+import { UnlockPage } from '../pages/UnlockPage';
 
 const SAMPLE_MARKET_BUBBLES: BubbleMarketItem[] = [
   {
@@ -389,6 +393,35 @@ describe('Meridian Flat 2D Pill UI & BubbleMarketMap', () => {
       expect(document.body.querySelector('.lg-specular-layer')).toBeNull();
       expect(document.body.querySelector('.lg-specular-rim')).toBeNull();
       expect(document.body.innerHTML).not.toContain('backdrop-blur');
+    });
+
+    it('renders UnlockPage, LoginPage, and AccessStatusPage strictly as Flat 2D Pill UI with zero blur or glass classes', () => {
+      resetAuthForTests();
+      const { container, rerender } = render(<UnlockPage />);
+      expect(container.innerHTML).not.toContain('backdrop-blur');
+      expect(container.innerHTML).not.toContain('backdrop-filter');
+      expect(container.querySelector('.lg-droplet')).toBeNull();
+      expect(container.querySelector('.lg-specular-layer')).toBeNull();
+      expect(container.querySelector('.lg-specular-rim')).toBeNull();
+
+      rerender(<LoginPage />);
+      expect(container.innerHTML).not.toContain('backdrop-blur');
+      expect(container.innerHTML).not.toContain('backdrop-filter');
+      expect(container.querySelector('.lg-droplet')).toBeNull();
+
+      seedAuthForTests({
+        id: 'usr_waitlist_1',
+        username: 'waitlist_user',
+        role: 'user',
+        status: 'pending',
+        createdAt: '2026-11-28T00:00:00.000Z',
+        lastLoginAt: '2026-11-28T00:00:00.000Z',
+      });
+      rerender(<AccessStatusPage />);
+      expect(container.innerHTML).not.toContain('backdrop-blur');
+      expect(container.innerHTML).not.toContain('backdrop-filter');
+      expect(container.querySelector('.lg-droplet')).toBeNull();
+      resetAuthForTests();
     });
   });
 });

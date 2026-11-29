@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Shield } from 'lucide-react';
 import {
   GlassButton,
   GlassSegmentedPill,
@@ -13,20 +14,40 @@ export const LoginPage: React.FC = () => {
     useAuth();
   const [mode, setMode] = useState<AuthMode>('login');
   const [username, setUsername] = useState('');
+  const [showAdminKey, setShowAdminKey] = useState(false);
+  const [adminSecret, setAdminSecret] = useState('');
 
   const handleModeChange = (nextMode: AuthMode) => {
     setMode(nextMode);
+    if (nextMode !== 'login') {
+      setShowAdminKey(false);
+      setAdminSecret('');
+    }
     clearError();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'login') {
-      await login(username);
+      await login(username, showAdminKey ? adminSecret : undefined);
     } else {
       await register(username);
     }
   };
+
+  const resolvedErrorText = (() => {
+    if (!error) return null;
+    if (errorCode === 'INVALID_CREDENTIALS') {
+      return 'Invalid credentials. Check your username or admin access key and try again.';
+    }
+    if (errorCode === 'WAITLIST_FULL') {
+      return 'The waitlist is currently full. Please check back later once pending requests are reviewed.';
+    }
+    if (errorCode === 'RATE_LIMITED') {
+      return 'Too many attempts. Please wait a few minutes and try again.';
+    }
+    return error;
+  })();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-10 text-[var(--text-primary)]">
@@ -84,12 +105,69 @@ export const LoginPage: React.FC = () => {
               />
             </div>
 
-            {error && (
+            {mode === 'login' && (
+              <div className="space-y-3">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    aria-expanded={showAdminKey}
+                    onClick={() => {
+                      setShowAdminKey((prev) => {
+                        if (prev) setAdminSecret('');
+                        return !prev;
+                      });
+                      if (error) clearError();
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      showAdminKey
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Shield className="h-3 w-3" aria-hidden="true" />
+                    <span>Admin Sign In</span>
+                  </button>
+                </div>
+
+                {showAdminKey && (
+                  <div>
+                    <label
+                      htmlFor="admin-secret-input"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+                    >
+                      Admin Access Key
+                    </label>
+                    <input
+                      id="admin-secret-input"
+                      type="password"
+                      aria-label="Admin Access Key"
+                      placeholder="Enter admin access key"
+                      autoComplete="current-password"
+                      value={adminSecret}
+                      onChange={(e) => {
+                        setAdminSecret(e.target.value);
+                        if (error) clearError();
+                      }}
+                      className="h-11 w-full rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <p className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                New accounts join the Meridian waitlist pending admin approval.
+                No password required.
+              </p>
+            )}
+
+            {resolvedErrorText && (
               <div
                 role="alert"
                 className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-3.5 py-2.5 text-xs text-[var(--loss-text)]"
               >
-                <p className="font-medium">{error}</p>
+                <p className="font-medium">{resolvedErrorText}</p>
                 {errorCode === 'USERNAME_TAKEN' && mode === 'register' && (
                   <button
                     type="button"

@@ -12,11 +12,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { resetAlertsForLogout } from '../hooks/useAlerts';
-import { resetAuthForTests } from '../hooks/useAuth';
+import {
+  resetAuthForTests,
+  seedAuthForTests,
+  seedUnlockStatusForTests,
+} from '../hooks/useAuth';
 import { resetPortfolioForLogout } from '../hooks/usePortfolio';
 import { resetPreferencesForTests } from '../hooks/useTheme';
 import { resetWatchlistForLogout } from '../hooks/useWatchlist';
-import { clearApiCache } from '../lib/api';
+import { apiGet, clearApiCache, SW_API_CACHE_NAME } from '../lib/api';
 import { ScreenContextProvider } from '../lib/contextBus';
 
 function installMatchMedia() {
@@ -42,10 +46,13 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function buildAuthenticatedFetchMock(
+function buildAuthFetchMock(
   handlers?: Partial<{
+    onUnlockStatus: () => Response;
+    onUnlock: (passphrase: string) => Response;
+    onMe: () => Response;
     onRegister: (username: string) => Response;
-    onLogin: (username: string) => Response;
+    onLogin: (username: string, adminSecret?: string) => Response;
     onLogout: () => Response;
   }>,
 ) {
@@ -53,7 +60,26 @@ function buildAuthenticatedFetchMock(
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
 
+    if (url.includes('/api/unlock/status')) {
+      if (handlers?.onUnlockStatus) return handlers.onUnlockStatus();
+      return jsonResponse({ gateEnabled: false, unlocked: true });
+    }
+    if (url.includes('/api/unlock') && method === 'POST') {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        passphrase?: string;
+        token?: string;
+      };
+      if (handlers?.onUnlock) {
+        return handlers.onUnlock(parsed.passphrase ?? parsed.token ?? '');
+      }
+      return jsonResponse({
+        gateEnabled: true,
+        unlocked: true,
+        accessContext: 'remote',
+      });
+    }
     if (url.includes('/api/auth/me')) {
+      if (handlers?.onMe) return handlers.onMe();
       return jsonResponse({ authenticated: false, user: null });
     }
     if (url.includes('/api/auth/register') && method === 'POST') {
@@ -70,6 +96,8 @@ function buildAuthenticatedFetchMock(
           user: {
             id: 'usr_reg_1',
             username,
+            role: 'user',
+            status: 'pending',
             createdAt: '2026-11-28T00:00:00.000Z',
             lastLoginAt: '2026-11-28T00:00:00.000Z',
           },
@@ -80,10 +108,11 @@ function buildAuthenticatedFetchMock(
     if (url.includes('/api/auth/login') && method === 'POST') {
       const parsed = JSON.parse(String(init?.body ?? '{}')) as {
         username?: string;
+        adminSecret?: string;
       };
       const username = parsed.username ?? 'user';
       if (handlers?.onLogin) {
-        return handlers.onLogin(username);
+        return handlers.onLogin(username, parsed.adminSecret);
       }
       return jsonResponse(
         {
@@ -91,6 +120,8 @@ function buildAuthenticatedFetchMock(
           user: {
             id: 'usr_login_1',
             username,
+            role: parsed.adminSecret ? 'admin' : 'user',
+            status: 'approved',
             createdAt: '2026-11-28T00:00:00.000Z',
             lastLoginAt: '2026-11-28T00:00:00.000Z',
           },
@@ -179,9 +210,9 @@ function buildAuthenticatedFetchMock(
   });
 }
 
-function renderApp() {
+function renderApp(initialEntries: string[] = ['/']) {
   return render(
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter initialEntries={initialEntries}>
       <ScreenContextProvider>
         <App />
       </ScreenContextProvider>
@@ -189,7 +220,7 @@ function renderApp() {
   );
 }
 
-describe('Meridian Username-Only Frontend Auth Gate', () => {
+describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
   beforeEach(() => {
     try {
       localStorage?.clear?.();
@@ -210,13 +241,85 @@ describe('Meridian Username-Only Frontend Auth Gate', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders LoginPage with Log In / Create Account tabs and username input when unauthenticated', () => {
-    buildAuthenticatedFetchMock();
+  it('renders UnlockPage when remote gate is locked, handles 401/429, and unlocks into LoginPage without storing raw passphrase in localStorage', async () => {
+    let attempts = 0;
+    buildAuthFetchMock({
+      onUnlock: (passphrase) => {
+        attempts += 1;
+        if (passphrase === 'wrong') {
+          return jsonResponse(
+            {
+              error: 'Invalid access passphrase.',
+              code: 'INVALID_ACCESS_TOKEN',
+              gateEnabled: true,
+              unlocked: false,
+            },
+            401,
+          );
+        }
+        if (passphrase === 'throttled') {
+          return jsonResponse(
+            { error: 'Too many requests', code: 'RATE_LIMITED' },
+            429,
+          );
+        }
+        return jsonResponse({
+          gateEnabled: true,
+          unlocked: true,
+          accessContext: 'remote',
+        });
+      },
+    });
+
+    seedUnlockStatusForTests({
+      gateEnabled: true,
+      unlocked: false,
+      accessContext: 'remote',
+    });
+
     renderApp();
 
-    expect(
-      screen.getByRole('tab', { name: 'Log In' }),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('unlock-page')).toBeInTheDocument();
+    const passInput = screen.getByLabelText('Access Passphrase');
+    expect(passInput).toHaveAttribute('id', 'unlock-passphrase-input');
+    expect(passInput).toHaveAttribute('type', 'password');
+
+    // Invalid passphrase -> 401 inline alert
+    fireEvent.change(passInput, { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: /Unlock Workspace/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Invalid access passphrase.',
+    );
+
+    // Rate limited -> 429 inline alert
+    fireEvent.change(passInput, { target: { value: 'throttled' } });
+    fireEvent.click(screen.getByRole('button', { name: /Unlock Workspace/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Too many unlock attempts/i,
+    );
+
+    // Valid passphrase -> transitions to LoginPage & never writes token to localStorage
+    fireEvent.change(passInput, { target: { value: 'correct-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: /Unlock Workspace/i }));
+
+    expect(await screen.findByLabelText('Username')).toBeInTheDocument();
+    expect(attempts).toBe(3);
+    expect(localStorage.getItem('meridian:serverUnlockToken')).toBeNull();
+  });
+
+  it('bypasses UnlockPage seamlessly on LAN when unlocked is true', () => {
+    buildAuthFetchMock();
+    seedUnlockStatusForTests({
+      gateEnabled: true,
+      unlocked: true,
+      bypassedOnLan: true,
+      accessContext: 'lan',
+    });
+
+    renderApp();
+
+    expect(screen.queryByTestId('unlock-page')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Log In' })).toBeInTheDocument();
     expect(
       screen.getByRole('tab', { name: 'Create Account' }),
     ).toBeInTheDocument();
@@ -224,52 +327,146 @@ describe('Meridian Username-Only Frontend Auth Gate', () => {
       'id',
       'username-input',
     );
-    expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
   });
 
-  it('registers with just a username and enters AppShell directly with no extra setup', async () => {
-    const fetchSpy = buildAuthenticatedFetchMock();
+  it('places newly registered users on AccessStatusPage (Pending Admin Approval) and enters AppShell once approved', async () => {
+    let approved = false;
+    buildAuthFetchMock({
+      onMe: () =>
+        jsonResponse({
+          authenticated: true,
+          user: {
+            id: 'usr_reg_1',
+            username: 'Zeeshan',
+            role: 'user',
+            status: approved ? 'approved' : 'pending',
+            createdAt: '2026-11-28T00:00:00.000Z',
+            lastLoginAt: '2026-11-28T00:00:00.000Z',
+          },
+        }),
+    });
+
     renderApp();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }));
+    expect(
+      screen.getByText(/join the Meridian waitlist pending admin approval/i),
+    ).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText('Username'), {
       target: { value: 'Zeeshan' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
 
+    expect(
+      await screen.findByRole('heading', { name: /Pending Admin Approval/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('status-username-pill')).toHaveTextContent(
+      '@Zeeshan',
+    );
+    expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
+
+    // Admin approves -> clicking Check Status enters AppShell
+    approved = true;
+    fireEvent.click(screen.getByRole('button', { name: /Check Status/i }));
+
     expect(await screen.findByTestId('header-logout-btn')).toBeInTheDocument();
     expect(screen.getByTestId('header-username-pill')).toHaveTextContent(
       '@Zeeshan',
     );
-    expect(
-      fetchSpy.mock.calls.some((call) =>
-        String(call[0]).includes('/api/auth/register'),
-      ),
-    ).toBe(true);
   });
 
-  it('logs in with existing username and returns to LoginPage when Log Out is clicked', async () => {
-    const fetchSpy = buildAuthenticatedFetchMock();
+  it('renders Access Suspended screen for suspended accounts and allows logging out', async () => {
+    buildAuthFetchMock({
+      onLogin: (username) =>
+        jsonResponse({
+          authenticated: true,
+          user: {
+            id: 'usr_susp_1',
+            username,
+            role: 'user',
+            status: 'suspended',
+            createdAt: '2026-11-28T00:00:00.000Z',
+            lastLoginAt: '2026-11-28T00:00:00.000Z',
+          },
+        }),
+    });
+
     renderApp();
 
     fireEvent.change(screen.getByLabelText('Username'), {
-      target: { value: 'Zeeshan' },
+      target: { value: 'blocked_user' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
+
+    expect(
+      await screen.findByRole('heading', { name: /Access Suspended/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Log Out/i }));
+    expect(await screen.findByLabelText('Username')).toBeInTheDocument();
+  });
+
+  it('supports optional Admin Sign In key toggle, logs in approved users, and purges caches on logout', async () => {
+    const deleteCacheMock = vi.fn().mockResolvedValue(true);
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      writable: true,
+      value: { delete: deleteCacheMock },
+    });
+
+    let capturedSecret: string | undefined;
+    const fetchSpy = buildAuthFetchMock({
+      onLogin: (username, adminSecret) => {
+        capturedSecret = adminSecret;
+        return jsonResponse({
+          authenticated: true,
+          user: {
+            id: 'usr_admin_1',
+            username,
+            role: 'admin',
+            status: 'approved',
+            createdAt: '2026-11-28T00:00:00.000Z',
+            lastLoginAt: '2026-11-28T00:00:00.000Z',
+          },
+        });
+      },
+    });
+
+    renderApp();
+
+    expect(
+      screen.queryByLabelText('Admin Access Key'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Admin Sign In/i }));
+    const adminKeyInput = screen.getByLabelText('Admin Access Key');
+    expect(adminKeyInput).toHaveAttribute('id', 'admin-secret-input');
+
+    fireEvent.change(screen.getByLabelText('Username'), {
+      target: { value: 'owner_admin' },
+    });
+    fireEvent.change(adminKeyInput, {
+      target: { value: 'top-secret-admin-key' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
 
     const logoutBtn = await screen.findByTestId('header-logout-btn');
+    expect(capturedSecret).toBe('top-secret-admin-key');
     expect(screen.getByTestId('header-username-pill')).toHaveTextContent(
-      '@Zeeshan',
+      '@owner_admin',
     );
 
+    localStorage.setItem('meridian:cache:/api/market/tickers', '{"data":{}}');
     fireEvent.click(logoutBtn);
 
     await waitFor(() => {
       expect(screen.getByLabelText('Username')).toBeInTheDocument();
-      expect(
-        screen.queryByTestId('header-logout-btn'),
-      ).not.toBeInTheDocument();
     });
+    expect(
+      localStorage.getItem('meridian:cache:/api/market/tickers'),
+    ).toBeNull();
+    expect(deleteCacheMock).toHaveBeenCalledWith(SW_API_CACHE_NAME);
     expect(
       fetchSpy.mock.calls.some((call) =>
         String(call[0]).includes('/api/auth/logout'),
@@ -277,44 +474,42 @@ describe('Meridian Username-Only Frontend Auth Gate', () => {
     ).toBe(true);
   });
 
-  it('renders inline errors cleanly on 404 (USER_NOT_FOUND) and 409 (USERNAME_TAKEN)', async () => {
-    buildAuthenticatedFetchMock({
-      onLogin: (username) =>
+  it('renders neutral INVALID_CREDENTIALS, 409 USERNAME_TAKEN, and 429 WAITLIST_FULL inline errors cleanly', async () => {
+    buildAuthFetchMock({
+      onLogin: () =>
         jsonResponse(
-          {
-            error: `No account found for "${username}".`,
-            code: 'USER_NOT_FOUND',
-          },
-          404,
+          { error: 'Invalid credentials.', code: 'INVALID_CREDENTIALS' },
+          401,
         ),
-      onRegister: (username) =>
-        jsonResponse(
+      onRegister: (username) => {
+        if (username === 'full_waitlist') {
+          return jsonResponse(
+            { error: 'Waitlist full.', code: 'WAITLIST_FULL' },
+            429,
+          );
+        }
+        return jsonResponse(
           {
             error: `Username "${username}" is already taken.`,
             code: 'USERNAME_TAKEN',
           },
           409,
-        ),
+        );
+      },
     });
 
     renderApp();
 
-    // 404 on Log In
     fireEvent.change(screen.getByLabelText('Username'), {
       target: { value: 'missing_user' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
 
     const loginAlert = await screen.findByRole('alert');
-    expect(loginAlert).toHaveTextContent('No account found for "missing_user".');
-    expect(
-      screen.getByRole('button', { name: 'Create Account instead' }),
-    ).toBeInTheDocument();
+    expect(loginAlert).toHaveTextContent(/Invalid credentials/i);
 
-    // Switch via inline helper button -> clears error, then test 409 on Create Account
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Create Account instead' }),
-    );
+    // Switch to Create Account -> 409 USERNAME_TAKEN
+    fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Username'), {
@@ -327,5 +522,49 @@ describe('Meridian Username-Only Frontend Auth Gate', () => {
     expect(
       screen.getByRole('button', { name: 'Switch to Log In' }),
     ).toBeInTheDocument();
+
+    // 429 WAITLIST_FULL
+    fireEvent.change(screen.getByLabelText('Username'), {
+      target: { value: 'full_waitlist' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /waitlist is currently full/i,
+    );
+  });
+
+  it('purges caches and transitions to UnlockPage when a protected API call returns 401 LOCKED', async () => {
+    const deleteCacheMock = vi.fn().mockResolvedValue(true);
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      writable: true,
+      value: { delete: deleteCacheMock },
+    });
+
+    seedAuthForTests({
+      id: 'usr_ok_1',
+      username: 'trader1',
+      role: 'user',
+      status: 'approved',
+      createdAt: '2026-11-28T00:00:00.000Z',
+      lastLoginAt: '2026-11-28T00:00:00.000Z',
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse(
+        { error: 'Workspace locked', code: 'LOCKED', gateEnabled: true, unlocked: false },
+        401,
+      ),
+    );
+
+    renderApp();
+    localStorage.setItem('meridian:cache:/api/news', '{"data":{}}');
+
+    await expect(apiGet('/api/market/tickers')).rejects.toThrow();
+
+    expect(await screen.findByTestId('unlock-page')).toBeInTheDocument();
+    expect(localStorage.getItem('meridian:cache:/api/news')).toBeNull();
+    expect(deleteCacheMock).toHaveBeenCalledWith(SW_API_CACHE_NAME);
   });
 });

@@ -203,7 +203,7 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
       expect(badRes.body.code).toBe('INVALID_USERNAME');
     }
 
-    // Valid registration -> 201 + HttpOnly meridian_session cookie
+    // Valid registration -> 201 + pending waitlist status + HttpOnly meridian_session cookie
     const reg = await dispatchExpress<AuthSessionResponse>(created.app, {
       method: 'POST',
       path: '/api/auth/register',
@@ -212,6 +212,8 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(reg.status).toBe(201);
     expect(reg.body.authenticated).toBe(true);
     expect(reg.body.user?.username).toBe('Zeeshan');
+    expect(reg.body.user?.role).toBe('user');
+    expect(reg.body.user?.status).toBe('pending');
     expect(reg.body.user?.id).toMatch(/^usr_/);
 
     const { cookiePair, fullHeader } = extractSessionCookiePair(reg.headers);
@@ -219,7 +221,21 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(fullHeader).toContain('HttpOnly');
     expect(cookiePair).toContain(`${SESSION_COOKIE_NAME}=`);
 
-    // Seeds Top 12 watchlist + default settings
+    // Pending user is blocked from protected routes until approved
+    const pendingWl = await dispatchExpress<{ error: string; code: string }>(
+      created.app,
+      {
+        method: 'GET',
+        path: '/api/watchlist',
+        headers: { Cookie: cookiePair },
+      },
+    );
+    expect(pendingWl.status).toBe(403);
+    expect(pendingWl.body.code).toBe('ACCOUNT_PENDING');
+
+    // Approve user -> sees seeded Top 12 watchlist + default settings
+    await created.services.storage.updateUserStatus(reg.body.user!.id, 'approved');
+
     const wl = await dispatchExpress<{ items: WatchlistItem[] }>(created.app, {
       method: 'GET',
       path: '/api/watchlist',
@@ -252,7 +268,7 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(dup.body.code).toBe('USERNAME_TAKEN');
   });
 
-  it('logs in case-insensitively (200), rejects unknown user (404), and invalidates SQLite session on logout', async () => {
+  it('logs in case-insensitively (200), rejects unknown user with uniform 401 INVALID_CREDENTIALS, and invalidates SQLite session on logout', async () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
@@ -260,7 +276,7 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     });
     cleanups.push(() => created.close());
 
-    // Unknown user -> 404
+    // Unknown user -> uniform 401 INVALID_CREDENTIALS (zero enumeration)
     const missing = await dispatchExpress<{ error: string; code: string }>(
       created.app,
       {
@@ -269,8 +285,8 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
         body: { username: 'nobody_here' },
       },
     );
-    expect(missing.status).toBe(404);
-    expect(missing.body.code).toBe('USER_NOT_FOUND');
+    expect(missing.status).toBe(401);
+    expect(missing.body.code).toBe('INVALID_CREDENTIALS');
 
     // Register Zeeshan
     const reg = await dispatchExpress<AuthSessionResponse>(created.app, {
@@ -388,13 +404,14 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     });
     cleanups.push(() => created.close());
 
-    // User A registers and customizes watchlist, portfolio, and theme
+    // User A registers, gets approved, and customizes watchlist, portfolio, and theme
     const regA = await dispatchExpress<AuthSessionResponse>(created.app, {
       method: 'POST',
       path: '/api/auth/register',
       body: { username: 'user_alpha' },
     });
     expect(regA.status).toBe(201);
+    await created.services.storage.updateUserStatus(regA.body.user!.id, 'approved');
     const cookieA = extractSessionCookiePair(regA.headers).cookiePair;
 
     const addCustomA = await dispatchExpress<{ items: WatchlistItem[] }>(
@@ -432,13 +449,14 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(putSettingsA.status).toBe(200);
     expect(putSettingsA.body.theme).toBe('twilight');
 
-    // User B registers and sees fresh isolated defaults
+    // User B registers, gets approved, and sees fresh isolated defaults
     const regB = await dispatchExpress<AuthSessionResponse>(created.app, {
       method: 'POST',
       path: '/api/auth/register',
       body: { username: 'user_beta' },
     });
     expect(regB.status).toBe(201);
+    await created.services.storage.updateUserStatus(regB.body.user!.id, 'approved');
     const cookieB = extractSessionCookiePair(regB.headers).cookiePair;
 
     const wlB = await dispatchExpress<{ items: WatchlistItem[] }>(created.app, {
@@ -606,6 +624,15 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
       );
       INSERT INTO alert_events (id, rule_id, symbol, severity, title, body, is_read, triggered_at)
       VALUES ('evt-legacy-1', 'rule-legacy-1', 'NVDA', 'HIGH', 'NVDA crossed 175', 'Legacy alert survived', 0, '${now}');
+
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT NOT NULL
+      );
+      INSERT INTO users (id, username, created_at, last_login_at)
+      VALUES ('usr_legacy_001', 'legacy_owner', '${now}', '${now}');
     `);
     legacyDb.close();
 
@@ -616,6 +643,12 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     });
 
     await storage.init();
+
+    // Pre-existing users survive non-destructively with role='user' and status='approved'
+    const migratedUser = await storage.getUserByUsername('legacy_owner');
+    expect(migratedUser).not.toBeNull();
+    expect(migratedUser?.role).toBe('user');
+    expect(migratedUser?.status).toBe('approved');
 
     // All legacy rows survive under DEFAULT_USER_ID ('default')
     const defaultSettings = await storage.getAppSettings(DEFAULT_USER_ID);

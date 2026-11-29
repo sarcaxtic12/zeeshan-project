@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createApp, isOriginAllowed } from './app.js';
+import { authorizeWebSocketUpgrade, createApp } from './app.js';
 import { config } from './config.js';
 import type { MarketSchedulerHandle } from './pipelines/market/scheduler.js';
 
@@ -10,29 +10,34 @@ async function main(): Promise<void> {
   let shuttingDown = false;
 
   server.on('upgrade', (req, socket, head) => {
-    try {
-      const url = new URL(req.url ?? '/', 'http://localhost');
-      if (url.pathname !== '/ws') {
+    void (async () => {
+      try {
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        if (url.pathname !== '/ws') {
+          socket.destroy();
+          return;
+        }
+        const auth = await authorizeWebSocketUpgrade(
+          req,
+          config,
+          created.services.storage,
+        );
+        if (!auth.allowed) {
+          const statusText =
+            auth.statusCode === 401 ? 'Unauthorized' : 'Forbidden';
+          socket.write(
+            `HTTP/1.1 ${auth.statusCode} ${statusText}\r\nConnection: close\r\n\r\n`,
+          );
+          socket.destroy();
+          return;
+        }
+        created.wss.handleUpgrade(req, socket, head, (ws) => {
+          created.wss.emit('connection', ws, req);
+        });
+      } catch {
         socket.destroy();
-        return;
       }
-      if (
-        !isOriginAllowed(
-          req.headers.origin,
-          config.corsOrigins,
-          config.publicBaseUrl,
-        )
-      ) {
-        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        socket.destroy();
-        return;
-      }
-      created.wss.handleUpgrade(req, socket, head, (ws) => {
-        created.wss.emit('connection', ws, req);
-      });
-    } catch {
-      socket.destroy();
-    }
+    })();
   });
 
   await new Promise<void>((resolve) => {

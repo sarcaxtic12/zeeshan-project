@@ -1,26 +1,36 @@
 import crypto from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import {
   Router,
   type NextFunction,
   type Request,
   type Response,
 } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import {
   normalizeTickerSymbol,
+  type ActivityEventType,
   type AppSettings,
   type UnlockStatus,
   type WatchlistItem,
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
 import { DEFAULT_USER_ID } from '../storage/sqlite.js';
-import type { OwnerStateService } from '../types/container.js';
+import type { OwnerStateService, StorageAdapter } from '../types/container.js';
+import {
+  classifyRequestOrigin,
+  getRateLimitClientKey,
+  getRequestClientIp,
+  parseCookies,
+  timingSafeSecretEquals,
+} from '../utils/security.js';
 
 function resolveUserId(req: Request): string {
   return req.user?.id ?? DEFAULT_USER_ID;
 }
 
-const UNLOCK_COOKIE_NAME = 'meridian_unlock';
+export const UNLOCK_COOKIE_NAME = 'meridian_unlock';
 
 function computeCookieDigest(token: string): string {
   return crypto
@@ -29,43 +39,58 @@ function computeCookieDigest(token: string): string {
     .digest('hex');
 }
 
-function timingSafeEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+function readHeaderValue(
+  req: IncomingMessage | Request,
+  name: string,
+): string {
+  const raw = req.headers[name.toLowerCase()];
+  if (typeof raw === 'string') return raw.trim();
+  if (Array.isArray(raw) && typeof raw[0] === 'string') return raw[0].trim();
+  return '';
 }
 
-function parseCookies(cookieHeader: string | undefined): Record<string, string> {
-  if (!cookieHeader) return {};
-  const result: Record<string, string> = {};
-  for (const part of cookieHeader.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx <= 0) continue;
-    const key = part.slice(0, idx).trim();
-    const val = part.slice(idx + 1).trim();
-    if (key) {
-      try {
-        result[key] = decodeURIComponent(val);
-      } catch {
-        result[key] = val;
-      }
-    }
-  }
-  return result;
+function recordActivitySafe(
+  storage: StorageAdapter | undefined,
+  req: Request,
+  eventType: ActivityEventType,
+  statusCode: number,
+  metadata?: Record<string, unknown>,
+): void {
+  if (!storage) return;
+  void storage
+    .recordActivityLog({
+      eventType,
+      userId: req.user?.id ?? null,
+      username: req.user?.username ?? null,
+      ip: getRequestClientIp(req),
+      route: `${req.method} ${req.originalUrl || req.path}`,
+      statusCode,
+      metadata,
+    })
+    .catch(() => {
+      // Never block request handling on audit logging errors
+    });
 }
 
-export function isRequestUnlocked(req: Request, config: AppConfig): boolean {
+export function isRequestUnlocked(
+  req: IncomingMessage | Request,
+  config: AppConfig,
+): boolean {
   const secret = config.serverAccessToken?.trim();
   if (!secret) {
     return true;
   }
 
+  // Direct home LAN and direct local loopback bypass the remote Funnel passphrase gate
+  const origin = classifyRequestOrigin(req);
+  if (origin.accessContext === 'lan') {
+    return true;
+  }
+
   const headerToken =
-    req.header('x-meridian-token')?.trim() ||
-    req.header('authorization')?.replace(/^Bearer\s+/i, '').trim() ||
-    '';
-  if (headerToken && timingSafeEquals(headerToken, secret)) {
+    readHeaderValue(req, 'x-meridian-token') ||
+    readHeaderValue(req, 'authorization').replace(/^Bearer\s+/i, '').trim();
+  if (headerToken && timingSafeSecretEquals(headerToken, secret)) {
     return true;
   }
 
@@ -73,7 +98,7 @@ export function isRequestUnlocked(req: Request, config: AppConfig): boolean {
   const cookieVal = cookies[UNLOCK_COOKIE_NAME];
   if (cookieVal) {
     const expected = computeCookieDigest(secret);
-    if (timingSafeEquals(cookieVal, expected)) {
+    if (timingSafeSecretEquals(cookieVal, expected)) {
       return true;
     }
   }
@@ -81,7 +106,10 @@ export function isRequestUnlocked(req: Request, config: AppConfig): boolean {
   return false;
 }
 
-export function createAccessGateMiddleware(config: AppConfig) {
+export function createAccessGateMiddleware(
+  config: AppConfig,
+  storage?: StorageAdapter,
+) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const secret = config.serverAccessToken?.trim();
     if (!secret) {
@@ -105,6 +133,14 @@ export function createAccessGateMiddleware(config: AppConfig) {
       next();
       return;
     }
+
+    const origin = classifyRequestOrigin(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    recordActivitySafe(storage, req, 'access_blocked', 401, {
+      reason: 'LOCKED',
+      accessContext: origin.accessContext,
+    });
 
     res.status(401).json({
       error: 'Meridian server access passphrase required.',
@@ -237,28 +273,63 @@ const alertRuleCreateSchema = z.object({
 export interface OwnerRouterDeps {
   config: AppConfig;
   ownerState: OwnerStateService;
+  storage?: StorageAdapter;
 }
 
 export function createOwnerRouter(deps: OwnerRouterDeps): Router {
   const router = Router();
-  const { config, ownerState } = deps;
+  const { config, ownerState, storage } = deps;
 
-  // Optional Single-Passphrase Access Gate
+  const unlockRateLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { xForwardedForHeader: false, trustProxy: false },
+    keyGenerator: (req) => getRateLimitClientKey(req),
+    handler: (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      recordActivitySafe(storage, req, 'unlock_rejected', 429, {
+        reason: 'RATE_LIMITED',
+      });
+      res.status(429).json({
+        error:
+          'Too many failed unlock attempts. Please wait 15 minutes before trying again.',
+        code: 'RATE_LIMITED',
+      });
+    },
+  });
+
+  // Optional Remote Passphrase Access Gate (automatically bypassed on direct LAN / loopback)
   router.get('/unlock/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const gateEnabled = Boolean(config.serverAccessToken?.trim());
+    const origin = classifyRequestOrigin(req);
+    const bypassedOnLan = gateEnabled && origin.accessContext === 'lan';
     const status: UnlockStatus = {
       gateEnabled,
       unlocked: !gateEnabled || isRequestUnlocked(req, config),
+      bypassedOnLan,
+      accessContext: origin.accessContext,
     };
     res.json(status);
   });
 
-  router.post('/unlock', (req, res) => {
+  router.post('/unlock', unlockRateLimiter, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    const origin = classifyRequestOrigin(req);
     const secret = config.serverAccessToken?.trim();
     if (!secret) {
-      res.json({ gateEnabled: false, unlocked: true } satisfies UnlockStatus);
+      res.json({
+        gateEnabled: false,
+        unlocked: true,
+        bypassedOnLan: false,
+        accessContext: origin.accessContext,
+      } satisfies UnlockStatus);
       return;
     }
 
@@ -269,9 +340,13 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
           ? req.body.passphrase.trim()
           : '';
 
-    if (!token || !timingSafeEquals(token, secret)) {
+    if (!token || !timingSafeSecretEquals(token, secret)) {
+      recordActivitySafe(storage, req, 'unlock_rejected', 401, {
+        accessContext: origin.accessContext,
+      });
       res.status(401).json({
         error: 'Invalid access token',
+        code: 'INVALID_ACCESS_TOKEN',
         gateEnabled: true,
         unlocked: false,
       });
@@ -285,19 +360,32 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       'Set-Cookie',
       `${UNLOCK_COOKIE_NAME}=${encodeURIComponent(digest)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isSecure ? '; Secure' : ''}`,
     );
-    res.json({ gateEnabled: true, unlocked: true } satisfies UnlockStatus);
+    recordActivitySafe(storage, req, 'unlock_success', 200, {
+      accessContext: origin.accessContext,
+    });
+    res.json({
+      gateEnabled: true,
+      unlocked: true,
+      bypassedOnLan: origin.accessContext === 'lan',
+      accessContext: origin.accessContext,
+    } satisfies UnlockStatus);
   });
 
   router.post('/unlock/logout', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     res.setHeader(
       'Set-Cookie',
       `${UNLOCK_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${req.secure ? '; Secure' : ''}`,
     );
     const gateEnabled = Boolean(config.serverAccessToken?.trim());
+    const origin = classifyRequestOrigin(req);
+    const bypassedOnLan = gateEnabled && origin.accessContext === 'lan';
     res.json({
       gateEnabled,
-      unlocked: !gateEnabled,
+      unlocked: !gateEnabled || bypassedOnLan,
+      bypassedOnLan,
+      accessContext: origin.accessContext,
     } satisfies UnlockStatus);
   });
 
@@ -334,6 +422,9 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
           : undefined,
       };
       const updated = await ownerState.updateSettings(patch, userId);
+      recordActivitySafe(storage, req, 'settings_mutation', 200, {
+        fields: Object.keys(parsed.data),
+      });
       res.json(updated);
     }),
   );
@@ -376,6 +467,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         normalized,
         resolveUserId(req),
       );
+      recordActivitySafe(storage, req, 'watchlist_mutation', 200, {
+        action: 'replace',
+        count: items.length,
+      });
       res.json({ items });
     }),
   );
@@ -403,6 +498,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         userId,
       );
       const items = await ownerState.getWatchlist(userId);
+      recordActivitySafe(storage, req, 'watchlist_mutation', 201, {
+        action: 'add',
+        symbol: added.item.symbol,
+      });
       res.status(201).json({
         item: added.item,
         profile: added.profile,
@@ -424,6 +523,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         symbol,
         resolveUserId(req),
       );
+      recordActivitySafe(storage, req, 'watchlist_mutation', 200, {
+        action: 'remove',
+        symbol,
+      });
       res.json({ items });
     }),
   );
@@ -469,6 +572,11 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       const position =
         summary.positions.find((p) => p.position.symbol === symbol)?.position ??
         null;
+      recordActivitySafe(storage, req, 'portfolio_mutation', 200, {
+        action: 'upsert',
+        symbol,
+        shares: parsed.data.shares,
+      });
       res.json({ position, summary });
     }),
   );
@@ -485,6 +593,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         symbol,
         resolveUserId(req),
       );
+      recordActivitySafe(storage, req, 'portfolio_mutation', 200, {
+        action: 'delete',
+        symbol,
+      });
       res.json({ ok: true, summary });
     }),
   );
@@ -619,6 +731,11 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         },
         resolveUserId(req),
       );
+      recordActivitySafe(storage, req, 'alert_mutation', 201, {
+        action: 'create_rule',
+        symbol: rule.symbol,
+        type: rule.type,
+      });
       res.status(201).json(rule);
     }),
   );
@@ -632,6 +749,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
       await ownerState.deleteAlertRule(id, resolveUserId(req));
+      recordActivitySafe(storage, req, 'alert_mutation', 204, {
+        action: 'delete_rule',
+        ruleId: id,
+      });
       res.status(204).end();
     }),
   );
@@ -645,6 +766,10 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         return;
       }
       await ownerState.markAlertRead(id, resolveUserId(req));
+      recordActivitySafe(storage, req, 'alert_mutation', 200, {
+        action: 'mark_read',
+        eventId: id,
+      });
       res.json({ ok: true });
     }),
   );

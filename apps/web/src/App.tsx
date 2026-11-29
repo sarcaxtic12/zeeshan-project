@@ -11,6 +11,8 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { useAuth } from './hooks/useAuth';
 import { useScreenContext } from './lib/contextBus';
+import { AccessStatusPage } from './pages/AccessStatusPage';
+import { AdminPage } from './pages/AdminPage';
 import { FundProfilePage } from './pages/FundProfilePage';
 import { LoginPage } from './pages/LoginPage';
 import { MarketOverviewPage } from './pages/MarketOverviewPage';
@@ -19,10 +21,11 @@ import { PortfolioPage } from './pages/PortfolioPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SmartMoneyPage } from './pages/SmartMoneyPage';
 import { StockDetailPage } from './pages/StockDetailPage';
+import { UnlockPage } from './pages/UnlockPage';
 import { WatchlistAlertsPage } from './pages/WatchlistAlertsPage';
 
 export const App: React.FC = () => {
-  const { isAuthenticated, isChecking } = useAuth();
+  const { user, isChecking, isLocked, isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const {
@@ -102,8 +105,12 @@ export const App: React.FC = () => {
             <span>Checking session…</span>
           </div>
         </div>
-      ) : !isAuthenticated ? (
+      ) : isLocked ? (
+        <UnlockPage />
+      ) : !user ? (
         <LoginPage />
+      ) : user.status !== 'approved' ? (
+        <AccessStatusPage />
       ) : (
         <>
           <AppShell>
@@ -124,6 +131,12 @@ export const App: React.FC = () => {
                 />
                 <Route path="/watchlist" element={<WatchlistAlertsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route
+                  path="/admin"
+                  element={
+                    isAdmin ? <AdminPage /> : <Navigate to="/" replace />
+                  }
+                />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </ErrorBoundary>

@@ -5,13 +5,25 @@ import {
   type Request,
   type Response,
 } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   isValidUsername,
   normalizeUsername,
+  type ActivityEventType,
   type AuthSessionResponse,
   type UserAccount,
 } from '@meridian/shared';
+import { config as defaultConfig, type AppConfig } from '../config.js';
 import type { StorageAdapter } from '../types/container.js';
+import {
+  classifyRequestOrigin,
+  constantTimeSecretDummyCheck,
+  getRateLimitClientKey,
+  getRequestClientIp,
+  isConfiguredAdminUsername,
+  parseCookies,
+  timingSafeSecretEquals,
+} from '../utils/security.js';
 
 export const SESSION_COOKIE_NAME = 'meridian_session';
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -27,25 +39,6 @@ declare global {
 
 export function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
-}
-
-function parseCookies(cookieHeader: string | undefined): Record<string, string> {
-  if (!cookieHeader) return {};
-  const result: Record<string, string> = {};
-  for (const part of cookieHeader.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx <= 0) continue;
-    const key = part.slice(0, idx).trim();
-    const val = part.slice(idx + 1).trim();
-    if (key) {
-      try {
-        result[key] = decodeURIComponent(val);
-      } catch {
-        result[key] = val;
-      }
-    }
-  }
-  return result;
 }
 
 function isHttpsRequest(req: Request): boolean {
@@ -80,43 +73,174 @@ function asyncHandler(
   };
 }
 
-export function createSessionMiddleware(storage: StorageAdapter) {
-  return asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
-    const cookies = parseCookies(req.headers.cookie);
-    const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
-    const headerToken = req.header('x-meridian-session')?.trim();
-    const rawToken = cookieToken || headerToken || '';
+function recordAuthActivitySafe(
+  storage: StorageAdapter,
+  req: Request,
+  eventType: ActivityEventType,
+  statusCode: number,
+  opts?: {
+    userId?: string | null;
+    username?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+): void {
+  void storage
+    .recordActivityLog({
+      eventType,
+      userId: opts?.userId !== undefined ? opts.userId : (req.user?.id ?? null),
+      username:
+        opts?.username !== undefined
+          ? opts.username
+          : (req.user?.username ?? null),
+      ip: getRequestClientIp(req),
+      route: `${req.method} ${req.originalUrl || req.path}`,
+      statusCode,
+      metadata: opts?.metadata,
+    })
+    .catch(() => {
+      // Never block auth requests on activity log write failure
+    });
+}
 
-    if (!rawToken) {
-      req.user = null;
-      req.sessionTokenHash = null;
+export function createSessionMiddleware(storage: StorageAdapter) {
+  return asyncHandler(
+    async (req: Request, _res: Response, next: NextFunction) => {
+      const cookies = parseCookies(req.headers.cookie);
+      const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
+      const headerToken = req.header('x-meridian-session')?.trim();
+      const rawToken = cookieToken || headerToken || '';
+
+      if (!rawToken) {
+        req.user = null;
+        req.sessionTokenHash = null;
+        next();
+        return;
+      }
+
+      const tokenHash = hashSessionToken(rawToken);
+      const user = await storage.getSessionUser(tokenHash);
+      if (user) {
+        req.user = user;
+        req.sessionTokenHash = tokenHash;
+      } else {
+        req.user = null;
+        req.sessionTokenHash = null;
+      }
+      next();
+    },
+  );
+}
+
+const APPROVAL_EXEMPT_PATHS = new Set([
+  '/health',
+  '/unlock',
+  '/unlock/status',
+  '/unlock/logout',
+  '/auth/me',
+  '/auth/login',
+  '/auth/register',
+  '/auth/logout',
+]);
+
+function normalizeSubPath(rawPath: string): string {
+  if (!rawPath || rawPath === '/') return '/';
+  return rawPath.length > 1 && rawPath.endsWith('/')
+    ? rawPath.slice(0, -1)
+    : rawPath;
+}
+
+export function createApprovalGateMiddleware(
+  _cfg: AppConfig,
+  storage: StorageAdapter,
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const subPath = normalizeSubPath(req.path || '/');
+    if (APPROVAL_EXEMPT_PATHS.has(subPath)) {
       next();
       return;
     }
 
-    const tokenHash = hashSessionToken(rawToken);
-    const user = await storage.getSessionUser(tokenHash);
-    if (user) {
-      req.user = user;
-      req.sessionTokenHash = tokenHash;
-    } else {
-      req.user = null;
-      req.sessionTokenHash = null;
+    if (req.user && req.user.status !== 'approved') {
+      const code =
+        req.user.status === 'suspended'
+          ? 'ACCOUNT_SUSPENDED'
+          : 'ACCOUNT_PENDING';
+      const error =
+        req.user.status === 'suspended'
+          ? 'Your account access has been suspended by an administrator.'
+          : 'Your account is pending administrator approval.';
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      recordAuthActivitySafe(storage, req, 'access_blocked', 403, {
+        userId: req.user.id,
+        username: req.user.username,
+        metadata: { reason: code, status: req.user.status },
+      });
+      res.status(403).json({
+        error,
+        code,
+        status: req.user.status,
+      });
+      return;
     }
+
+    const origin = classifyRequestOrigin(req);
+    if (origin.accessContext === 'remote' && !req.user) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      recordAuthActivitySafe(storage, req, 'access_blocked', 401, {
+        userId: null,
+        username: null,
+        metadata: { reason: 'AUTH_REQUIRED', accessContext: origin.accessContext },
+      });
+      res.status(401).json({
+        error: 'Authentication required for remote access.',
+        code: 'AUTH_REQUIRED',
+      });
+      return;
+    }
+
     next();
-  });
+  };
 }
 
 export interface AuthRouterDeps {
   storage: StorageAdapter;
+  config?: AppConfig;
 }
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
   const { storage } = deps;
+  const config = deps.config ?? defaultConfig;
+
+  const authRateLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { xForwardedForHeader: false, trustProxy: false },
+    keyGenerator: (req) => getRateLimitClientKey(req),
+    handler: (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      const eventType: ActivityEventType = req.path.includes('register')
+        ? 'register_rejected'
+        : 'login_rejected';
+      recordAuthActivitySafe(storage, req, eventType, 429, {
+        metadata: { reason: 'RATE_LIMITED' },
+      });
+      res.status(429).json({
+        error:
+          'Too many authentication attempts. Please wait 15 minutes and try again.',
+        code: 'RATE_LIMITED',
+      });
+    },
+  });
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     next();
   });
 
@@ -130,6 +254,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/register',
+    authRateLimiter,
     asyncHandler(async (req, res) => {
       const rawUsername =
         typeof req.body?.username === 'string' ? req.body.username : '';
@@ -144,8 +269,24 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         return;
       }
 
+      if (isConfiguredAdminUsername(username, config)) {
+        recordAuthActivitySafe(storage, req, 'register_rejected', 409, {
+          username,
+          metadata: { reason: 'username_taken' },
+        });
+        res.status(409).json({
+          error: 'That username is already taken.',
+          code: 'USERNAME_TAKEN',
+        });
+        return;
+      }
+
       const existing = await storage.getUserByUsername(username);
       if (existing) {
+        recordAuthActivitySafe(storage, req, 'register_rejected', 409, {
+          username,
+          metadata: { reason: 'username_taken' },
+        });
         res.status(409).json({
           error: `Username "${existing.username}" is already taken.`,
           code: 'USERNAME_TAKEN',
@@ -153,12 +294,37 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         return;
       }
 
+      const pendingCount = await storage.countPendingUsers();
+      if (pendingCount >= config.maxPendingUsers) {
+        recordAuthActivitySafe(storage, req, 'register_rejected', 429, {
+          username,
+          metadata: {
+            reason: 'waitlist_full',
+            pendingCount,
+            maxPendingUsers: config.maxPendingUsers,
+          },
+        });
+        res.status(429).json({
+          error:
+            'The access waitlist is currently full. Please contact the administrator or try again later.',
+          code: 'WAITLIST_FULL',
+        });
+        return;
+      }
+
       let user: UserAccount;
       try {
-        user = await storage.createUser(username);
+        user = await storage.createUser(username, {
+          role: 'user',
+          status: 'pending',
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : '';
         if (message.toLowerCase().includes('unique')) {
+          recordAuthActivitySafe(storage, req, 'register_rejected', 409, {
+            username,
+            metadata: { reason: 'username_taken' },
+          });
           res.status(409).json({
             error: 'That username is already taken.',
             code: 'USERNAME_TAKEN',
@@ -180,6 +346,12 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       });
 
       setSessionCookie(req, res, rawToken);
+      recordAuthActivitySafe(storage, req, 'register', 201, {
+        userId: user.id,
+        username: user.username,
+        metadata: { role: user.role, status: user.status },
+      });
+
       const payload: AuthSessionResponse = {
         authenticated: true,
         user,
@@ -190,9 +362,13 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/login',
+    authRateLimiter,
     asyncHandler(async (req, res) => {
       const rawUsername =
         typeof req.body?.username === 'string' ? req.body.username : '';
+      const rawAdminSecret =
+        typeof req.body?.adminSecret === 'string' ? req.body.adminSecret : '';
+      const hasAdminSecret = rawAdminSecret.length > 0;
       const username = normalizeUsername(rawUsername);
 
       if (!isValidUsername(username)) {
@@ -204,11 +380,70 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         return;
       }
 
+      const isAdminCandidate = isConfiguredAdminUsername(username, config);
+      const hasConfiguredSecret = config.adminSecret.trim().length > 0;
+
+      // Always execute constant-time HMAC comparison on every login path to prevent enumeration
+      let adminSecretMatches = false;
+      if (isAdminCandidate && hasConfiguredSecret) {
+        adminSecretMatches = timingSafeSecretEquals(
+          rawAdminSecret,
+          config.adminSecret,
+        );
+      } else {
+        constantTimeSecretDummyCheck(rawAdminSecret);
+      }
+
+      if (isAdminCandidate) {
+        if (!hasConfiguredSecret || !adminSecretMatches) {
+          recordAuthActivitySafe(storage, req, 'login_rejected', 401, {
+            userId: null,
+            username,
+            metadata: { reason: 'invalid_credentials' },
+          });
+          res.status(401).json({
+            error: 'Invalid credentials.',
+            code: 'INVALID_CREDENTIALS',
+          });
+          return;
+        }
+
+        const user = await storage.upsertAdminUser(config.adminUsername);
+        const rawToken = crypto.randomBytes(32).toString('base64url');
+        const tokenHash = hashSessionToken(rawToken);
+        const expiresAt = new Date(
+          Date.now() + SESSION_TTL_SECONDS * 1000,
+        ).toISOString();
+        await storage.createSession({
+          tokenHash,
+          userId: user.id,
+          expiresAt,
+        });
+
+        setSessionCookie(req, res, rawToken);
+        recordAuthActivitySafe(storage, req, 'login', 200, {
+          userId: user.id,
+          username: user.username,
+          metadata: { role: user.role, status: user.status },
+        });
+        const payload: AuthSessionResponse = {
+          authenticated: true,
+          user,
+        };
+        res.status(200).json(payload);
+        return;
+      }
+
       const existing = await storage.getUserByUsername(username);
-      if (!existing) {
-        res.status(404).json({
-          error: `No account found for "${username}".`,
-          code: 'USER_NOT_FOUND',
+      if (!existing || hasAdminSecret) {
+        recordAuthActivitySafe(storage, req, 'login_rejected', 401, {
+          userId: existing?.id ?? null,
+          username,
+          metadata: { reason: 'invalid_credentials' },
+        });
+        res.status(401).json({
+          error: 'Invalid credentials.',
+          code: 'INVALID_CREDENTIALS',
         });
         return;
       }
@@ -228,6 +463,11 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       });
 
       setSessionCookie(req, res, rawToken);
+      recordAuthActivitySafe(storage, req, 'login', 200, {
+        userId: user.id,
+        username: user.username,
+        metadata: { role: user.role, status: user.status },
+      });
       const payload: AuthSessionResponse = {
         authenticated: true,
         user,
@@ -239,6 +479,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
   router.post(
     '/logout',
     asyncHandler(async (req, res) => {
+      const priorUser = req.user ?? null;
       if (req.sessionTokenHash) {
         await storage.deleteSession(req.sessionTokenHash);
       } else {
@@ -252,6 +493,10 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       }
 
       clearSessionCookie(req, res);
+      recordAuthActivitySafe(storage, req, 'logout', 200, {
+        userId: priorUser?.id ?? null,
+        username: priorUser?.username ?? null,
+      });
       const payload: AuthSessionResponse = {
         authenticated: false,
         user: null,

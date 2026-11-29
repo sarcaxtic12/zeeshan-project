@@ -10,9 +10,15 @@ export function isValidUsername(raw: string): boolean {
   return USERNAME_REGEX.test(normalizeUsername(raw));
 }
 
+export type UserRole = 'admin' | 'user';
+
+export type UserStatus = 'approved' | 'pending' | 'suspended';
+
 export interface UserAccount {
   id: string;
   username: string;
+  role: UserRole;
+  status: UserStatus;
   createdAt: string;
   lastLoginAt: string;
 }
@@ -20,6 +26,54 @@ export interface UserAccount {
 export interface AuthSessionResponse {
   authenticated: boolean;
   user: UserAccount | null;
+}
+
+export interface AdminUserSummary extends UserAccount {
+  activeSessionCount: number;
+}
+
+export interface AdminUsersResponse {
+  users: AdminUserSummary[];
+  pendingCount: number;
+  maxPendingUsers: number;
+}
+
+export type ActivityEventType =
+  | 'register'
+  | 'register_rejected'
+  | 'login'
+  | 'login_rejected'
+  | 'logout'
+  | 'unlock_success'
+  | 'unlock_rejected'
+  | 'access_blocked'
+  | 'admin_approve'
+  | 'admin_suspend'
+  | 'admin_force_logout'
+  | 'admin_delete_user'
+  | 'chat_request'
+  | 'portfolio_mutation'
+  | 'watchlist_mutation'
+  | 'settings_mutation'
+  | 'alert_mutation';
+
+export interface ActivityLogEntry {
+  id: number;
+  createdAt: string;
+  eventType: ActivityEventType | string;
+  userId: string | null;
+  username: string | null;
+  ip: string | null;
+  route: string | null;
+  statusCode: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface AdminActivityLogsResponse {
+  logs: ActivityLogEntry[];
+  total: number;
+  retentionDays: number;
+  maxRows: number;
 }
 
 export type ThemeMode = 'daylight' | 'twilight' | 'system';
@@ -181,6 +235,8 @@ export interface AlertEvent {
 export interface UnlockStatus {
   gateEnabled: boolean;
   unlocked: boolean;
+  bypassedOnLan?: boolean;
+  accessContext?: 'lan' | 'remote';
 }
 
 export type GeminiQuotaBucket =

@@ -1,8 +1,8 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.5.1` (auto-bumped by CI/CD on every push to `master`)
+> **Current App Version:** `v0.5.2` (auto-bumped by CI/CD on every push to `master`)
 > **Last Updated:** `2026-11-28`
-> **Handbook facts last verified against code:** `2026-11-28` (`v0.5.1`)
+> **Handbook facts last verified against code:** `2026-11-28` (`v0.5.2` + Tailscale Funnel gate, waitlist auth & `/admin` console)
 > **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
 
@@ -44,7 +44,7 @@ Read these three mandatory rules and the operating sub-sections **before** touch
 3. **NEVER VIOLATE THESE HARD PROJECT INVARIANTS:**
    - **$0/month Operational Budget:** Free data feeds only (Yahoo Finance v8, Bank of Canada Valet FX, SEC EDGAR, Google News RSS, PR Newswire RSS) + Gemini API Free Tier only. Never add paid APIs or cloud databases.
    - **Strict Zero-Fake-Data Policy:** Zero synthetic OHLCV generators, zero mock quotes, zero fake news headlines, zero fake analysts, zero fake Congress trades. If a live feed fails, fall back strictly to real cached SQLite data marked `provenance: 'cached'` or honestly display `unavailable` / `—`.
-   - **Username-Only Local Accounts (Zero Auth-Provider Bloat):** Local username-only accounts stored in SQLite (`users`, `user_sessions`) with DB-backed `HttpOnly` `meridian_session` cookies and per-user `user_id` scoping (`DEFAULT_USER_ID = 'default'` fallback for unauthenticated API/Discord/smoke callers). Still $0/month, zero passwords, zero JWTs, and no Postgres/Redis/Docker-compose bloat — one SQLite WAL file (`./data/meridian.db`) + optional single-passphrase gate (`SERVER_ACCESS_TOKEN`).
+   - **Local SQLite Auth & Remote Access Gate (Zero Auth-Provider Bloat):** Local username-only waitlist accounts stored in SQLite (`users` with `role`/`status`, `user_sessions`, `activity_logs`) with env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, DB-backed `HttpOnly` `meridian_session` cookies, per-user `user_id` scoping (`DEFAULT_USER_ID = 'default'` fallback for unauthenticated localhost/LAN API/Discord/smoke callers), and a remote-only `SERVER_ACCESS_TOKEN` passphrase gate for public Tailscale Funnel (bypassed on direct RFC-1918 LAN & direct loopback). Still $0/month, zero regular-user passwords, zero JWTs, and no Postgres/Redis/Docker-compose bloat — one SQLite WAL file (`./data/meridian.db`).
    - **Flat 2D Pill UI (Zero Liquid Glass Bloat):** The old `engine/liquidGlass` (blur, specular rims, JS springs, droplet morphing, ambient mist canvas) was **intentionally deleted** because it caused stutter, overlap, and toggle glitches. Keep all UI primitives flat 2D, pill-shaped, fast, zero `backdrop-filter`, zero JS physics loops.
    - **Ubuntu Laptop Coexistence:** `labserver` runs other services (notably `pihole-FTL` on ports `53/80/443`, Docker, Samba). Keep Meridian strictly on port `4100` (never `80/443/4422`), capped at `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, `--max-old-space-size=256`.
    - **Never Commit Secrets:** Never write API keys, tokens, or passwords into `AI_PROJECT_HANDBOOK.md` or any tracked file. `.env` is gitignored.
@@ -128,7 +128,7 @@ Root uses npm workspaces (`package.json`, Node `>= 22.0.0`, npm `>= 10.0.0`):
 | `apps/backend/` | `@meridian/backend` | Express REST API, WebSocket/SSE hub, `node:sqlite` WAL storage, in-memory cache, free market/FX/RSS/SEC adapters, 3-stage Critical News Funnel, Gemini quota governor & Research AI chat, optional Discord bot, backfill/backup CLI scripts. |
 | `apps/web/` | `@meridian/web` | React 18 + Vite 6 + Tailwind CSS + `vite-plugin-pwa` frontend. Flat 2D pill-shaped UI, dual USD/CAD pricing, interactive SVG charts, Bubble Market Map, Research AI slide-over sheet, Command Palette (`Ctrl/Cmd+K`). |
 | `scripts/` | — | `auto-version.mjs` (automatic semantic versioner for CI/CD), `smoke.mjs` (E2E backend smoke test), `quickstart.mjs`. |
-| `ops/` | — | `deploy-ubuntu.sh` (idempotent Ubuntu build/backup/systemd reload script), `setup-tailscale-remote.sh` (idempotent private Tailscale Serve `:8443` HTTPS, UFW `tailscale0`, & 24/7 laptop power-hardening script), `meridian.service` (systemd unit with coexistence resource caps), `setup-github-runner.sh` (GitHub self-hosted runner + scoped sudoers bootstrap), `ecosystem.config.cjs`, `install-windows-task.ps1`. |
+| `ops/` | — | `deploy-ubuntu.sh` (idempotent Ubuntu build/backup/systemd reload script), `setup-tailscale-remote.sh` (idempotent Tailscale HTTPS setup — default private Serve `:8443` with Funnel OFF, or opt-in `--funnel` on `:8443`/`:10000` guarded by `SERVER_ACCESS_TOKEN` — plus UFW `tailscale0` & 24/7 laptop power-hardening), `meridian.service` (systemd unit with coexistence resource caps), `setup-github-runner.sh` (GitHub self-hosted runner + scoped sudoers bootstrap), `ecosystem.config.cjs`, `install-windows-task.ps1`. |
 | `.github/workflows/` | — | `ci.yml` — full 3-stage CI/CD pipeline (`ci` → `release` auto-version → `deploy` on `labserver`). |
 
 ---
@@ -153,7 +153,7 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
   - `entity-graph.json`: 57 C-suite executives (e.g., Jensen Huang → NVDA), 13 supply-chain nodes (TSMC, ASML, CoWoS, SK Hynix, Foxconn), 17 products, 12 regulatory/macro nodes. Powers Command Palette executive search and News Stage-1 local entity scoring.
   - `tickers.json` (tracked equity profiles + `^GSPC` benchmark), `funds.json` (13F institutional fund CIKs), `macro-symbols.json` (SPX, IXIC, DJI, TSX, US10Y, VIX, GOLD, WTI, DXY, BTC), `macro-calendar.json` (FOMC/CPI/macro event dates).
 - **Type modules (`packages/shared/src/types/*.ts`)**:
-  `market.ts`, `news.ts`, `smartMoney.ts`, `chat.ts`, `user.ts` (`AppSettings`, `ServerHealthMetrics`, `GeminiQuotaStatus`, `PortfolioSummary`, `WatchlistItem`, `AlertRule`, `AlertEvent`, `CustomWatchTopic`, `NoiseBlocklistEntry`), `ws.ts` (`WsServerMessage`, `WsClientMessage`, `StateSyncDomain`), `uiProps.ts`, `calendar.ts`.
+  `market.ts`, `news.ts`, `smartMoney.ts`, `chat.ts`, `user.ts` (`UserRole`, `UserStatus`, `UserAccount`, `AuthSessionResponse`, `UnlockStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, `AppSettings`, `ServerHealthMetrics`, `GeminiQuotaStatus`, `PortfolioSummary`, `WatchlistItem`, `AlertRule`, `AlertEvent`, `CustomWatchTopic`, `NoiseBlocklistEntry`), `ws.ts` (`WsServerMessage`, `WsClientMessage`, `StateSyncDomain`), `uiProps.ts`, `calendar.ts`.
 
 ---
 
@@ -162,20 +162,22 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
 ### 4.1 Startup Lifecycle (`apps/backend/src/index.ts` & `apps/backend/src/app.ts`)
 1. `config.ts` loads `.env` (from repo root and cwd) into typed `AppConfig` via `loadConfig()`.
 2. `createApp({ config })` initializes:
-   - `SqliteStorage(config.sqlitePath)` → `.init()` (WAL mode, creates all 25 tables, non-destructively migrates legacy V2 user-owned tables via `migrateUserOwnedTables()`, drops deprecated V1 tables, seeds defaults).
+   - `SqliteStorage(config.sqlitePath)` → `.init()` (WAL mode, creates all **26** tables incl. `activity_logs`, non-destructively adds `users.role` / `users.status` preserving existing users as `'approved'`, runs `storage.syncConfiguredAdmin(cfg.adminUsername)`, migrates legacy V2 user-owned tables via `migrateUserOwnedTables()`, drops deprecated V1 tables, seeds defaults).
    - `MemoryCache` (`storage/cache.ts`).
    - `RealtimeHub` (`realtime/hub.ts`) with `WebSocketServer({ noServer: true })`.
    - `GeminiQuotaGovernor` (`ai/quotaGovernor.ts`).
    - External adapters: Market (Yahoo v8 + optional Finnhub), FX (Bank of Canada Valet → Open ER → Yahoo FX), News (Google News RSS + PR Newswire RSS + optional Finnhub + StockTwits social sentiment), SEC EDGAR (rate-limited to <= 10 req/s).
    - Services: `OwnerStateService`, `MarketService`, `CalendarService`, `NewsService`, `TriagePipeline`, `SmartMoneyService`, `ChatService`, `DiscordBotService`.
-   - Express middleware: `trust proxy: 'loopback'` (so `req.secure` / `X-Forwarded-Proto` is trusted ONLY from local loopback proxies like Tailscale Serve, never spoofable by direct LAN clients), `helmet` (`hsts: false`, `crossOriginOpenerPolicy: false`, `crossOriginResourcePolicy: false`, `contentSecurityPolicy: false` so HTTP LAN & mobile Chrome work cleanly without forced HTTPS), `cors` (`isOriginAllowed` allows `localhost`, `127.0.0.1`, RFC-1918 private LAN IPs `10.x.x.x` / `192.168.x.x` / `172.16-31.x.x`, `.local`/`.lan`/`.home`, exact `PUBLIC_BASE_URL` origin, and HTTPS-only `https://*.ts.net`), `express.json`, rate limiting, optional `createAccessGateMiddleware(cfg)` (ONLY active when `SERVER_ACCESS_TOKEN` is set!), `Cache-Control: no-store` on `/api/auth/*` and `/api/unlock/*`, and `Cache-Control: no-cache` on `sw.js`, `registerSW.js`, `manifest.webmanifest`, and SPA fallback `index.html`.
-   - Mounts all REST routers + `/api/health` + `/api/stream` (SSE) + static `apps/web/dist` SPA fallback (when `SERVE_STATIC_WEB !== 'false'`).
-3. `index.ts` attaches HTTP `upgrade` handler strictly for pathname `/ws` with `isOriginAllowed()` origin validation (`403 Forbidden` on disallowed `Origin`), binds `server.listen(config.port, config.host)`, starts optional Discord bot (non-blocking), calls `created.bootstrap()` (seeds initial quotes, macro, news, SEC feeds), and launches `created.startSchedulers()`.
+   - Security utilities (`apps/backend/src/utils/security.ts`): socket-anchored `classifyRequestOrigin()` (classifying direct RFC-1918 LAN & direct loopback as `'lan'` vs Tailscale Funnel / proxied loopback / external IPs as `'remote'`, immune to `X-Forwarded-*` spoofing), `getRateLimitClientKey()` (IPv4-mapped normalization + IPv6 `/56` subnet masking), `timingSafeSecretEquals()` (process-random HMAC-SHA256 + `crypto.timingSafeEqual` + 512-char cap), `constantTimeSecretDummyCheck()`, `isConfiguredAdminUsername()`, `parseCookies()`.
+   - Express middleware: `trust proxy: 'loopback'`, `helmet` (`hsts: false`, `crossOriginOpenerPolicy: false`, `crossOriginResourcePolicy: false`, `contentSecurityPolicy: false`), `cors` (`isOriginAllowed` allows `localhost`, `127.0.0.1`, RFC-1918 private LAN IPs, `.local`/`.lan`/`.home`, exact `PUBLIC_BASE_URL` origin, and HTTPS-only `https://*.ts.net`), `express.json`, global `/api` rate limiting (600 req/min) plus tight `/56`-masked limiters on `/api/unlock` (`10` failed / `15 min`) and `/api/auth/*` (`20` / `15 min`), `createAccessGateMiddleware(cfg)` (active on remote/Funnel requests when `SERVER_ACCESS_TOKEN` is set; bypassed on direct LAN/loopback), `createSessionMiddleware(storage)`, `createApprovalGateMiddleware(storage, cfg)` (blocks `pending`/`suspended` sessions with `403 ACCOUNT_PENDING` / `ACCOUNT_SUSPENDED` and remote unauthenticated API callers with `401 AUTH_REQUIRED`), `Cache-Control: no-store` on `/api/auth/*`, `/api/unlock/*`, and `/api/admin/*`, and `Cache-Control: no-cache` on `sw.js`, `registerSW.js`, `manifest.webmanifest`, and SPA fallback `index.html`.
+   - Mounts all REST routers (incl. `/api/admin`) + `/api/health` + `/api/stream` (SSE) + static `apps/web/dist` SPA fallback (when `SERVE_STATIC_WEB !== 'false'`).
+3. `index.ts` attaches HTTP `upgrade` handler strictly for pathname `/ws`, calling `authorizeWebSocketUpgrade()` (origin check via `isOriginAllowed()`, socket-anchored remote unlock gate, session & approval status verification — `403` on bad origin/pending/suspended, `401` on remote locked/unauthenticated), binds `server.listen(config.port, config.host)`, starts optional Discord bot (non-blocking), calls `created.bootstrap()` (seeds initial quotes, macro, news, SEC feeds), and launches `created.startSchedulers()`.
 4. Graceful shutdown on `SIGINT` / `SIGTERM`: stops scheduler, closes WS/Discord/SQLite cleanly with a 3s force-exit timeout.
 
 ### 4.2 Environment Variables (`apps/backend/src/config.ts`)
 Never commit `.env`. Key variables:
-- **Core Server:** `NODE_ENV` (`production` on `labserver`), `HOST` (`0.0.0.0` on `labserver`, default `127.0.0.1`), `PORT` (`4100` on `labserver`, `4000` in local Windows `.env`), `SERVE_STATIC_WEB` (`true`), `SQLITE_PATH` (`./data/meridian.db`), `CORS_ORIGIN`, `PUBLIC_BASE_URL` (optional Tailscale HTTPS URL for Discord deep links), `SERVER_ACCESS_TOKEN` (optional single-passphrase gate).
+- **Core Server:** `NODE_ENV` (`production` on `labserver`), `HOST` (`0.0.0.0` on `labserver`, default `127.0.0.1`), `PORT` (`4100` on `labserver`, `4000` in local Windows `.env`), `SERVE_STATIC_WEB` (`true`), `SQLITE_PATH` (`./data/meridian.db`), `CORS_ORIGIN`, `PUBLIC_BASE_URL` (optional Tailscale HTTPS URL for Discord deep links).
+- **Remote Access Gate, Admin & Activity Logs:** `SERVER_ACCESS_TOKEN` (remote-only passphrase gate for Tailscale Funnel; bypassed on direct RFC-1918 LAN & direct loopback), `ADMIN_USERNAME` (env-configured admin username, auto-promoted to `role: 'admin', status: 'approved'`), `ADMIN_SECRET` (timing-safe secret required when signing in as `ADMIN_USERNAME`), `MAX_PENDING_USERS` (waitlist cap, default `25`), `ACTIVITY_LOG_MAX_ROWS` (default `5000`), `ACTIVITY_LOG_RETENTION_DAYS` (default `30`).
 - **Gemini AI Free Tier:** `GEMINI_API_KEY` (if blank, AI chat & Stage-2 Gemini triage degrade gracefully without faking output), `GEMINI_TRIAGE_MODEL` (default `gemini-2.5-flash-lite`), `GEMINI_CHAT_MODEL` / `GEMINI_MODEL_FAST` (default `gemini-2.5-flash`), `GEMINI_MODEL_DEEP`, `GEMINI_DAILY_CAP_TRIAGE` (default `400`), `GEMINI_DAILY_CAP_CHAT` (default `150`), `GEMINI_MAX_RPM` (default `10`).
 - **Optional Free Feeds:** `SEC_EDGAR_USER_AGENT` (required by SEC EDGAR polite-access policy, e.g. `Name email@domain.com`), `FINNHUB_API_KEY` (optional free supplement).
 - **Optional 2-Way Discord Sentinel Bot:** `DISCORD_BOT_TOKEN` (bot stays completely disabled if blank), `DISCORD_GUILD_ID`, `DISCORD_OWNER_USER_ID`, `DISCORD_CHANNEL_CRITICAL`, `DISCORD_CHANNEL_WATCHLIST`, `DISCORD_CHANNEL_FILINGS`, `DISCORD_CHANNEL_HEALTH`.
@@ -184,8 +186,8 @@ Never commit `.env`. Key variables:
 Uses Node 22+ built-in `node:sqlite` (`DatabaseSync`) with PRAGMAs:
 `journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `temp_store = MEMORY`, `busy_timeout = 5000`, `cache_size = -16000` (~16 MB cap).
 
-All **25 tables** (verified via command in **§11**):
-- **Auth & Sessions:** `users` (`id`, `username COLLATE NOCASE`, `created_at`, `last_login_at`), `user_sessions` (`token_hash`, `user_id` FK `ON DELETE CASCADE`, `expires_at`, `last_seen_at`)
+All **26 tables** (verified via command in **§11**):
+- **Auth, Sessions & Activity Audit:** `users` (`id`, `username COLLATE NOCASE`, `role` `'admin'|'user'`, `status` `'approved'|'pending'|'suspended'`, `created_at`, `last_login_at`), `user_sessions` (`token_hash`, `user_id` FK `ON DELETE CASCADE`, `created_at`, `expires_at`, `last_seen_at`), `activity_logs` (`id INTEGER PRIMARY KEY AUTOINCREMENT`, `created_at`, `event_type`, `user_id`, `username`, `ip`, `route`, `status_code`, `metadata_json`, indexed on `(created_at DESC)`, `(user_id, created_at DESC)`, `(event_type, created_at DESC)`)
 - **Market & FX:** `companies`, `ohlcv_daily`, `quotes`, `fx_rates`, `macro_quotes`, `calendar_events`
 - **News & Critical Triage:** `news_articles`, `sentiment_snapshots`, `news_triage_log`, `alert_cooldowns`, `noise_blocklist`, `feed_etag_cache`
 - **Smart Money (SEC EDGAR):** `funds`, `institutional_holdings`, `insider_trades`, `sec_8k_events`
@@ -194,9 +196,11 @@ All **25 tables** (verified via command in **§11**):
 
 Key storage methods to know when debugging:
 - `migrateUserOwnedTables()`: Non-destructively migrates pre-existing single-owner V2 databases (without `user_id`) under `DEFAULT_USER_ID = 'default'` inside an atomic transaction.
-- `createUser(username)`: Atomically creates a user row (`usr_<uuid12>`) and seeds `DEFAULT_APP_SETTINGS` + `TOP_12_BELLWETHERS` watchlist for that `user_id`.
+- `createUser(username, opts?)` & `syncConfiguredAdmin(adminUsername)`: Atomically creates a user row (`usr_<uuid12>`, defaulting to `role: 'user', status: 'pending'`) and seeds `DEFAULT_APP_SETTINGS` + `TOP_12_BELLWETHERS`; `syncConfiguredAdmin` promotes any pre-existing configured admin user non-destructively to `role: 'admin', status: 'approved'`.
+- `upsertAdminUser`, `countPendingUsers`, `listUsersWithSessionCounts`, `updateUserStatus`, `deleteUserSessions`, `deleteUserAndData`: Admin user/waitlist lifecycle operations.
+- `recordActivityLog` & `pruneActivityLogs(maxRows, retentionDays)`: Records sanitized audit events (strips `secret`/`token`/`passphrase`/`password`/`authorization`/`cookie` keys, caps metadata `<= 1024` bytes), auto-prunes every 25 inserts, and uses O(log N) chunked cutoff pruning inside `runNightlyMaintenance()` (default cap `5,000` rows / `30` days).
 - `createHotBackup()`: Executes atomic `VACUUM INTO` into `./data/backups/` without locking readers.
-- `runNightlyMaintenance()`: Prunes stale caches/logs, deletes expired `user_sessions`, and checkpoints WAL.
+- `runNightlyMaintenance()`: Prunes stale caches/logs (incl. `activity_logs`), deletes expired `user_sessions`, and checkpoints WAL.
 - `DEFAULT_NOISE_BLOCKLIST`: Pre-seeded clickbait/spam domains (`fool.com`, `zacks.com`, `investorplace.com`, `tipranks.com`, `benzinga.com/opinion`) and title regexes (`should you buy`, `jim cramer says`, etc.).
 
 ### 4.4 Data Adapters & Pipelines (`apps/backend/src/adapters/` & `pipelines/`)
@@ -232,12 +236,13 @@ Base URL: same-origin in production (`http://10.0.0.180:4100`).
 | `routes/macro.ts` | `/api/macro` | `GET /` *(global macro pulse + live USD/CAD FX)* |
 | `routes/calendar.ts` | `/api/calendar` | `GET /` *(upcoming earnings & macro countdown events)* |
 | `routes/news.ts` | `/api` | `GET /news`, `GET /news/counts`, `GET /news/sentiment/:symbol`, `GET /sentiment/:symbol`, `GET /news/:id` |
-| `routes/triage.ts` | `/api/triage` | `GET /feed`, `POST /:id/feedback` *(helpful / noise — trains `noise_blocklist`!)*, `POST /test-discord` |
+| `routes/triage.ts` | `/api/triage` | `GET /feed`, `POST /:id/feedback` *(actions: `useful` / `false_alarm` / `mute_6h` — trains `noise_blocklist`!)*, `POST /test-discord` |
 | `routes/smartMoney.ts` | `/api/smart-money` | `GET /tickers/:symbol`, `GET /8k`, `GET /funds`, `GET /funds/:fundId`, `GET /insiders`, `GET /alerts` |
-| `routes/chat.ts` | `/api/chat` | `POST /stream` *(SSE token/tool/citation stream)*, `POST /suggestions` |
+| `routes/chat.ts` | `/api/chat` | `POST /stream` *(SSE token/tool/citation stream; logs `chat_request`)*, `POST /suggestions` |
 | `routes/search.ts` | `/api/search` | `GET /?q=...` *(tickers, executives, funds, custom watch topics)* |
-| `routes/auth.ts` | `/api/auth` | `GET /me`, `POST /register`, `POST /login`, `POST /logout` *(username-only local SQLite accounts + `HttpOnly` `meridian_session` cookie)* |
-| `routes/owner.ts` | `/api` | `GET /unlock/status`, `POST /unlock`, `POST /unlock/logout`, `GET /settings`, `PUT /settings`, `GET /watchlist`, `PUT /watchlist`, `POST /watchlist/add-custom`, `DELETE /watchlist/:symbol`, `GET /portfolio`, `PUT /portfolio/:symbol`, `DELETE /portfolio/:symbol`, `GET /topics`, `POST /topics`, `DELETE /topics/:id`, `GET /noise-blocklist`, `POST /noise-blocklist`, `DELETE /noise-blocklist/:id`, `GET /alerts`, `POST /alerts`, `DELETE /alerts/:id`, `POST /alerts/:id/read` *(per-user `req.user?.id ?? 'default'` scoping)* |
+| `routes/auth.ts` | `/api/auth` | `GET /me`, `POST /register` *(waitlist `status: 'pending'`, `429 WAITLIST_FULL` cap)*, `POST /login` *(username-only for users, timing-safe `adminSecret` for `ADMIN_USERNAME`, uniform `401 INVALID_CREDENTIALS`)*, `POST /logout` *(`HttpOnly` `meridian_session` cookie, `20 / 15 min` rate limit, `Cache-Control: no-store`)* |
+| `routes/admin.ts` | `/api/admin` | `GET /users`, `POST /users/:id/approve`, `POST /users/:id/suspend` *(self-protected, revokes sessions)*, `POST /users/:id/force-logout`, `DELETE /users/:id` *(self-protected, atomic delete)*, `GET /logs` *(`eventType`, `username`, `limit`, `offset`; admin-only `401 AUTH_REQUIRED` / `403 ADMIN_REQUIRED`, `Cache-Control: no-store`)* |
+| `routes/owner.ts` | `/api` | `GET /unlock/status` *(reports `gateEnabled`, `unlocked`, `bypassedOnLan`, `accessContext`)*, `POST /unlock` *(`10` failed / `15 min` rate limit)*, `POST /unlock/logout`, `GET /settings`, `PUT /settings`, `GET /watchlist`, `PUT /watchlist`, `POST /watchlist/add-custom`, `DELETE /watchlist/:symbol`, `GET /portfolio`, `PUT /portfolio/:symbol`, `DELETE /portfolio/:symbol`, `GET /topics`, `POST /topics`, `DELETE /topics/:id`, `GET /noise-blocklist`, `POST /noise-blocklist`, `DELETE /noise-blocklist/:id`, `GET /alerts`, `POST /alerts`, `DELETE /alerts/:id`, `POST /alerts/:id/read` *(per-user `req.user?.id ?? 'default'` scoping)* |
 
 ### 4.6 Realtime WebSocket (`/ws`) & Event Bus (`apps/backend/src/realtime/hub.ts`)
 Server pushes typed `WsServerMessage` frames (`packages/shared/src/types/ws.ts`):
@@ -275,22 +280,29 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
   - `BubbleMarketMap.tsx`: Deterministic circle-packing solver (`computePackedBubbles`, zero D3, zero overlap) rendering flat 2D circles with `All` / `Watchlist` / `Sector` modes and hover inspection pill (no neighbor-repulsion jitter, no blur).
 
 ### 5.2 Frontend Routes (`apps/web/src/App.tsx`)
-When `useAuth().isAuthenticated` is `false`, `App.tsx` gates the workspace behind **`LoginPage.tsx`** (`apps/web/src/pages/LoginPage.tsx` — flat 2D pill UI with `Log In` / `Create Account` tabs, username-only input, and inline `role="alert"` error handling). Once signed in, the authenticated shell renders:
+`App.tsx` enforces a clean 4-stage Flat 2D gate before rendering the authenticated workspace shell:
+1. `isChecking` → loading spinner.
+2. `isLocked` (`unlockStatus.gateEnabled && !unlockStatus.unlocked`, remote Tailscale Funnel only; bypassed seamlessly on direct LAN/loopback) → **`UnlockPage.tsx`** (`apps/web/src/pages/UnlockPage.tsx` — `#unlock-passphrase-input`, `Unlock Workspace`, `401` / `429 RATE_LIMITED` inline alerts).
+3. `!user` → **`LoginPage.tsx`** (`apps/web/src/pages/LoginPage.tsx` — `Log In` / `Create Account` tabs, username-only input `#username-input`, optional flat 2D `Admin Sign In` toggle revealing `#admin-secret-input`, waitlist notice on signup, neutral `INVALID_CREDENTIALS` / `WAITLIST_FULL` / `RATE_LIMITED` alerts).
+4. `user.status !== 'approved'` → **`AccessStatusPage.tsx`** (`apps/web/src/pages/AccessStatusPage.tsx` — `"Pending Admin Approval"` or `"Access Suspended"` screen with `@username` pill, status `GlassBadge`, `Check Status`, and `Log Out`).
+
+Once unlocked and approved, `AppShell.tsx` (which conditionally appends the `Admin` pill item only when `user.role === 'admin'`) renders:
 
 | Route | Page Component | Key Features |
 |---|---|---|
 | `/` | `MarketOverviewPage.tsx` | Global Macro & Cross-Asset Pulse (with live USD/CAD FX), Live AI Critical Triage Radar, Personal Portfolio & Exposure summary, `BubbleMarketMap` ("Market Cap Bubble Map"), Upcoming Earnings & Macro Countdown Orbs, Tracked Equities table with Universe filter (`Focused` / `Watchlist` / `All`). |
 | `/stock/:symbol` | `StockDetailPage.tsx` | Hero dual-currency price + 52W bounds, `HistoricalChart` (`1D`, `5D`, `1M`, `6M`, `YTD`, `1Y`, `5Y`, `MAX`, Line/Candlestick, SMA 50/200, Drawdowns, deduplicated Catalyst markers, Compare symbols), `PositionCalculator` (Shares/Amount + USD/CAD), Entity Graph watch, tabs (`Overview`, `News`, `SEC 8-K`, `Smart Money`). |
-| `/news` | `NewsPage.tsx` | Live AI Critical Triage Radar (`triage_pending` spinner → `triage_complete` live morphing), severity & catalyst pill filters, raw verified RSS feed, Helpful / Noise feedback buttons that train `noise_blocklist`. |
+| `/news` | `NewsPage.tsx` | Live AI Critical Triage Radar (`triage_pending` spinner → `triage_complete` live morphing), severity & catalyst pill filters, raw verified RSS feed, feedback buttons (`useful` / `false_alarm` / `mute_6h`) that train `noise_blocklist`. |
 | `/portfolio` | `PortfolioPage.tsx` | Local SQLite holdings manager, live client-side dual USD/CAD P&L recalculation via `computePortfolioSummary`, Add/Edit position sheet (`GlassSheet`). |
 | `/smart-money` | `SmartMoneyPage.tsx` | Tabs: `SEC 8-K` material filings, `Insiders` (Form 4 with `clusterOnly` toggle), `13F Funds` directory. |
 | `/funds/:fundId` & `/smart-money/funds/:fundId` | `FundProfilePage.tsx` | Individual 13F institutional fund holdings table & `FundPortfolioChart`. |
 | `/watchlist` | `WatchlistAlertsPage.tsx` | Drag-and-drop (`@dnd-kit`) sortable watchlist, add custom US/TSX tickers, per-stock Discord sensitivity pills (`Siren` / `Normal` / `Silent`), custom Watch Topics, price/catalyst alert rules & unread event inbox. |
 | `/settings` | `SettingsPage.tsx` | Compact `Account` card (`@username` + `Log Out`), live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Light/Dark/System theme cards, Reduce motion toggle, Dual Currency & Chart Preferences, Discord Sentinel Profile & Category toggles + Quiet Hours + Test Alert, Noise Blocklist manager, Ubuntu Server Health & Gemini Quota orbs + Hot SQLite Backup, PWA Install guide, Backend URL override & offline cache clear. |
+| `/admin` | `AdminPage.tsx` | Admin-only console (`user.role === 'admin'`; non-admins redirected to `/`). Summary stat pills (`Total Users`, `Pending X / maxPendingUsers`, `Approved`, `Active Sessions`), `Users` tab (status filters + `Approve`, `Suspend`, `Force Logout`, inline-confirm `Delete` with self-protection), and `Activity Logs` tab (event + username filters, retention badge `Max 5,000 rows · 30d`). |
 
 ### 5.3 Frontend State, Hooks & Formatting Architecture (CRITICAL FOR BUG TRACING!)
 - **`apps/web/src/hooks/useAuth.ts`**:
-  - `useSyncExternalStore` singleton auth store checking `/api/auth/me` (`isChecking` defaults to `false` under `VITEST`), validating usernames with `isValidUsername`/`normalizeUsername`, clearing API cache and reloading per-user stores (`syncPreferencesFromServer`, `reloadWatchlistForUser`, `reloadPortfolioForUser`, `reloadAlertsForUser`) on `login`/`register`, and resetting them on `logout`. Exports `resetAuthForTests()` and `seedAuthForTests()`.
+  - `useSyncExternalStore` singleton auth/gate store tracking `unlockStatus`, `isLocked`, `user`, `isApproved`, `isAdmin`, `isChecking` (`false` under `VITEST`), `isSubmitting`, `error`, `errorCode`. Checks `/api/unlock/status` then `/api/auth/me` on mount, exposes `unlock(passphrase)`, `login(username, adminSecret?)`, `register(username)`, `logout()`, and `refreshSession()`. On logout or global `401`/`403` auth errors (`LOCKED`/`AUTH_REQUIRED`/`ACCOUNT_PENDING`/`ACCOUNT_SUSPENDED`), runs `purgeClientCaches()` and resets per-user stores (`useTheme`, `useWatchlist`, `usePortfolio`, `useAlerts`). Exports `resetAuthForTests()`, `seedAuthForTests()` (defaulting `role: 'user', status: 'approved'`), and `seedUnlockStatusForTests()`.
 - **`apps/web/src/hooks/useTheme.ts`** *(Single Source of Truth for ALL App & Discord Settings)*:
   - Module-level external store subscribed via `useSyncExternalStore`, persisted to `localStorage` (`meridian:theme`, `meridian:primaryCurrency`, `meridian:appSettings`) and synced with `/api/settings`.
   - **CRITICAL DESIGN:**
@@ -313,13 +325,13 @@ When `useAuth().isAuthenticated` is `false`, `App.tsx` gates the workspace behin
 - **`apps/web/src/hooks/usePwaInstall.ts`**:
   - Tracks standalone PWA display mode and captures `beforeinstallprompt` for the install prompt flow in `SettingsPage.tsx`.
 - **`apps/web/src/lib/api.ts`**:
-  - Typed HTTP client (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, `streamChat`) with offline `localStorage` fallback caching (`clearApiCache()`) and optional custom backend URL override (`getApiBaseUrlOverride()`).
+  - Typed HTTP client (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, `streamChat`, plus typed Auth/Unlock/Admin helpers `getUnlockStatus`, `unlockServer`, `loginAccount`, `getAdminUsers`, `approveAdminUser`, `suspendAdminUser`, `forceLogoutAdminUser`, `deleteAdminUser`, `getAdminActivityLogs`) relying strictly on `credentials: 'include'` (`HttpOnly` cookies, no raw passphrase persisted in `localStorage`), with offline `localStorage` fallback caching (`clearApiCache()`, `purgeClientCaches()` which also deletes Workbox `meridian-v2-api-cache`), global `registerAuthErrorHandler()` (`401`/`403` lockout/pending/suspended handling), and optional custom backend URL override (`getApiBaseUrlOverride()`).
 - **`apps/web/src/lib/format.ts`**:
   - Cached `Intl.NumberFormat` currency/percentage/number formatters and USD↔CAD formatting helpers (`convertUsdToCad`, `DataProvenance` display).
 - **`apps/web/src/lib/contextBus.tsx`**:
-  - Tracks current screen context (`route`, `activeSymbol`, `chartRange`, `quote`, `portfolioSummary`, `quotaRemaining`) and feeds it into `ChatWidget.tsx` so the Research AI always knows what the user is looking at, plus handles citation deep-link navigation.
+  - Tracks current screen context (`route` incl. `/admin`, `activeSymbol`, `chartRange`, `quote`, `portfolioSummary`, `quotaRemaining`) and feeds it into `ChatWidget.tsx` so the Research AI always knows what the user is looking at, plus handles citation deep-link navigation.
 - **PWA Service Worker (`vite-plugin-pwa`, `apps/web/vite.config.ts`):**
-  - Generates `dist/sw.js` precaching built assets, with Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/chat/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** After deploying a new frontend build, an already-open browser tab may briefly serve cached assets from the old Service Worker until reloaded once.
+  - Generates `dist/sw.js` precaching built assets with `navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/]` (never intercepts API/WS navigations with `index.html`), Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock`, `/api/unlock/*`, `/api/admin/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/chat/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`, `statuses: [200]` only, purged on lock/logout/401/403) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** After deploying a new frontend build, an already-open browser tab may briefly serve cached assets from the old Service Worker until reloaded once.
 
 ---
 
@@ -361,7 +373,7 @@ Before modifying integrations, adding packages, or upgrading versions, check the
 | **discord.js v14** | `apps/backend/src/discord/` | Optional 2-way Sentinel bot (`DISCORD_BOT_TOKEN`); Gateway intents & slash command APIs | [Docs](https://discord.js.org/docs) · [Guide](https://discordjs.guide) |
 | **Node `node:sqlite`** | `apps/backend/src/storage/sqlite.ts` | Built-in `DatabaseSync`; check stability status for the Node 22/24 version in use | [Node SQLite Docs](https://nodejs.org/api/sqlite.html) |
 | **vite-plugin-pwa** | `apps/web/vite.config.ts` | Generates `dist/sw.js` Service Worker; check caching/update strategies | [Vite PWA Docs](https://vite-pwa-org.netlify.app) |
-| **Tailscale Serve** | `labserver` optional HTTPS | Optional encrypted off-network PWA access to `http://127.0.0.1:4100` | [Tailscale Serve](https://tailscale.com/kb/1312/serve) |
+| **Tailscale Serve & Funnel** | `labserver` remote HTTPS (`ops/setup-tailscale-remote.sh`) | Private tailnet HTTPS (`serve`, default) or opt-in public VPN-less HTTPS (`funnel` on `:8443`/`:10000`, requires `SERVER_ACCESS_TOKEN` + tailnet `nodeAttrs` `"funnel"`) | [Tailscale Serve](https://tailscale.com/kb/1312/serve) · [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) · [ACL Syntax](https://tailscale.com/kb/1337/acl-syntax) |
 | **GitHub Actions Self-Hosted** | `.github/workflows/ci.yml`, `ops/setup-github-runner.sh` | Runner security & `labserver-meridian` service maintenance | [Self-Hosted Runners](https://docs.github.com/actions/hosting-your-own-runners) |
 
 ### 7.2 Key Package Versions (Verified from `package.json` Files)
@@ -482,6 +494,12 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
     - Proxies both HTTPS REST requests (`X-Forwarded-Proto: https` trusted via `trust proxy: 'loopback'` so `meridian_session` gets `; Secure`) and realtime WebSockets (`wss://.../ws`).
     - `PUBLIC_BASE_URL` is configured in `/home/hyder/meridian/.env`, and UFW rules on `tailscale0` (`8443/tcp`, `4422/tcp`) + `41641/udp` are active without modifying Pi-hole, Samba, LAN `4100`, or Docker rules.
     - **Tailscale Admin Console state:** **MagicDNS** & **HTTPS Certificates** enabled (`login.tailscale.com/admin/dns`), **Key Expiry disabled** on `labserver` (`login.tailscale.com/admin/machines`), and Funnel OFF.
+  - **Optional Public VPN-Less Remote HTTPS via Tailscale Funnel (`--funnel` opt-in, $0/month):**
+    - Run `sudo bash ops/setup-tailscale-remote.sh --funnel --https-port 8443` (allows ONLY `8443` or `10000`, never Pi-hole's `443`).
+    - **Built-in safety guard:** Aborts immediately if `SERVER_ACCESS_TOKEN` is missing or blank in `/home/hyder/meridian/.env`, and warns if `ADMIN_USERNAME` or `ADMIN_SECRET` is unset.
+    - Requires tailnet ACL policy `nodeAttrs` granting `"attr": ["funnel"]` (`https://login.tailscale.com/admin/acls/file`) plus MagicDNS + HTTPS Certificates (`https://login.tailscale.com/admin/dns`). If `tailscale funnel --bg` fails due to missing ACLs, the script prints the exact `nodeAttrs` JSON snippet.
+    - Traffic enters via `tailscaled` over loopback (`127.0.0.1:4100`) with `Tailscale-Funnel-Request: ?1` and `X-Forwarded-Proto: https` (no public inbound TCP UFW port opened). Express classifies proxied loopback requests as `remote` (enforcing `SERVER_ACCESS_TOKEN` unlock + approved session on REST & `/ws`), while direct RFC-1918 LAN clients (`http://10.0.0.180:4100`) remain seamlessly unlocked.
+    - Revert to private tailnet-only Serve at any time by re-running `sudo bash ops/setup-tailscale-remote.sh --https-port 8443` (without `--funnel`).
   - **PWA Install:** Open the remote HTTPS URL (or LAN URL on Android) → browser menu → **Install app** / **Add to Home screen**.
 
 ### 9.5 Quick Server Diagnostics & Operations Commands
@@ -489,9 +507,10 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
 # Check live health & version on labserver
 curl -fsS http://127.0.0.1:4100/api/health
 
-# Check Tailscale & private Serve status (confirm Funnel is NOT enabled)
+# Check Tailscale Serve / Funnel status
 tailscale status
 tailscale serve status
+tailscale funnel status
 
 # Service status & live logs
 systemctl status meridian.service --no-pager
@@ -533,7 +552,7 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 # Always pull latest auto-bumped release commit first
 git pull --ff-only origin master
 
-# Build shared contracts first, then typecheck, build, and run all 101 tests
+# Build shared contracts first, then typecheck, build, and run all 114 tests
 npm run build -w @meridian/shared
 npm run typecheck
 npm run build
@@ -558,10 +577,10 @@ npm run start:server
 Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
 ```
 
-**Test Suites (103 total passing):**
+**Test Suites (114 total passing):**
 - `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (50 tests): `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
-- `@meridian/web` (33 tests): `auth.test.tsx` (4), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (3 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
+- `@meridian/backend` (55 tests): `adminGate.test.ts` (5), `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
+- `@meridian/web` (39 tests): `auth.test.tsx` (7), `admin.test.tsx` (2), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (4 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
 
 ---
 
@@ -582,7 +601,7 @@ gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {nam
 - **Legacy naming kept for import compatibility:** `apps/web/src/__tests__/liquidGlass.test.tsx` and the `apps/web/src/components/glass/Glass*` component names (plus `--glass-*` CSS token aliases) are kept purely to avoid churn; they are flat 2D primitives.
 - **Gemini models & SDK version:** Default model strings (`gemini-2.5-flash-lite`, `gemini-2.5-flash`) and `@google/genai` `^0.14.1` may become outdated or deprecated over time — always verify current model availability and SDK docs online (**§7.1**) before changing AI logic.
 - **Node.js version skew across environments:** `DECISIONS.md` Part I mentions Node `v26` on Windows, CI runs on Node `24`, and `labserver` production runs Node `22.14.0` (`>=22.0.0` in `package.json`). Keep all code compatible with Node 22 LTS.
-- **Planned VPN-less remote access (Option 1):** Current production on `labserver` is private tailnet-only (`Funnel OFF`). A follow-up change is planned to evaluate enabling **Tailscale Funnel + `SERVER_ACCESS_TOKEN` passphrase gate** for VPN-less browser access at $0/month.
+- **Live `labserver` `.env` & Funnel activation:** Code and `ops/setup-tailscale-remote.sh --funnel` support VPN-less Tailscale Funnel + passphrase gate + admin approval, while live `labserver` remains in private Tailscale Serve mode (`Funnel OFF`) until the owner sets `SERVER_ACCESS_TOKEN`, `ADMIN_USERNAME`, and `ADMIN_SECRET` in `/home/hyder/meridian/.env`, adds `"nodeAttrs": [{"target":["autogroup:member"],"attr":["funnel"]}]` in Tailscale Admin ACLs, and runs `sudo bash ops/setup-tailscale-remote.sh --funnel`.
 
 ---
 
@@ -595,11 +614,20 @@ Record notable external documentation checks, API limit verifications, or best-p
 - `2026-11-28` — `Tailscale Serve private HTTPS & key expiry` — `tailscale serve --bg --https=8443 proxies HTTPS + WebSockets cleanly over loopback with X-Forwarded-Proto: https and automated *.ts.net Let's Encrypt certs without conflicting with Pi-hole on :443; MagicDNS + HTTPS Certificates must be enabled in Tailscale DNS admin, Funnel kept OFF, and key expiry disabled on server machines to avoid 180-day lockouts.` — `https://tailscale.com/kb/1312/serve · https://tailscale.com/kb/1028/key-expiry` — `Adopted Tailscale Serve :8443 -> http://127.0.0.1:4100 via ops/setup-tailscale-remote.sh.`
 - `2026-11-28` — `Express trust proxy security` — `Setting trust proxy to 'loopback' trusts X-Forwarded-Proto/For strictly from local proxies (127.0.0.1/::1) and prevents direct LAN clients from spoofing X-Forwarded-Proto: https to trigger Secure cookies over HTTP.` — `https://expressjs.com/en/guide/behind-proxies.html` — `Changed app.set('trust proxy', 1) to 'loopback' and relied strictly on req.secure in auth.ts and owner.ts.`
 - `2026-11-28` — `Ubuntu 24.04 laptop 24/7 power & Wi-Fi reliability` — `systemd-logind drop-in (HandleLidSwitch*=ignore, IdleAction=ignore), masking sleep/suspend/hibernate/hybrid-sleep targets, and modprobe iwlwifi/iwlmvm power-save overrides keep headless Ubuntu laptops awake on AC with lid closed without dropping Wi-Fi.` — `https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html` — `Automated persistent 24/7 power hardening in ops/setup-tailscale-remote.sh.`
+- `2026-11-28` — `Tailscale Funnel headers, ports & ACLs` — `Tailscale Funnel relays strictly support ports 443, 8443, and 10000; requires tailnet policy nodeAttrs granting "funnel" plus MagicDNS & HTTPS Certificates; persists across reboots with --bg; natively proxies HTTP/1.1, HTTP/2, and wss:// WebSockets; and tailscaled forcibly overwrites Tailscale-Funnel-Request: ?1 and X-Forwarded-* on Funnel requests while stripping untrusted input.` — `https://tailscale.com/kb/1223/funnel · https://tailscale.com/kb/1311/tailscale-funnel · https://tailscale.com/kb/1337/acl-syntax · https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go · https://expressjs.com/en/guide/behind-proxies.html` — `Anchored origin classification on unforgeable req.socket.remoteAddress in apps/backend/src/utils/security.ts (bypassing SERVER_ACCESS_TOKEN on direct RFC-1918 LAN & direct loopback, failing closed on Funnel/proxied loopback for both REST and /ws) and added opt-in --funnel (ports 8443/10000 only) to ops/setup-tailscale-remote.sh.`
+- `2026-11-28` — `Express secret comparison, rate limiting & dual LAN/HTTPS cookies` — `crypto.timingSafeEqual throws on mismatched byte lengths, so hashing both inputs to fixed 32-byte HMAC-SHA256 digests avoids length side-channels; rate-limit keys behind trust proxy 'loopback' should normalize ::ffff: and mask IPv6 to /56; browsers reject Secure cookies over plain-HTTP RFC-1918 LAN IPs (disqualifying __Host- prefix) while accepting dynamic secure: req.secure over HTTPS Funnel.` — `https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b · https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html · https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html · https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie · https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts · https://express-rate-limit.mintlify.app/reference/configuration` — `Implemented timingSafeSecretEquals(), /56-masked rate limiters on /api/unlock & /api/auth/*, uniform INVALID_CREDENTIALS anti-enumeration responses, and dynamic secure: req.secure HttpOnly SameSite=Lax cookies.`
+- `2026-11-28` — `SQLite WAL bounded activity logs & Workbox PWA behind auth/unlock gate` — `Standard INTEGER PRIMARY KEY AUTOINCREMENT rowid tables with periodic O(log N) chunked cutoff pruning avoid AFTER INSERT lock amplification and blocking VACUUM on WAL DBs; behind an unlock/approval gate, Workbox needs navigateFallbackDenylist for /^\/api\// and /^\/ws\b/, NetworkOnly on /api/admin/* and /api/unlock, statuses: [200] caching only, server Cache-Control: no-store, and client Cache Storage purge on lock/logout/401/403.` — `https://www.sqlite.org/wal.html · https://www.sqlite.org/pragma.html#pragma_busy_timeout · https://www.sqlite.org/withoutrowid.html · https://vite-pwa-org.netlify.app/workbox/generate-sw.html · https://developer.chrome.com/docs/workbox/modules/workbox-strategies/` — `Added bounded activity_logs table (5,000-row cap / 30d retention pruned in runNightlyMaintenance) and hardened apps/web/vite.config.ts Workbox rules + client cache purging.`
 
 ---
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
+- **`2026-11-28` (`v0.5.1` → next release, Tailscale Funnel gate, waitlist approval & `/admin` console):**
+  - Added shared RBAC/waitlist/activity types in `packages/shared/src/types/user.ts` (`UserRole`, `UserStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, extended `UserAccount` & `UnlockStatus`).
+  - Hardened backend (`apps/backend/src/utils/security.ts`, `storage/sqlite.ts`, `routes/owner.ts`, `routes/auth.ts`, `routes/admin.ts`, `routes/chat.ts`, `app.ts`, `index.ts`, `config.ts`, `.env.example`): socket-anchored LAN vs Funnel origin classification (bypassing `SERVER_ACCESS_TOKEN` on direct RFC-1918 LAN & direct loopback while failing closed on Funnel/proxied requests for both REST and `/ws` upgrades), timing-safe HMAC-SHA256 secret verification, IPv6 `/56`-masked rate limiters on `/api/unlock` & `/api/auth/*`, non-destructive `users.role`/`users.status` migration preserving existing users as `'approved'`, waitlist signup (`pending`, `MAX_PENDING_USERS=25`), env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, `/api/admin/*` router (`GET /users`, `approve`, `suspend`, `force-logout`, `DELETE`, `GET /logs`), and bounded `activity_logs` (26th SQLite table; 5,000-row / 30d O(log N) retention pruning).
+  - Built Flat 2D pill frontend pages & PWA hardening (`apps/web/src/pages/UnlockPage.tsx`, `AccessStatusPage.tsx`, `AdminPage.tsx`, updated `LoginPage.tsx`, `App.tsx`, `AppShell.tsx`, `useAuth.ts`, `lib/api.ts`, `lib/contextBus.tsx`, `vite.config.ts`): 4-stage unlock → login (optional `Admin Sign In` toggle) → waitlist/suspended → workspace gate, admin-only `/admin` route & dock tab, Workbox `navigateFallbackDenylist` + `/api/admin/*` & `/api/unlock` `NetworkOnly` + client cache purge on lock/logout/401/403.
+  - Added explicit opt-in `--funnel` mode to `ops/setup-tailscale-remote.sh` (ports `8443`/`10000` only, aborts unless `SERVER_ACCESS_TOKEN` is set in `.env`, warns if admin vars unset, prints exact `nodeAttrs` ACL instructions on failure, preserves private Serve default and UFW/power coexistence).
+  - Extended `scripts/smoke.mjs` (`activity_logs` table check, `/api/unlock/status`, waitlist `pending` → `403 ACCOUNT_PENDING` → admin login → approve → `200 /api/settings` → `/api/admin/logs`), updated `AGENTS.md` (Trigger #1 — updated invariant #3 for local SQLite waitlist auth, env admin credentials, and remote-only Funnel gate), and updated `AI_PROJECT_HANDBOOK.md` (§0, §2, §3, §4, §5, §7, §9, §11, §13, §14, §15; **26 SQLite tables**, **114 passing tests**).
 - **`2026-11-28` (`v0.5.1`, docs sync):**
   - Synced `AI_PROJECT_HANDBOOK.md` to verified live release `v0.5.1` (`026bdf7` / build `dd38117`) and live `labserver` state: updated header, documented `PUBLIC_BASE_URL` and live-verified Tailscale Serve `:8443` / UFW / 24/7 power hardening in §9.3–§9.4, added remote `:8443` timeout troubleshooting row in §10, and noted planned Option 1 (Tailscale Funnel + `SERVER_ACCESS_TOKEN`) in §13. Checked `AGENTS.md` against all 6 update triggers — no changes needed.
 - **`2026-11-28` (`v0.5.0` → next release, setup script fix):**

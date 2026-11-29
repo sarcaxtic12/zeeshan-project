@@ -7,7 +7,7 @@ This repository's single source of truth for AI agents is [`AI_PROJECT_HANDBOOK.
 ## Hard Invariants (Never Violate)
 - **$0/month budget:** Free feeds + Gemini API Free Tier only; never add paid APIs or cloud databases.
 - **Zero fake data:** Never synthesize OHLCV bars, quotes, news, analyst targets, or trades; fall back only to real cached SQLite data (`provenance: 'cached'`) or `unavailable` / `—`.
-- **Username-only local SQLite auth:** One SQLite WAL file (`./data/meridian.db`) with username-only accounts, DB-backed `HttpOnly` sessions, and optional `SERVER_ACCESS_TOKEN`; no passwords, JWTs, Postgres, Redis, or Docker Compose.
+- **Local SQLite auth & access gate:** One SQLite WAL file (`./data/meridian.db`) with username-only waitlist accounts, env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, DB-backed `HttpOnly` sessions, and remote-only `SERVER_ACCESS_TOKEN` gate for Tailscale Funnel; no regular-user passwords, JWTs, Postgres, Redis, or Docker Compose.
 - **Flat 2D Pill UI:** Zero `backdrop-filter`, zero JS spring physics, zero sliding droplets (`DESIGN_GUIDE.md` / `README.md` / `PROJECT_PROMPT_V2.md` contain stale Liquid Glass text).
 - **`labserver` coexistence & secrets:** Port `4100` only (never touch `53/80/443/4422`), `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`; never commit secrets.
 

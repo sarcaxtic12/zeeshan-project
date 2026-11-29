@@ -1,4 +1,7 @@
 import type {
+  ActivityEventType,
+  AdminActivityLogsResponse,
+  AdminUsersResponse,
   AlertEvent,
   AlertRule,
   AlertRuleType,
@@ -46,14 +49,61 @@ import type {
   TriageFeedResponse,
   TriageFeedbackAction,
   UnlockStatus,
+  UserAccount,
   WatchlistAlertSensitivity,
   WatchlistItem,
 } from '@meridian/shared';
 
-const SERVER_TOKEN_KEY = 'meridian:serverUnlockToken';
+const LEGACY_SERVER_TOKEN_KEY = 'meridian:serverUnlockToken';
 const API_BASE_OVERRIDE_KEY = 'meridian:apiBaseUrl';
 const CACHE_PREFIX = 'meridian:cache:';
 const CACHE_MAX_ENTRIES = 120;
+export const SW_API_CACHE_NAME = 'meridian-v2-api-cache';
+
+export type AuthErrorCode =
+  | 'LOCKED'
+  | 'AUTH_REQUIRED'
+  | 'ACCOUNT_PENDING'
+  | 'ACCOUNT_SUSPENDED';
+
+export type AuthErrorHandler = (error: ApiError) => void;
+
+const authErrorHandlers = new Set<AuthErrorHandler>();
+
+export function registerAuthErrorHandler(handler: AuthErrorHandler): () => void {
+  authErrorHandlers.add(handler);
+  return () => {
+    authErrorHandlers.delete(handler);
+  };
+}
+
+function isAuthOrUnlockPath(path: string): boolean {
+  const clean = path.split('?')[0] ?? path;
+  return (
+    clean.startsWith('/api/auth/') ||
+    clean === '/api/unlock' ||
+    clean.startsWith('/api/unlock/')
+  );
+}
+
+function maybeNotifyAuthError(path: string, err: ApiError): void {
+  if (isAuthOrUnlockPath(path)) return;
+  const isLockedOrUnauth =
+    err.status === 401 &&
+    (err.code === 'LOCKED' || err.code === 'AUTH_REQUIRED');
+  const isAccountBlocked =
+    err.status === 403 &&
+    (err.code === 'ACCOUNT_PENDING' || err.code === 'ACCOUNT_SUSPENDED');
+  if (!isLockedOrUnauth && !isAccountBlocked) return;
+
+  for (const handler of authErrorHandlers) {
+    try {
+      handler(err);
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -212,26 +262,20 @@ export function getWsUrl(): string {
 }
 
 export function getServerUnlockToken(): string | null {
-  const token = safeStorageGet(SERVER_TOKEN_KEY);
-  return token && token.trim().length > 0 ? token.trim() : null;
+  // Raw access passphrases are never stored in localStorage; unlock state
+  // relies strictly on the HttpOnly meridian_unlock cookie.
+  return null;
 }
 
-export function setServerUnlockToken(token: string | null): void {
-  if (!token || token.trim().length === 0) {
-    safeStorageRemove(SERVER_TOKEN_KEY);
-    return;
-  }
-  safeStorageSet(SERVER_TOKEN_KEY, token.trim());
+export function setServerUnlockToken(_token: string | null): void {
+  // Clean up any legacy raw token stored by earlier client versions.
+  safeStorageRemove(LEGACY_SERVER_TOKEN_KEY);
 }
 
 export function getClientHeaders(
   extra?: Record<string, string>,
 ): Record<string, string> {
   const headers: Record<string, string> = {};
-  const token = getServerUnlockToken();
-  if (token) {
-    headers['X-Meridian-Token'] = token;
-  }
   if (extra) {
     Object.assign(headers, extra);
   }
@@ -340,6 +384,19 @@ export function clearApiCache(): number {
   return removed;
 }
 
+export async function purgeClientCaches(): Promise<number> {
+  const removed = clearApiCache();
+  safeStorageRemove(LEGACY_SERVER_TOKEN_KEY);
+  try {
+    if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
+      await caches.delete(SW_API_CACHE_NAME);
+    }
+  } catch {
+    // ignore Cache Storage errors (e.g. jsdom or restricted contexts)
+  }
+  return removed;
+}
+
 async function parseErrorResponse(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status})`;
   let code: string | undefined;
@@ -404,6 +461,7 @@ export async function apiGet<T>(
 
     if (!res.ok) {
       const apiErr = await parseErrorResponse(res);
+      maybeNotifyAuthError(path, apiErr);
       if (res.status >= 500 && !skipCache) {
         const cached = getCachedResponse<T>(path);
         if (cached) {
@@ -476,7 +534,9 @@ async function apiMutate<T>(
   });
 
   if (!res.ok) {
-    throw await parseErrorResponse(res);
+    const apiErr = await parseErrorResponse(res);
+    maybeNotifyAuthError(path, apiErr);
+    throw apiErr;
   }
 
   if (res.status === 204) {
@@ -551,6 +611,9 @@ export const queryKeys = {
   alerts: ['alerts'] as const,
   unlockStatus: ['unlock', 'status'] as const,
   authMe: ['auth', 'me'] as const,
+  adminUsers: ['admin', 'users'] as const,
+  adminLogs: (params?: GetAdminActivityLogsParams) =>
+    ['admin', 'logs', params ?? {}] as const,
 };
 
 export interface HealthProbeResponse {
@@ -1148,12 +1211,18 @@ export async function streamChat(
 
   if (!res.ok) {
     let errMsg = `AI service unavailable (HTTP ${res.status})`;
+    let errCode: string | undefined;
     try {
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; code?: string };
       if (body?.error) errMsg = body.error;
+      if (body?.code) errCode = body.code;
     } catch {
       // ignore non-json error response
     }
+    maybeNotifyAuthError(
+      '/api/chat/stream',
+      new ApiError(errMsg, res.status, errCode),
+    );
     handlers.onEvent({ type: 'error', error: errMsg });
     return;
   }
@@ -1236,9 +1305,14 @@ export function getUnlockStatus(
   });
 }
 
-export async function unlockServer(token: string): Promise<UnlockStatus> {
-  setServerUnlockToken(token);
-  return apiPost<UnlockStatus>('/api/unlock', { token });
+export async function unlockServer(passphrase: string): Promise<UnlockStatus> {
+  safeStorageRemove(LEGACY_SERVER_TOKEN_KEY);
+  return apiPost<UnlockStatus>('/api/unlock', { passphrase });
+}
+
+export function logoutUnlock(): Promise<UnlockStatus | void> {
+  safeStorageRemove(LEGACY_SERVER_TOKEN_KEY);
+  return apiPost<UnlockStatus | void>('/api/unlock/logout');
 }
 
 export function getAuthMe(
@@ -1250,10 +1324,22 @@ export function getAuthMe(
   });
 }
 
+export function loginAccount(
+  username: string,
+  adminSecret?: string,
+): Promise<AuthSessionResponse> {
+  const trimmedSecret = adminSecret?.trim();
+  return apiPost<AuthSessionResponse>(
+    '/api/auth/login',
+    trimmedSecret ? { username, adminSecret: trimmedSecret } : { username },
+  );
+}
+
 export function loginWithUsername(
   username: string,
+  adminSecret?: string,
 ): Promise<AuthSessionResponse> {
-  return apiPost<AuthSessionResponse>('/api/auth/login', { username });
+  return loginAccount(username, adminSecret);
 }
 
 export function registerWithUsername(
@@ -1264,6 +1350,79 @@ export function registerWithUsername(
 
 export function logoutSession(): Promise<AuthSessionResponse | void> {
   return apiPost<AuthSessionResponse | void>('/api/auth/logout');
+}
+
+// 7. Admin Management & Bounded Activity Logs
+export interface GetAdminActivityLogsParams {
+  eventType?: ActivityEventType | string;
+  username?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function getAdminUsers(
+  options?: ApiGetOptions,
+): Promise<AdminUsersResponse> {
+  return apiGet<AdminUsersResponse>('/api/admin/users', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export function approveAdminUser(
+  id: string,
+): Promise<{ ok: boolean; user: UserAccount }> {
+  return apiPost<{ ok: boolean; user: UserAccount }>(
+    `/api/admin/users/${encodeURIComponent(id)}/approve`,
+  );
+}
+
+export function suspendAdminUser(
+  id: string,
+): Promise<{ ok: boolean; user: UserAccount; revokedSessions: number }> {
+  return apiPost<{ ok: boolean; user: UserAccount; revokedSessions: number }>(
+    `/api/admin/users/${encodeURIComponent(id)}/suspend`,
+  );
+}
+
+export function forceLogoutAdminUser(
+  id: string,
+): Promise<{ ok: boolean; revokedSessions: number }> {
+  return apiPost<{ ok: boolean; revokedSessions: number }>(
+    `/api/admin/users/${encodeURIComponent(id)}/force-logout`,
+  );
+}
+
+export function deleteAdminUser(
+  id: string,
+): Promise<{ ok: boolean; deletedUserId: string }> {
+  return apiDelete<{ ok: boolean; deletedUserId: string }>(
+    `/api/admin/users/${encodeURIComponent(id)}`,
+  );
+}
+
+export function getAdminActivityLogs(
+  params: GetAdminActivityLogsParams = {},
+  options?: ApiGetOptions,
+): Promise<AdminActivityLogsResponse> {
+  const qs = new URLSearchParams();
+  if (params.eventType && params.eventType !== 'ALL') {
+    qs.set('eventType', params.eventType);
+  }
+  if (params.username && params.username.trim().length > 0) {
+    qs.set('username', params.username.trim());
+  }
+  if (typeof params.limit === 'number') {
+    qs.set('limit', String(params.limit));
+  }
+  if (typeof params.offset === 'number') {
+    qs.set('offset', String(params.offset));
+  }
+  const queryString = qs.toString();
+  return apiGet<AdminActivityLogsResponse>(
+    `/api/admin/logs${queryString ? `?${queryString}` : ''}`,
+    { skipCache: true, ...options },
+  );
 }
 
 export const api = {
@@ -1312,8 +1471,17 @@ export const api = {
   getChatSuggestions,
   getUnlockStatus,
   unlockServer,
+  logoutUnlock,
   getAuthMe,
+  loginAccount,
   loginWithUsername,
   registerWithUsername,
   logoutSession,
+  getAdminUsers,
+  approveAdminUser,
+  suspendAdminUser,
+  forceLogoutAdminUser,
+  deleteAdminUser,
+  getAdminActivityLogs,
+  purgeClientCaches,
 };

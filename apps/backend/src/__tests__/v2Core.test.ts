@@ -632,63 +632,127 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
     expect(testDiscord.body.ok).toBe(false); // Disabled gracefully when token is blank
   });
 
-  it('enforces optional SERVER_ACCESS_TOKEN gate via HttpOnly cookie or X-Meridian-Token header', async () => {
+  it('enforces optional SERVER_ACCESS_TOKEN gate on remote/Funnel traffic via HttpOnly cookie or X-Meridian-Token header while bypassing direct LAN/loopback', async () => {
     const created = await createApp({
       config: makeTestConfig({
         serverAccessToken: 'my-super-secret-tailscale-passphrase',
+        adminUsername: 'gate_admin',
+        adminSecret: 'gate-admin-secret-value',
       }),
       disableLiveNetwork: true,
       disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
-    // /api/health and /api/unlock/status stay reachable
+    const remoteHeaders = {
+      'Tailscale-Funnel-Request': '?1',
+      'X-Forwarded-Proto': 'https',
+      'X-Forwarded-For': '203.0.113.42',
+    };
+
+    // Direct loopback bypasses remote passphrase gate
+    const statusLan = await dispatchExpress<{
+      gateEnabled: boolean;
+      unlocked: boolean;
+      bypassedOnLan?: boolean;
+      accessContext?: string;
+    }>(created.app, { method: 'GET', path: '/api/unlock/status' });
+    expect(statusLan.status).toBe(200);
+    expect(statusLan.body).toEqual({
+      gateEnabled: true,
+      unlocked: true,
+      bypassedOnLan: true,
+      accessContext: 'lan',
+    });
+
+    // Remote Funnel traffic sees locked gate
     const statusLocked = await dispatchExpress<{
       gateEnabled: boolean;
       unlocked: boolean;
-    }>(created.app, { method: 'GET', path: '/api/unlock/status' });
+      bypassedOnLan?: boolean;
+      accessContext?: string;
+    }>(created.app, {
+      method: 'GET',
+      path: '/api/unlock/status',
+      headers: remoteHeaders,
+    });
     expect(statusLocked.status).toBe(200);
-    expect(statusLocked.body).toEqual({ gateEnabled: true, unlocked: false });
+    expect(statusLocked.body).toEqual({
+      gateEnabled: true,
+      unlocked: false,
+      bypassedOnLan: false,
+      accessContext: 'remote',
+    });
 
-    // Protected route rejects without token
+    // Protected route rejects remote request without token
     const denied = await dispatchExpress(created.app, {
       method: 'GET',
       path: '/api/settings',
+      headers: remoteHeaders,
     });
     expect(denied.status).toBe(401);
 
-    // Unlock via POST /api/unlock returns Set-Cookie HttpOnly
+    // Unlock via POST /api/unlock returns Set-Cookie HttpOnly; Secure
     const unlockRes = await dispatchExpress<{
       gateEnabled: boolean;
       unlocked: boolean;
+      bypassedOnLan?: boolean;
+      accessContext?: string;
     }>(created.app, {
       method: 'POST',
       path: '/api/unlock',
+      headers: remoteHeaders,
       body: { token: 'my-super-secret-tailscale-passphrase' },
     });
     expect(unlockRes.status).toBe(200);
-    expect(unlockRes.body).toEqual({ gateEnabled: true, unlocked: true });
+    expect(unlockRes.body).toEqual({
+      gateEnabled: true,
+      unlocked: true,
+      bypassedOnLan: false,
+      accessContext: 'remote',
+    });
     const rawSetCookie = unlockRes.headers['set-cookie'];
     const cookieHeader = Array.isArray(rawSetCookie)
       ? rawSetCookie[0]
       : String(rawSetCookie ?? '');
     expect(cookieHeader).toContain('meridian_unlock=');
     expect(cookieHeader).toContain('HttpOnly');
+    expect(cookieHeader).toContain('; Secure');
 
-    // Cookie grants access
-    const cookiePair = cookieHeader.split(';')[0];
+    // Sign in as approved admin over unlocked remote channel
+    const unlockCookiePair = cookieHeader.split(';')[0];
+    const loginRes = await dispatchExpress(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      headers: { ...remoteHeaders, Cookie: unlockCookiePair },
+      body: { username: 'gate_admin', adminSecret: 'gate-admin-secret-value' },
+    });
+    expect(loginRes.status).toBe(200);
+    const loginSetCookie = loginRes.headers['set-cookie'];
+    const sessionCookiePair = (
+      Array.isArray(loginSetCookie) ? loginSetCookie[0] : String(loginSetCookie ?? '')
+    ).split(';')[0];
+
+    // Unlock cookie + approved session grants remote access
     const allowedCookie = await dispatchExpress(created.app, {
       method: 'GET',
       path: '/api/settings',
-      headers: { Cookie: cookiePair },
+      headers: {
+        ...remoteHeaders,
+        Cookie: `${unlockCookiePair}; ${sessionCookiePair}`,
+      },
     });
     expect(allowedCookie.status).toBe(200);
 
-    // X-Meridian-Token header also grants access
+    // X-Meridian-Token header + approved session also grants remote access
     const allowedHeader = await dispatchExpress(created.app, {
       method: 'GET',
       path: '/api/settings',
-      headers: { 'X-Meridian-Token': 'my-super-secret-tailscale-passphrase' },
+      headers: {
+        ...remoteHeaders,
+        'X-Meridian-Token': 'my-super-secret-tailscale-passphrase',
+        Cookie: sessionCookiePair,
+      },
     });
     expect(allowedHeader.status).toBe(200);
   });

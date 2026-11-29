@@ -43,7 +43,21 @@ export const ScreenContextProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const updateScreenContext = useCallback(
     (patch: Partial<ScreenContextSnapshot>) => {
-      setScreenContext((prev) => ({ ...prev, ...patch }));
+      setScreenContext((prev) => {
+        const nextRoute = patch.route ?? prev.route;
+        const routeDefaultChip =
+          patch.contextChipLabel === undefined &&
+          patch.route !== undefined &&
+          patch.route !== prev.route &&
+          nextRoute.startsWith('/admin')
+            ? 'Admin Console · Waitlist & Activity Logs'
+            : undefined;
+        return {
+          ...prev,
+          ...patch,
+          ...(routeDefaultChip ? { contextChipLabel: routeDefaultChip } : {}),
+        };
+      });
     },
     [],
   );

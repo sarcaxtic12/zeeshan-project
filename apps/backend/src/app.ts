@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import cors from 'cors';
 import express, {
@@ -18,6 +19,7 @@ import {
   type GeminiQuotaBucket,
   type NewsTriageRecord,
   type Sec8kFilingEvent,
+  type UserAccount,
 } from '@meridian/shared';
 import { createFxAdapter, type FxAdapter } from './adapters/fx/index.js';
 import {
@@ -56,14 +58,24 @@ import { createChatRouter } from './routes/chat.js';
 import { createMacroRouter } from './routes/macro.js';
 import { createMarketRouter } from './routes/market.js';
 import { createNewsRouter } from './routes/news.js';
+import { createAdminRouter } from './routes/admin.js';
 import {
+  SESSION_COOKIE_NAME,
+  createApprovalGateMiddleware,
   createAuthRouter,
   createSessionMiddleware,
+  hashSessionToken,
 } from './routes/auth.js';
 import {
   createAccessGateMiddleware,
   createOwnerRouter,
+  isRequestUnlocked,
 } from './routes/owner.js';
+import {
+  classifyRequestOrigin,
+  getRequestClientIp,
+  parseCookies,
+} from './utils/security.js';
 import { createSearchRouter } from './routes/search.js';
 import {
   collectServerHealthMetrics,
@@ -185,12 +197,121 @@ function createFeedFreshnessTracker() {
   };
 }
 
+export type WebSocketUpgradeAuthResult =
+  | { allowed: true; user: UserAccount | null }
+  | {
+      allowed: false;
+      statusCode: 401 | 403;
+      reason: string;
+      code: string;
+    };
+
+export async function authorizeWebSocketUpgrade(
+  req: IncomingMessage,
+  cfg: AppConfig,
+  storage: StorageAdapter,
+): Promise<WebSocketUpgradeAuthResult> {
+  if (!isOriginAllowed(req.headers.origin, cfg.corsOrigins, cfg.publicBaseUrl)) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      reason: 'Forbidden',
+      code: 'ORIGIN_NOT_ALLOWED',
+    };
+  }
+
+  const origin = classifyRequestOrigin(req);
+  if (!isRequestUnlocked(req, cfg)) {
+    void storage
+      .recordActivityLog({
+        eventType: 'access_blocked',
+        userId: null,
+        username: null,
+        ip: getRequestClientIp(req),
+        route: 'WS /ws',
+        statusCode: 401,
+        metadata: { reason: 'LOCKED', accessContext: origin.accessContext },
+      })
+      .catch(() => {});
+    return {
+      allowed: false,
+      statusCode: 401,
+      reason: 'Unauthorized',
+      code: 'LOCKED',
+    };
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
+  const rawHeader = req.headers['x-meridian-session'];
+  const headerToken =
+    typeof rawHeader === 'string'
+      ? rawHeader.trim()
+      : Array.isArray(rawHeader) && typeof rawHeader[0] === 'string'
+        ? rawHeader[0].trim()
+        : '';
+  const rawToken = cookieToken || headerToken || '';
+
+  let user: UserAccount | null = null;
+  if (rawToken) {
+    user = await storage.getSessionUser(hashSessionToken(rawToken));
+  }
+
+  if (user && user.status !== 'approved') {
+    const code =
+      user.status === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_PENDING';
+    void storage
+      .recordActivityLog({
+        eventType: 'access_blocked',
+        userId: user.id,
+        username: user.username,
+        ip: getRequestClientIp(req),
+        route: 'WS /ws',
+        statusCode: 403,
+        metadata: { reason: code, status: user.status },
+      })
+      .catch(() => {});
+    return {
+      allowed: false,
+      statusCode: 403,
+      reason: 'Forbidden',
+      code,
+    };
+  }
+
+  if (origin.accessContext === 'remote' && !user) {
+    void storage
+      .recordActivityLog({
+        eventType: 'access_blocked',
+        userId: null,
+        username: null,
+        ip: getRequestClientIp(req),
+        route: 'WS /ws',
+        statusCode: 401,
+        metadata: {
+          reason: 'AUTH_REQUIRED',
+          accessContext: origin.accessContext,
+        },
+      })
+      .catch(() => {});
+    return {
+      allowed: false,
+      statusCode: 401,
+      reason: 'Unauthorized',
+      code: 'AUTH_REQUIRED',
+    };
+  }
+
+  return { allowed: true, user };
+}
+
 export async function createApp(
   options?: CreateAppOptions,
 ): Promise<CreatedApp> {
   const cfg = options?.config ?? defaultConfig;
   const storage = options?.storage ?? createStorage(cfg);
   await storage.init();
+  await storage.syncConfiguredAdmin(cfg.adminUsername);
 
   const cache = options?.cache ?? createCache(cfg);
   const wss = options?.wss ?? new WebSocketServer({ noServer: true });
@@ -730,11 +851,14 @@ export async function createApp(
     }),
   );
 
-  // Optional single-passphrase access gate (active ONLY when SERVER_ACCESS_TOKEN is set)
-  app.use('/api', createAccessGateMiddleware(cfg));
+  // Optional remote passphrase access gate (enforced on Funnel/remote traffic; bypassed on direct LAN/loopback)
+  app.use('/api', createAccessGateMiddleware(cfg, storage));
 
   // Resolve DB-backed HttpOnly session (req.user)
   app.use('/api', createSessionMiddleware(storage));
+
+  // Enforce approval status for signed-in users & require auth for remote traffic
+  app.use('/api', createApprovalGateMiddleware(cfg, storage));
 
   // Public health probe
   app.get('/api/health', async (_req, res) => {
@@ -767,7 +891,8 @@ export async function createApp(
   });
 
   // Mount V2 REST Routers
-  app.use('/api/auth', createAuthRouter({ storage }));
+  app.use('/api/auth', createAuthRouter({ storage, config: cfg }));
+  app.use('/api/admin', createAdminRouter({ storage, config: cfg }));
   app.use(
     '/api/server',
     createServerRouter({
@@ -787,9 +912,9 @@ export async function createApp(
   app.use('/api/search', createSearchRouter({ storage, smartMoney }));
   app.use(
     '/api/chat',
-    createChatRouter({ chat, market, news, smartMoney }),
+    createChatRouter({ chat, market, news, smartMoney, storage }),
   );
-  app.use('/api', createOwnerRouter({ config: cfg, ownerState }));
+  app.use('/api', createOwnerRouter({ config: cfg, ownerState, storage }));
   app.use('/api', createNewsRouter(news));
 
   // Ensure unknown /api/* paths return clean JSON 404 (never SPA HTML)

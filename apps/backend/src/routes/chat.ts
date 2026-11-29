@@ -7,14 +7,17 @@ import type {
   MarketService,
   NewsService,
   SmartMoneyService,
+  StorageAdapter,
 } from '../types/container.js';
 import { generateSuggestedQuestions } from '../ai/prompt.js';
+import { getRequestClientIp } from '../utils/security.js';
 
 export interface ChatRouterDeps {
   chat: ChatService;
   market: MarketService;
   news: NewsService;
   smartMoney: SmartMoneyService;
+  storage?: StorageAdapter;
 }
 
 export interface ChatRouterOptions {
@@ -228,6 +231,27 @@ export function createChatRouter(
         enableGoogleSearch:
           payload.enableGoogleSearch ?? payload.enableWebSearch ?? false,
       };
+
+      if (deps.storage) {
+        void deps.storage
+          .recordActivityLog({
+            eventType: 'chat_request',
+            userId: req.user?.id ?? null,
+            username: req.user?.username ?? null,
+            ip: getRequestClientIp(req),
+            route: `${req.method} ${req.originalUrl || req.path}`,
+            statusCode: 200,
+            metadata: {
+              activeSymbol: payload.context.activeSymbol ?? null,
+              route: payload.context.route,
+              messageCount: payload.messages.length,
+              deepAnalysis: Boolean(payload.deepAnalysis),
+            },
+          })
+          .catch(() => {
+            // Non-fatal
+          });
+      }
 
       res.status(200);
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');

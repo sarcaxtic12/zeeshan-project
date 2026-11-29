@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Meridian V2 — Reproducible Private Tailscale HTTPS & 24/7 Server Setup
+# Meridian V2 — Reproducible Tailscale HTTPS (Serve / Funnel) & 24/7 Setup
 # ==============================================================================
-# Configures private, zero-cost ($0/month) anywhere-in-the-world HTTPS access
-# for Meridian V2 on Ubuntu (labserver) without exposing ports publicly or
-# conflicting with coexisting services (Pi-hole on 53/80/443, SSH on 4422,
-# Samba on 139/445, Docker in ~/projects/*).
+# Configures zero-cost ($0/month) anywhere-in-the-world HTTPS access for
+# Meridian V2 on Ubuntu (labserver) without conflicting with coexisting
+# services (Pi-hole on 53/80/443, SSH on 4422, Samba on 139/445, Docker in
+# ~/projects/*).
+#
+# Modes:
+#   Default (private): `tailscale serve --bg --https=<HTTPS_PORT>` — tailnet
+#                      devices only, Funnel explicitly OFF.
+#   --funnel (public): `tailscale funnel --bg --https=<HTTPS_PORT>` — VPN-less
+#                      browser HTTPS on port 8443 or 10000 (NEVER 443). Refuses
+#                      to run unless SERVER_ACCESS_TOKEN is set in .env.
 #
 # What this script does (idempotently):
 #   1. Installs Tailscale if missing and enables tailscaled.service on boot.
 #   2. Ensures this machine is joined to your tailnet (prompts OAuth URL once).
-#   3. Configures `tailscale serve --bg --https=<HTTPS_PORT> http://127.0.0.1:<PORT>`
-#      and explicitly turns Tailscale Funnel OFF (private tailnet devices only).
+#   3. Configures `tailscale serve` (default, Funnel OFF) OR `tailscale funnel`
+#      (when --funnel is explicitly passed and SERVER_ACCESS_TOKEN is set).
 #   4. Sets PUBLIC_BASE_URL=https://<node>.<tailnet>.ts.net:<HTTPS_PORT> in .env
 #      (preserving chmod 600 & ownership) and restarts meridian.service.
-#   5. Adds UFW coexistence rules on `tailscale0` (never touches 53/80/443/4422).
+#   5. Adds UFW coexistence rules on `tailscale0` (never touches 53/80/443/4422/
+#      139/445, LAN 4100, or Docker ~/projects/*).
 #   6. Applies 24/7 laptop reliability settings (ignore lid-close suspend, mask
 #      sleep/hibernate targets, disable Wi-Fi power saving).
 #
@@ -23,7 +31,8 @@
 #
 # Options:
 #   --port <port>         Local Meridian backend port (default: 4100)
-#   --https-port <port>   Tailscale Serve HTTPS port (default: 8443)
+#   --https-port <port>   Tailscale HTTPS port (default: 8443; --funnel allows 8443 or 10000)
+#   --funnel              Enable public Tailscale Funnel (requires SERVER_ACCESS_TOKEN in .env)
 #   --repo-dir <path>     Meridian repository directory (default: auto-detect)
 #   --skip-power          Skip lid-close / sleep / Wi-Fi power hardening
 #   --skip-ufw            Skip UFW firewall rule additions
@@ -39,20 +48,22 @@ DEFAULT_REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 APP_PORT="4100"
 HTTPS_PORT="8443"
+FUNNEL_MODE=0
 REPO_DIR="${DEFAULT_REPO_DIR}"
 SKIP_POWER=0
 SKIP_UFW=0
 
 usage() {
   cat <<'EOF'
-Meridian V2 — Private Tailscale HTTPS & 24/7 Reliability Setup
+Meridian V2 — Tailscale HTTPS (Private Serve or Public Funnel) & 24/7 Setup
 
 Usage:
   sudo bash ops/setup-tailscale-remote.sh [options]
 
 Options:
   --port <port>         Local Meridian backend port (default: 4100)
-  --https-port <port>   Tailscale Serve HTTPS port (default: 8443)
+  --https-port <port>   Tailscale HTTPS port (default: 8443; --funnel allows 8443 or 10000)
+  --funnel              Enable public Tailscale Funnel (requires SERVER_ACCESS_TOKEN in .env)
   --repo-dir <path>     Meridian repository path (default: parent of ops/)
   --skip-power          Skip lid-close / sleep / Wi-Fi power-save hardening
   --skip-ufw            Skip UFW rule updates
@@ -85,6 +96,10 @@ while [[ $# -gt 0 ]]; do
       HTTPS_PORT="$2"
       shift 2
       ;;
+    --funnel)
+      FUNNEL_MODE=1
+      shift
+      ;;
     --repo-dir)
       [[ $# -ge 2 ]] || die "--repo-dir requires a directory path"
       REPO_DIR="$2"
@@ -114,8 +129,11 @@ fi
 if ! [[ "${HTTPS_PORT}" =~ ^[0-9]+$ ]] || (( HTTPS_PORT < 1 || HTTPS_PORT > 65535 )); then
   die "Invalid --https-port: ${HTTPS_PORT}"
 fi
-if [[ "${HTTPS_PORT}" == "80" || "${HTTPS_PORT}" == "443" || "${HTTPS_PORT}" == "53" || "${HTTPS_PORT}" == "4422" ]]; then
-  die "Refusing --https-port ${HTTPS_PORT}: reserved for coexisting services (53/80/443/4422)."
+if [[ "${HTTPS_PORT}" == "53" || "${HTTPS_PORT}" == "80" || "${HTTPS_PORT}" == "139" || "${HTTPS_PORT}" == "443" || "${HTTPS_PORT}" == "445" || "${HTTPS_PORT}" == "4422" ]]; then
+  die "Refusing --https-port ${HTTPS_PORT}: reserved for coexisting services (Pi-hole 53/80/443, Samba 139/445, SSH 4422)."
+fi
+if (( FUNNEL_MODE == 1 )) && [[ "${HTTPS_PORT}" != "8443" && "${HTTPS_PORT}" != "10000" ]]; then
+  die "Refusing --funnel with --https-port ${HTTPS_PORT}: Tailscale Funnel only supports 443, 8443, or 10000, and 443 is reserved by Pi-hole. Use --https-port 8443 or 10000."
 fi
 if (( EUID != 0 )); then
   die "Please run as root (e.g., sudo bash ops/setup-tailscale-remote.sh)."
@@ -127,6 +145,50 @@ if ! id "${TARGET_USER}" >/dev/null 2>&1; then
 fi
 TARGET_GROUP="$(id -gn "${TARGET_USER}")"
 ENV_FILE="${REPO_DIR}/.env"
+
+read_env_var() {
+  local env_path="$1"
+  local var_name="$2"
+  [[ -f "${env_path}" ]] || return 0
+  python3 - "${env_path}" "${var_name}" <<'PYEOF'
+import pathlib, sys
+env_path = pathlib.Path(sys.argv[1])
+key = sys.argv[2]
+val = ""
+for raw_line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    line = raw_line.strip()
+    if not line or line.startswith("#"):
+        continue
+    if line.startswith("export "):
+        line = line[7:].strip()
+    if "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    if k.strip() != key:
+        continue
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        v = v[1:-1].strip()
+    val = v
+print(val)
+PYEOF
+}
+
+if (( FUNNEL_MODE == 1 )); then
+  if [[ ! -f "${ENV_FILE}" ]]; then
+    die "Safety abort: --funnel requires ${ENV_FILE} with a non-empty SERVER_ACCESS_TOKEN so Meridian is never exposed publicly without a passphrase gate."
+  fi
+  ENV_ACCESS_TOKEN="$(read_env_var "${ENV_FILE}" "SERVER_ACCESS_TOKEN")"
+  if [[ -z "${ENV_ACCESS_TOKEN}" ]]; then
+    die "Safety abort: SERVER_ACCESS_TOKEN is missing or blank in ${ENV_FILE}. Refusing to enable public Tailscale Funnel without an access passphrase. Set SERVER_ACCESS_TOKEN=<strong-passphrase> in ${ENV_FILE}, restart meridian.service, and re-run with --funnel."
+  fi
+  ENV_ADMIN_USER="$(read_env_var "${ENV_FILE}" "ADMIN_USERNAME")"
+  ENV_ADMIN_SECRET="$(read_env_var "${ENV_FILE}" "ADMIN_SECRET")"
+  if [[ -z "${ENV_ADMIN_USER}" || -z "${ENV_ADMIN_SECRET}" ]]; then
+    warn "ADMIN_USERNAME and/or ADMIN_SECRET is not set in ${ENV_FILE}. Set both so you can sign in as admin and approve waitlisted remote users at /admin."
+  fi
+  log "Funnel safety guard passed: SERVER_ACCESS_TOKEN is configured in ${ENV_FILE}."
+fi
 
 log "Target repo: ${REPO_DIR} (owner ${TARGET_USER}:${TARGET_GROUP})"
 
@@ -151,20 +213,48 @@ else
   tailscale set --operator="${TARGET_USER}" >/dev/null 2>&1 || true
 fi
 
-# 3. Configure private Tailscale Serve HTTPS (Funnel strictly OFF)
-log "Configuring private Tailscale Serve: https://<node>.ts.net:${HTTPS_PORT} -> http://127.0.0.1:${APP_PORT}"
-tailscale serve --bg --https="${HTTPS_PORT}" "http://127.0.0.1:${APP_PORT}"
+# 3. Configure Tailscale Serve (default, Funnel OFF) or Tailscale Funnel (--funnel)
+if (( FUNNEL_MODE == 1 )); then
+  log "Configuring public Tailscale Funnel (gated by SERVER_ACCESS_TOKEN): https://<node>.ts.net:${HTTPS_PORT} -> http://127.0.0.1:${APP_PORT}"
+  if ! FUNNEL_OUTPUT="$(tailscale funnel --bg --https="${HTTPS_PORT}" "http://127.0.0.1:${APP_PORT}" 2>&1)"; then
+    printf '%s\n' "${FUNNEL_OUTPUT}" >&2
+    cat >&2 <<'EOF'
 
-SERVE_STATUS="$(tailscale serve status 2>&1 || true)"
-if printf '%s' "${SERVE_STATUS}" | grep -qi "Funnel on"; then
-  warn "Tailscale Funnel appears enabled; disabling Funnel on :${HTTPS_PORT}..."
-  tailscale funnel --https="${HTTPS_PORT}" off >/dev/null 2>&1 || true
+[meridian-remote] ERROR: Failed to enable Tailscale Funnel.
+Most commonly, your Tailscale tailnet ACL policy does not yet grant the "funnel" node attribute
+or HTTPS Certificates / MagicDNS are not enabled.
+
+To enable Funnel in the Tailscale Admin Console:
+  1. Open https://login.tailscale.com/admin/dns
+     -> Enable "MagicDNS" AND "HTTPS Certificates".
+  2. Open https://login.tailscale.com/admin/acls/file
+     -> Add (or merge) the following nodeAttrs block into your policy JSON:
+        "nodeAttrs": [
+          {
+            "target": ["autogroup:member"],
+            "attr": ["funnel"]
+          }
+        ]
+  3. Save the policy, then re-run this script with --funnel.
+EOF
+    exit 1
+  fi
+  log "Tailscale Funnel configured and persisted (--bg) on :${HTTPS_PORT}."
+else
+  log "Configuring private Tailscale Serve: https://<node>.ts.net:${HTTPS_PORT} -> http://127.0.0.1:${APP_PORT}"
+  tailscale serve --bg --https="${HTTPS_PORT}" "http://127.0.0.1:${APP_PORT}"
+
   SERVE_STATUS="$(tailscale serve status 2>&1 || true)"
   if printf '%s' "${SERVE_STATUS}" | grep -qi "Funnel on"; then
-    die "Safety abort: Tailscale Funnel appears enabled! Run 'tailscale funnel off' immediately."
+    warn "Tailscale Funnel appears enabled; disabling Funnel on :${HTTPS_PORT}..."
+    tailscale funnel --https="${HTTPS_PORT}" off >/dev/null 2>&1 || true
+    SERVE_STATUS="$(tailscale serve status 2>&1 || true)"
+    if printf '%s' "${SERVE_STATUS}" | grep -qi "Funnel on"; then
+      die "Safety abort: Tailscale Funnel appears enabled! Run 'tailscale funnel off' immediately."
+    fi
   fi
+  log "Tailscale Serve status verified (private tailnet only, Funnel OFF)."
 fi
-log "Tailscale Serve status verified (private tailnet only, Funnel OFF)."
 
 # 4. Determine MagicDNS HTTPS URL and update PUBLIC_BASE_URL in .env
 TS_DNS="$(tailscale status --json 2>/dev/null | python3 -c '
@@ -179,7 +269,11 @@ if [[ -z "${TS_DNS}" ]]; then
   REMOTE_URL=""
 else
   REMOTE_URL="https://${TS_DNS}:${HTTPS_PORT}"
-  log "Resolved private Tailscale HTTPS URL: ${REMOTE_URL}"
+  if (( FUNNEL_MODE == 1 )); then
+    log "Resolved public Tailscale Funnel HTTPS URL: ${REMOTE_URL}"
+  else
+    log "Resolved private Tailscale HTTPS URL: ${REMOTE_URL}"
+  fi
 fi
 
 if [[ -n "${REMOTE_URL}" ]]; then
@@ -225,7 +319,9 @@ PYEOF
   fi
 fi
 
-# 5. UFW Coexistence Hygiene (do NOT touch 53/80/443/4422/139/445 or LAN 4100)
+# 5. UFW Coexistence Hygiene (do NOT touch 53/80/443/4422/139/445, LAN 4100, or Docker)
+# Note: Tailscale Funnel proxies through tailscaled -> 127.0.0.1:${APP_PORT}, so no
+# public inbound TCP firewall port is opened on LAN/WAN interfaces.
 if (( SKIP_UFW == 0 )) && command -v ufw >/dev/null 2>&1; then
   if ufw status | grep -qi "Status: active"; then
     log "Applying idempotent UFW rules for tailscale0 (preserving Pi-hole, SSH, Samba, LAN 4100)..."
@@ -299,14 +395,43 @@ if [[ -n "${REMOTE_URL}" ]]; then
   fi
 fi
 
-cat <<EOF
+if (( FUNNEL_MODE == 1 )); then
+  cat <<EOF
+
+================================================================================
+  MERIDIAN V2 — PUBLIC TAILSCALE FUNNEL HTTPS SETUP SUMMARY
+================================================================================
+  Mode:                   Public Tailscale Funnel (SERVER_ACCESS_TOKEN gate ON)
+  Local Health (:${APP_PORT}):  ${LOCAL_OK}
+  Remote URL:             ${REMOTE_URL:-<enable MagicDNS in Tailscale Admin>}
+  Remote Health Probe:    ${REMOTE_OK}
+  LAN Access (unchanged): http://$(hostname -I | awk '{print $1}'):${APP_PORT}
+
+  REQUIRED ONE-TIME TAILSCALE ADMIN CONSOLE CHECKS:
+    1. https://login.tailscale.com/admin/dns
+       -> Enable "MagicDNS" AND enable "HTTPS Certificates".
+    2. https://login.tailscale.com/admin/acls/file
+       -> Ensure "nodeAttrs" grants "attr": ["funnel"] for your node/members.
+    3. https://login.tailscale.com/admin/machines
+       -> Find "$(hostname)" -> "..." menu -> "Disable Key Expiry" (so 180-day
+          key rotation never disconnects your 24/7 server).
+    4. Remote visitors can open ${REMOTE_URL:-https://<node>.<tailnet>.ts.net:${HTTPS_PORT}}
+       in any browser (no Tailscale VPN app needed), enter SERVER_ACCESS_TOKEN,
+       and sign in or join the waitlist (approve users at /admin).
+    5. To revert to private tailnet-only Serve at any time:
+       sudo bash ops/setup-tailscale-remote.sh --https-port ${HTTPS_PORT}
+================================================================================
+EOF
+else
+  cat <<EOF
 
 ================================================================================
   MERIDIAN V2 — PRIVATE TAILSCALE HTTPS SETUP SUMMARY
 ================================================================================
-  Local Health (:4100):  ${LOCAL_OK}
-  Remote URL:            ${REMOTE_URL:-<enable MagicDNS in Tailscale Admin>}
-  Remote Health Probe:   ${REMOTE_OK}
+  Mode:                   Private Tailscale Serve (tailnet only, Funnel OFF)
+  Local Health (:${APP_PORT}):  ${LOCAL_OK}
+  Remote URL:             ${REMOTE_URL:-<enable MagicDNS in Tailscale Admin>}
+  Remote Health Probe:    ${REMOTE_OK}
   LAN Access (unchanged): http://$(hostname -I | awk '{print $1}'):${APP_PORT}
 
   REQUIRED ONE-TIME TAILSCALE ADMIN CONSOLE CHECKS:
@@ -319,6 +444,7 @@ cat <<EOF
        same tailnet, and open: ${REMOTE_URL:-https://<node>.<tailnet>.ts.net:${HTTPS_PORT}}
 ================================================================================
 EOF
+fi
 
 if [[ "${REMOTE_OK}" == "cert_or_dns_pending" ]]; then
   warn "Remote HTTPS probe did not succeed yet. Typically this clears as soon as MagicDNS + HTTPS Certificates are enabled at https://login.tailscale.com/admin/dns."
