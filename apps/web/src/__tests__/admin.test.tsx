@@ -19,7 +19,6 @@ import { resetPortfolioForLogout } from '../hooks/usePortfolio';
 import { resetPreferencesForTests } from '../hooks/useTheme';
 import { resetWatchlistForLogout } from '../hooks/useWatchlist';
 import { clearApiCache } from '../lib/api';
-import { ScreenContextProvider } from '../lib/contextBus';
 
 function installMatchMedia() {
   Object.defineProperty(window, 'matchMedia', {
@@ -65,9 +64,7 @@ const REGULAR_USER = {
 function renderAppAt(route: string) {
   return render(
     <MemoryRouter initialEntries={[route]}>
-      <ScreenContextProvider>
-        <App />
-      </ScreenContextProvider>
+      <App />
     </MemoryRouter>,
   );
 }

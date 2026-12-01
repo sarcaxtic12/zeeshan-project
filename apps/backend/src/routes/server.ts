@@ -42,25 +42,19 @@ async function measureEventLoopLagMs(): Promise<number> {
 function buildFallbackQuotaStatus(config: AppConfig): GeminiQuotaStatus {
   const now = new Date();
   const nextMidnight = getNextPacificMidnight(now);
-  const totalCap =
-    config.gemini.dailyCapTriage + config.gemini.dailyCapChat;
+  const totalCap = config.gemini.dailyCapTriage;
   return {
     datePt: getPacificDateString(now),
     resetsAtIso: nextMidnight.resetsAtIso,
     resetCountdownSec: nextMidnight.resetCountdownSec,
     triageModel: config.gemini.triageModel,
-    chatModel: config.gemini.chatModel,
     triageUsedToday: 0,
     triageCapDaily: config.gemini.dailyCapTriage,
-    chatUsedToday: 0,
-    chatCapDaily: config.gemini.dailyCapChat,
     totalUsedToday: 0,
     totalCapDaily: totalCap,
     rpmUsedLastMinute: 0,
     maxRpm: config.gemini.maxRpm,
     triageRemainingPct: 100,
-    chatRemainingPct: 100,
-    chatPausedForTriageProtection: false,
     rateLimitErrorsToday: 0,
     updatedAt: now.toISOString(),
   };

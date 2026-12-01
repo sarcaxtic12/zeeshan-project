@@ -6,7 +6,6 @@ import {
   Briefcase,
   Landmark,
   LogOut,
-  MessageSquare,
   Moon,
   Radio,
   Search,
@@ -14,7 +13,6 @@ import {
   Sun,
 } from 'lucide-react';
 import {
-  GlassButton,
   GlassOrb,
   GlassPillDock,
   type GlassDockItem,
@@ -23,7 +21,6 @@ import { useAlerts } from '../../hooks/useAlerts';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
 import { useTheme } from '../../hooks/useTheme';
-import { useScreenContext } from '../../lib/contextBus';
 import {
   formatCountdown,
   formatLocalTimeShort,
@@ -70,7 +67,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     refreshNow,
   } = useLiveQuotes();
   const { unreadCount } = useAlerts();
-  const { chatOpen, setChatOpen, updateScreenContext } = useScreenContext();
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Global Ctrl/Cmd+K shortcut
@@ -84,31 +80,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  // Keep screenContext primaryCurrency, route & quota synced
-  useEffect(() => {
-    updateScreenContext({
-      route: location.pathname,
-      primaryCurrency,
-      ...(quotaStatus
-        ? {
-            quotaRemaining: {
-              chatRemaining: Math.max(
-                0,
-                quotaStatus.chatCapDaily - quotaStatus.chatUsedToday,
-              ),
-              chatCapDaily: quotaStatus.chatCapDaily,
-              triageRemaining: Math.max(
-                0,
-                quotaStatus.triageCapDaily - quotaStatus.triageUsedToday,
-              ),
-              triageCapDaily: quotaStatus.triageCapDaily,
-              chatPaused: quotaStatus.chatPausedForTriageProtection,
-            },
-          }
-        : {}),
-    });
-  }, [location.pathname, primaryCurrency, quotaStatus, updateScreenContext]);
 
   const dockItems = useMemo<GlassDockItem[]>(
     () => [
@@ -186,12 +157,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         : 'neutral';
 
   const quotaRemainingPct = quotaStatus
-    ? Math.round(
-        Math.min(
-          quotaStatus.triageRemainingPct,
-          quotaStatus.chatRemainingPct,
-        ),
-      )
+    ? Math.round(quotaStatus.triageRemainingPct)
     : null;
   const quotaTone =
     quotaRemainingPct === null
@@ -357,21 +323,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         )}
       </GlassOrb>
 
-      {/* Gemini AI Research Sheet Toggle */}
-      <GlassButton
-        size="xs"
-        variant={chatOpen ? 'primary' : 'glass'}
-        active={chatOpen}
-        onClick={() => setChatOpen(!chatOpen)}
-        aria-pressed={chatOpen}
-        aria-label="Toggle AI Research Assistant"
-        className="whitespace-nowrap"
-        leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
-      >
-        <span className="hidden xl:inline 2xl:hidden">AI</span>
-        <span className="hidden 2xl:inline">Research AI</span>
-      </GlassButton>
-
       {user && (
         <>
           <span
@@ -452,17 +403,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             ) : (
               <Moon className="h-3.5 w-3.5" />
             )}
-          </GlassOrb>
-
-          <GlassOrb
-            size="xs"
-            sizePx={34}
-            tone={chatOpen ? 'accent' : 'neutral'}
-            active={chatOpen}
-            onClick={() => setChatOpen(!chatOpen)}
-            ariaLabel="Toggle AI Research Assistant"
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
           </GlassOrb>
 
           {user && (

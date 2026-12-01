@@ -32,7 +32,6 @@ import {
   type QuotaStorageLike,
   type QuotaUsageAggregateRow,
 } from './ai/quotaGovernor.js';
-import { createChatService } from './ai/service.js';
 import { config as defaultConfig, type AppConfig } from './config.js';
 import { createDiscordBotService } from './discord/bot.js';
 import {
@@ -54,7 +53,6 @@ import {
   type RealtimeHubController,
 } from './realtime/hub.js';
 import { createCalendarRouter } from './routes/calendar.js';
-import { createChatRouter } from './routes/chat.js';
 import { createMacroRouter } from './routes/macro.js';
 import { createMarketRouter } from './routes/market.js';
 import { createNewsRouter } from './routes/news.js';
@@ -372,9 +370,7 @@ export async function createApp(
   const geminiQuotaGovernor = createGeminiQuotaGovernor({
     config: {
       triageModel: cfg.gemini.triageModel,
-      chatModel: cfg.gemini.chatModel,
       dailyCapTriage: cfg.gemini.dailyCapTriage,
-      dailyCapChat: cfg.gemini.dailyCapChat,
       maxRpm: cfg.gemini.maxRpm,
     },
     storage: quotaStorageBridge,
@@ -447,7 +443,6 @@ export async function createApp(
   const triagePipeline = createTriagePipeline({
     apiKey: cfg.gemini.apiKey,
     triageModel: cfg.gemini.triageModel,
-    fallbackModel: cfg.gemini.chatModel,
     storage: triageStorageBridge,
     quotaGovernor: geminiQuotaGovernor,
     realtime,
@@ -536,7 +531,7 @@ export async function createApp(
     flushPendingBatch: () => triagePipeline.flushPendingBatch(),
   };
 
-  // 4. Market, Calendar, News, Smart Money, Chat Services
+  // 4. Market, Calendar, News, Smart Money Services
   const market = createMarketService({
     storage,
     cache,
@@ -578,17 +573,6 @@ export async function createApp(
     ownerState,
     triageService: triage,
     config: cfg,
-  });
-
-  const chat = createChatService({
-    config: cfg,
-    market,
-    news,
-    smartMoney,
-    ownerState,
-    triage,
-    calendar,
-    quotaGovernor: geminiQuotaGovernor,
   });
 
   // 5. Server Health Collector (shared by REST + Discord /health + Watchdog)
@@ -709,34 +693,6 @@ export async function createApp(
     },
     getRecentSec8k: (symbol, limit = 5) =>
       smartMoney.getRecent8kEvents({ symbol, limit }),
-    explainSymbolMovement: async (symbol) => {
-      if (chat.explainSymbolCatalyst) {
-        const res = await chat.explainSymbolCatalyst(symbol);
-        return { explanation: res.summary, modelUsed: res.modelUsed };
-      }
-      return {
-        explanation: `No catalyst summary available for ${symbol}.`,
-        modelUsed: 'grounded-fallback',
-      };
-    },
-    runDeepDiveAnalysis: async (record) => {
-      const sym = record.affectedTickers[0];
-      if (sym && chat.explainSymbolCatalyst) {
-        const res = await chat.explainSymbolCatalyst(sym);
-        return { explanation: res.summary, modelUsed: res.modelUsed };
-      }
-      return {
-        explanation: record.whyItMatters ?? record.headline,
-        modelUsed: record.modelUsed ?? 'grounded-fallback',
-      };
-    },
-    generateDigestSummary: async (_items, hours) => {
-      if (chat.generateDigest) {
-        const res = await chat.generateDigest(hours);
-        return res.summary;
-      }
-      return 'No digest summary available.';
-    },
     muteStoryCluster: async (clusterKey, durationHours = 6) => {
       const res = await triagePipeline.submitFeedback(clusterKey, 'mute_6h');
       const mutedUntil =
@@ -808,7 +764,6 @@ export async function createApp(
     triage,
     smartMoney,
     quotaGovernor,
-    chat,
     discord: discordService,
   };
 
@@ -910,10 +865,6 @@ export async function createApp(
   app.use('/api/triage', createTriageRouter({ triage, discord: discordService }));
   app.use('/api/smart-money', createSmartMoneyRouter(smartMoney));
   app.use('/api/search', createSearchRouter({ storage, smartMoney }));
-  app.use(
-    '/api/chat',
-    createChatRouter({ chat, market, news, smartMoney, storage }),
-  );
   app.use('/api', createOwnerRouter({ config: cfg, ownerState, storage }));
   app.use('/api', createNewsRouter(news));
 

@@ -58,7 +58,6 @@ import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import { formatDateShort, formatRelativeSeconds } from '../lib/format';
 
 const RULE_TYPE_LABELS: Record<string, string> = {
@@ -271,7 +270,6 @@ export const WatchlistAlertsPage: React.FC = () => {
     deleteRule,
     markAsRead,
   } = useAlerts();
-  const { setScreenContext } = useScreenContext();
 
   const initialSymbol = useMemo(() => {
     const paramSym = searchParams.get('symbol')?.toUpperCase();
@@ -345,14 +343,6 @@ export const WatchlistAlertsPage: React.FC = () => {
       }
     });
   }, [loadTopics, loadCalendar]);
-
-  useEffect(() => {
-    setScreenContext({
-      route: '/watchlist',
-      primaryCurrency,
-      contextChipLabel: `Watchlist (${items.length}) · ${rules.length} alert rules`,
-    });
-  }, [primaryCurrency, items.length, rules.length, setScreenContext]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

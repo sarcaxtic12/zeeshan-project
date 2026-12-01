@@ -141,10 +141,6 @@ export interface DiscordBotServiceDeps {
     explanation: string;
     modelUsed: string;
   }>;
-  generateDigestSummary?(
-    items: readonly NewsTriageRecord[],
-    hours: number,
-  ): Promise<string>;
   muteStoryCluster?(
     clusterKey: string,
     durationHours?: number,
@@ -1019,7 +1015,6 @@ export class MeridianDiscordBot implements DiscordBotService {
           ? this.deps.getRecentSec8k(sym, limit)
           : Promise.resolve([]),
       explainSymbolMovement: this.deps.explainSymbolMovement,
-      generateDigestSummary: this.deps.generateDigestSummary,
       getWatchlist: () =>
         this.deps.getWatchlist ? this.deps.getWatchlist() : Promise.resolve([]),
       addWatchlistTicker: async (input) => {

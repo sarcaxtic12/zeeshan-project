@@ -3540,7 +3540,7 @@ export class SqliteStorage implements StorageAdapter {
     const db = this.getDb();
     const rows = db
       .prepare(
-        'SELECT * FROM gemini_quota_usage WHERE date_pt = ? ORDER BY id ASC',
+        "SELECT * FROM gemini_quota_usage WHERE date_pt = ? AND bucket IN ('triage', 'anomaly_search') ORDER BY id ASC",
       )
       .all(datePt);
     return rows.map((r) => ({
@@ -3561,7 +3561,7 @@ export class SqliteStorage implements StorageAdapter {
     const db = this.getDb();
     const row = db
       .prepare(
-        'SELECT COALESCE(SUM(requests), 0) AS total FROM gemini_quota_usage WHERE created_at >= ?',
+        "SELECT COALESCE(SUM(requests), 0) AS total FROM gemini_quota_usage WHERE created_at >= ? AND bucket IN ('triage', 'anomaly_search')",
       )
       .get(sinceIsoUtc);
     return asNumber(row?.total, 0);

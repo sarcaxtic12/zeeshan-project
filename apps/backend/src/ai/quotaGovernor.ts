@@ -41,9 +41,7 @@ export interface QuotaRealtimeLike {
 
 export interface QuotaGovernorConfig {
   triageModel?: string;
-  chatModel?: string;
   dailyCapTriage?: number;
-  dailyCapChat?: number;
   maxRpm?: number;
 }
 
@@ -189,10 +187,6 @@ export function getUtcMinuteBucket(now: Date = new Date()): string {
   return now.toISOString().slice(0, 16);
 }
 
-function isTriagePriorityBucket(bucket: GeminiQuotaBucket): boolean {
-  return bucket === 'triage' || bucket === 'anomaly_search';
-}
-
 export interface GeminiQuotaGovernorOptions {
   config?: QuotaGovernorConfig;
   storage?: QuotaStorageLike;
@@ -201,9 +195,7 @@ export interface GeminiQuotaGovernorOptions {
 
 export class GeminiQuotaGovernor {
   private readonly triageModel: string;
-  private readonly chatModel: string;
   private readonly dailyCapTriage: number;
-  private readonly dailyCapChat: number;
   private readonly maxRpm: number;
   private readonly storage?: QuotaStorageLike;
   private readonly realtime?: QuotaRealtimeLike;
@@ -227,15 +219,10 @@ export class GeminiQuotaGovernor {
   constructor(options: GeminiQuotaGovernorOptions = {}) {
     const cfg = options.config ?? {};
     this.triageModel = cfg.triageModel?.trim() || 'gemini-2.5-flash-lite';
-    this.chatModel = cfg.chatModel?.trim() || 'gemini-2.5-flash';
     this.dailyCapTriage =
       typeof cfg.dailyCapTriage === 'number' && cfg.dailyCapTriage > 0
         ? Math.round(cfg.dailyCapTriage)
         : 400;
-    this.dailyCapChat =
-      typeof cfg.dailyCapChat === 'number' && cfg.dailyCapChat > 0
-        ? Math.round(cfg.dailyCapChat)
-        : 150;
     this.maxRpm =
       typeof cfg.maxRpm === 'number' && cfg.maxRpm > 0
         ? Math.round(cfg.maxRpm)
@@ -259,13 +246,6 @@ export class GeminiQuotaGovernor {
     return {
       triage: { requests: 0, promptTokens: 0, outputTokens: 0, rateLimitErrors: 0 },
       anomaly_search: {
-        requests: 0,
-        promptTokens: 0,
-        outputTokens: 0,
-        rateLimitErrors: 0,
-      },
-      chat: { requests: 0, promptTokens: 0, outputTokens: 0, rateLimitErrors: 0 },
-      discord_cmd: {
         requests: 0,
         promptTokens: 0,
         outputTokens: 0,
@@ -342,8 +322,8 @@ export class GeminiQuotaGovernor {
     }
   }
 
-  getModelForBucket(bucket: GeminiQuotaBucket): string {
-    return isTriagePriorityBucket(bucket) ? this.triageModel : this.chatModel;
+  getModelForBucket(_bucket: GeminiQuotaBucket): string {
+    return this.triageModel;
   }
 
   getStatus(now: Date = new Date()): GeminiQuotaExtendedStatus {
@@ -354,60 +334,25 @@ export class GeminiQuotaGovernor {
     const triageUsedToday =
       this.bucketTotals.triage.requests +
       this.bucketTotals.anomaly_search.requests;
-    const chatUsedToday =
-      this.bucketTotals.chat.requests + this.bucketTotals.discord_cmd.requests;
-    const totalUsedToday = triageUsedToday + chatUsedToday;
-    const totalCapDaily = this.dailyCapTriage + this.dailyCapChat;
+    const totalUsedToday = triageUsedToday;
+    const totalCapDaily = this.dailyCapTriage;
 
     const triageRemaining = Math.max(0, this.dailyCapTriage - triageUsedToday);
-    const chatRemaining = Math.max(0, this.dailyCapChat - chatUsedToday);
 
     const triageRemainingPct =
       this.dailyCapTriage > 0
         ? Math.round((triageRemaining / this.dailyCapTriage) * 100)
         : 0;
-    const chatRemainingPct =
-      this.dailyCapChat > 0
-        ? Math.round((chatRemaining / this.dailyCapChat) * 100)
-        : 0;
-
-    // 70/30 Triage Priority Protection Rule:
-    // Reserve >=70% of capacity for 24/7 critical news triage. Interactive chat pauses if:
-    // 1. Chat daily cap is exhausted, OR
-    // 2. Triage daily cap is exhausted, OR
-    // 3. Combined usage >= 70% of total daily budget AND triage remaining is <= 30% of triage cap
-    const combinedRatio = totalCapDaily > 0 ? totalUsedToday / totalCapDaily : 0;
-    const chatPausedForTriageProtection =
-      chatRemaining <= 0 ||
-      triageRemaining <= 0 ||
-      (combinedRatio >= 0.7 && triageRemainingPct <= 30);
 
     const rpmUsedLastMinute = this.recentRequestTimestamps.length;
     const rateLimitErrorsToday =
       this.bucketTotals.triage.rateLimitErrors +
-      this.bucketTotals.anomaly_search.rateLimitErrors +
-      this.bucketTotals.chat.rateLimitErrors +
-      this.bucketTotals.discord_cmd.rateLimitErrors;
-
-    const overallRemainingPct =
-      totalCapDaily > 0
-        ? Math.round(
-            (Math.max(0, totalCapDaily - totalUsedToday) / totalCapDaily) * 100,
-          )
-        : 0;
+      this.bucketTotals.anomaly_search.rateLimitErrors;
 
     let warningLevel: 'normal' | 'elevated' | 'critical' = 'normal';
-    if (
-      overallRemainingPct <= 10 ||
-      triageRemainingPct <= 10 ||
-      chatPausedForTriageProtection
-    ) {
+    if (triageRemainingPct <= 10) {
       warningLevel = 'critical';
-    } else if (
-      overallRemainingPct <= 20 ||
-      triageRemainingPct <= 20 ||
-      chatRemainingPct <= 20
-    ) {
+    } else if (triageRemainingPct <= 20) {
       warningLevel = 'elevated';
     }
 
@@ -420,25 +365,18 @@ export class GeminiQuotaGovernor {
       resetsAtPt,
       resetCountdownSec,
       triageModel: this.triageModel,
-      chatModel: this.chatModel,
       triageUsedToday,
       triageCapDaily: this.dailyCapTriage,
-      chatUsedToday,
-      chatCapDaily: this.dailyCapChat,
       totalUsedToday,
       totalCapDaily,
       rpmUsedLastMinute,
       maxRpm: this.maxRpm,
       triageRemainingPct,
-      chatRemainingPct,
-      chatPausedForTriageProtection,
       rateLimitErrorsToday,
       warningLevel,
       buckets: {
         triage: { ...this.bucketTotals.triage },
         anomaly_search: { ...this.bucketTotals.anomaly_search },
-        chat: { ...this.bucketTotals.chat },
-        discord_cmd: { ...this.bucketTotals.discord_cmd },
       },
       updatedAt: now.toISOString(),
     };
@@ -452,39 +390,21 @@ export class GeminiQuotaGovernor {
   canExecute(bucket: GeminiQuotaBucket, now: Date = new Date()): QuotaCheckResult {
     const status = this.getStatus(now);
     const model = this.getModelForBucket(bucket);
-    const isPriority = isTriagePriorityBucket(bucket);
 
-    // 1. Daily RPD cap + 70/30 triage reservation check
-    if (isPriority) {
-      if (status.triageUsedToday >= status.triageCapDaily) {
-        return {
-          allowed: false,
-          model,
-          reason:
-            'Daily Gemini free-tier triage cap reached. Heuristic safety net active until midnight PT.',
-          retryAfterMs: status.resetCountdownSec * 1000,
-          status,
-        };
-      }
-    } else {
-      if (status.chatPausedForTriageProtection) {
-        return {
-          allowed: false,
-          model,
-          reason:
-            'Chat budget paused to preserve critical alert monitoring until midnight PT.',
-          retryAfterMs: status.resetCountdownSec * 1000,
-          status,
-        };
-      }
+    // 1. Daily RPD cap check
+    if (status.triageUsedToday >= status.triageCapDaily) {
+      return {
+        allowed: false,
+        model,
+        reason:
+          'Daily Gemini free-tier triage cap reached. Heuristic safety net active until midnight PT.',
+        retryAfterMs: status.resetCountdownSec * 1000,
+        status,
+      };
     }
 
-    // 2. Sliding 60-second RPM check (interactive chat yields at 70% of maxRpm so triage always has burst headroom)
-    const effectiveRpmCeiling = isPriority
-      ? this.maxRpm
-      : Math.max(1, Math.floor(this.maxRpm * 0.7));
-
-    if (this.recentRequestTimestamps.length >= effectiveRpmCeiling) {
+    // 2. Sliding 60-second RPM check
+    if (this.recentRequestTimestamps.length >= this.maxRpm) {
       const oldestInWindow = this.recentRequestTimestamps[0];
       const retryAfterMs = oldestInWindow
         ? Math.max(250, oldestInWindow.timestampMs + 60_000 - now.getTime())
@@ -492,9 +412,7 @@ export class GeminiQuotaGovernor {
       return {
         allowed: false,
         model,
-        reason: isPriority
-          ? `Gemini free-tier RPM ceiling (${this.maxRpm}/min) reached.`
-          : 'Interactive RPM throttled briefly to preserve critical triage headroom.',
+        reason: `Gemini free-tier RPM ceiling (${this.maxRpm}/min) reached.`,
         retryAfterMs,
         status,
       };

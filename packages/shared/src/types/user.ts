@@ -52,7 +52,6 @@ export type ActivityEventType =
   | 'admin_suspend'
   | 'admin_force_logout'
   | 'admin_delete_user'
-  | 'chat_request'
   | 'portfolio_mutation'
   | 'watchlist_mutation'
   | 'settings_mutation'
@@ -240,29 +239,20 @@ export interface UnlockStatus {
   accessContext?: 'lan' | 'remote';
 }
 
-export type GeminiQuotaBucket =
-  | 'triage'
-  | 'chat'
-  | 'discord_cmd'
-  | 'anomaly_search';
+export type GeminiQuotaBucket = 'triage' | 'anomaly_search';
 
 export interface GeminiQuotaStatus {
   datePt: string;
   resetsAtIso: string;
   resetCountdownSec: number;
   triageModel: string;
-  chatModel: string;
   triageUsedToday: number;
   triageCapDaily: number;
-  chatUsedToday: number;
-  chatCapDaily: number;
   totalUsedToday: number;
   totalCapDaily: number;
   rpmUsedLastMinute: number;
   maxRpm: number;
   triageRemainingPct: number;
-  chatRemainingPct: number;
-  chatPausedForTriageProtection: boolean;
   rateLimitErrorsToday: number;
   updatedAt: string;
 }

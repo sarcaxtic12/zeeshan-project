@@ -29,7 +29,6 @@ import { FundPortfolioChart } from '../components/smartMoney/FundPortfolioChart'
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
 import { Sec8kTable } from '../components/smartMoney/Sec8kTable';
-import { ScreenContextProvider } from '../lib/contextBus';
 import { clearApiCache } from '../lib/api';
 import { FundProfilePage } from '../pages/FundProfilePage';
 import { NewsPage } from '../pages/NewsPage';
@@ -816,11 +815,9 @@ describe('V2 NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
   it('renders V2 NewsPage Critical Intelligence Radar with scored triage cards', async () => {
     mockFetchRouter();
     render(
-      <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/news']}>
-          <NewsPage />
-        </MemoryRouter>
-      </ScreenContextProvider>,
+      <MemoryRouter initialEntries={['/news']}>
+        <NewsPage />
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -833,11 +830,9 @@ describe('V2 NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
   it('renders V2 SmartMoneyPage (without Congress) and FundProfilePage with 45-day 13F lag notice', async () => {
     mockFetchRouter();
     render(
-      <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/smart-money?tab=FUNDS']}>
-          <SmartMoneyPage />
-        </MemoryRouter>
-      </ScreenContextProvider>,
+      <MemoryRouter initialEntries={['/smart-money?tab=FUNDS']}>
+        <SmartMoneyPage />
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -849,13 +844,11 @@ describe('V2 NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
     mockFetchRouter();
 
     render(
-      <ScreenContextProvider>
-        <MemoryRouter initialEntries={['/funds/berkshire-hathaway']}>
-          <Routes>
-            <Route path="/funds/:fundId" element={<FundProfilePage />} />
-          </Routes>
-        </MemoryRouter>
-      </ScreenContextProvider>,
+      <MemoryRouter initialEntries={['/funds/berkshire-hathaway']}>
+        <Routes>
+          <Route path="/funds/:fundId" element={<FundProfilePage />} />
+        </Routes>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {

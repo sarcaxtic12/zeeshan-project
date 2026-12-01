@@ -31,7 +31,6 @@ import {
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import { formatDateShort, formatMarketCap } from '../lib/format';
 
 type SmartMoneyTab = 'SEC_8K' | 'INSIDERS' | 'FUNDS';
@@ -42,7 +41,6 @@ const LAG_NOTICE =
 export const SmartMoneyPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { updateScreenContext } = useScreenContext();
   const { fx } = useLiveQuotes();
 
   const initialTabParam = searchParams.get('tab')?.toUpperCase();
@@ -179,30 +177,6 @@ export const SmartMoneyPage: React.FC = () => {
   useEffect(() => {
     void loadSmartMoney();
   }, [loadSmartMoney]);
-
-  useEffect(() => {
-    updateScreenContext({
-      route: '/smart-money',
-      activeSymbol: symbolFilter.trim()
-        ? symbolFilter.trim().toUpperCase()
-        : undefined,
-      smartMoneySummary: {
-        sec8kCount: sec8kEvents.length,
-        institutionalCount: funds.length,
-        insiderCount: insiders.length,
-        notableHighlights: alerts.slice(0, 4).map((a) => a.title),
-      },
-      contextChipLabel: `Smart Money SEC EDGAR · ${activeTab}`,
-    });
-  }, [
-    sec8kEvents.length,
-    funds.length,
-    insiders.length,
-    alerts,
-    activeTab,
-    symbolFilter,
-    updateScreenContext,
-  ]);
 
   const displayedInsiders = useMemo(
     () =>

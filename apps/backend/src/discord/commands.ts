@@ -52,10 +52,6 @@ export interface DiscordCommandsDeps {
     explanation: string;
     modelUsed: string;
   }>;
-  generateDigestSummary?(
-    items: readonly NewsTriageRecord[],
-    hours: number,
-  ): Promise<string>;
   getWatchlist(): Promise<WatchlistItem[]>;
   addWatchlistTicker(input: {
     symbol: string;
@@ -570,15 +566,10 @@ export async function handleDiscordSlashCommand(
     const filtered = allItems.filter(
       (item) => item.severity === 'CRITICAL' || item.severity === 'HIGH',
     );
-    const summaryText =
-      deps.generateDigestSummary && filtered.length > 0
-        ? await deps.generateDigestSummary(filtered, hours)
-        : undefined;
 
     const embed = buildDigestEmbed({
       hours,
       items: filtered,
-      summaryText,
       publicBaseUrl: deps.publicBaseUrl,
     });
 

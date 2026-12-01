@@ -42,12 +42,8 @@ export interface AppConfig {
   gemini: {
     apiKey?: string;
     triageModel: string;
-    chatModel: string;
     dailyCapTriage: number;
-    dailyCapChat: number;
     maxRpm: number;
-    modelFast: string;
-    modelDeep: string;
   };
   discord: {
     botToken?: string;
@@ -125,11 +121,6 @@ export function loadConfig(): AppConfig {
 
   const triageModel =
     optionalEnv('GEMINI_TRIAGE_MODEL') ?? 'gemini-2.5-flash-lite';
-  const chatModel =
-    optionalEnv('GEMINI_CHAT_MODEL') ??
-    optionalEnv('GEMINI_MODEL_FAST') ??
-    'gemini-2.5-flash';
-  const deepModel = optionalEnv('GEMINI_MODEL_DEEP') ?? chatModel;
 
   const secUserAgent =
     optionalEnv('SEC_EDGAR_USER_AGENT') ??
@@ -162,15 +153,11 @@ export function loadConfig(): AppConfig {
     gemini: {
       apiKey: optionalEnv('GEMINI_API_KEY'),
       triageModel,
-      chatModel,
       dailyCapTriage: parsePositiveInt(
         optionalEnv('GEMINI_DAILY_CAP_TRIAGE'),
         400,
       ),
-      dailyCapChat: parsePositiveInt(optionalEnv('GEMINI_DAILY_CAP_CHAT'), 150),
       maxRpm: parsePositiveInt(optionalEnv('GEMINI_MAX_RPM'), 10),
-      modelFast: chatModel,
-      modelDeep: deepModel,
     },
     discord: {
       botToken: optionalEnv('DISCORD_BOT_TOKEN'),

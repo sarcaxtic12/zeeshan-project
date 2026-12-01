@@ -24,7 +24,6 @@ import {
   type GlassBadgeTone,
 } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
-import { useTheme } from '../hooks/useTheme';
 import {
   approveAdminUser,
   deleteAdminUser,
@@ -33,7 +32,6 @@ import {
   getAdminUsers,
   suspendAdminUser,
 } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import {
   formatDateShort,
   formatLocalTimeShort,
@@ -58,7 +56,6 @@ const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'admin_suspend', label: 'Admin Suspend' },
   { value: 'admin_force_logout', label: 'Admin Force Logout' },
   { value: 'admin_delete_user', label: 'Admin Delete User' },
-  { value: 'chat_request', label: 'AI Chat Request' },
   { value: 'portfolio_mutation', label: 'Portfolio Mutation' },
   { value: 'watchlist_mutation', label: 'Watchlist Mutation' },
   { value: 'settings_mutation', label: 'Settings Mutation' },
@@ -93,10 +90,7 @@ function toneForEventType(eventType: ActivityEventType | string): GlassBadgeTone
   if (eventType === 'register' || eventType === 'admin_force_logout') {
     return 'warn';
   }
-  if (
-    eventType === 'chat_request' ||
-    eventType.endsWith('_mutation')
-  ) {
+  if (eventType.endsWith('_mutation')) {
     return 'accent';
   }
   return 'neutral';
@@ -124,8 +118,6 @@ export interface AdminPageProps {
 
 export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
   const { user: currentUser } = useAuth();
-  const { primaryCurrency } = useTheme();
-  const { setScreenContext } = useScreenContext();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
   const [statusFilter, setStatusFilter] = useState<UserFilter>('all');
@@ -147,14 +139,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    setScreenContext({
-      route: embedded ? '/settings?tab=admin' : '/admin',
-      primaryCurrency,
-      contextChipLabel: 'Admin Portal · Waitlist & Activity Logs',
-    });
-  }, [embedded, primaryCurrency, setScreenContext]);
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);

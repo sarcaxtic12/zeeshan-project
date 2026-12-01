@@ -10,8 +10,6 @@ import type {
   CalendarResponse,
   CatalystType,
   ChartRange,
-  ChatRequest,
-  ChatStreamEvent,
   CompanyProfile,
   CompareResponse,
   CriticalSeverity,
@@ -43,7 +41,6 @@ import type {
   PortfolioSummary,
   PriceAnomalyEvent,
   Quote,
-  ScreenContextSnapshot,
   Sec8kFilingEvent,
   SentimentLabel,
   SentimentResponse,
@@ -569,27 +566,6 @@ export interface QuotaGovernor {
   }): Promise<GeminiQuotaStatus>;
 }
 
-export interface ChatService {
-  streamChat(
-    request: ChatRequest,
-    onEvent: (event: ChatStreamEvent) => void,
-    signal?: AbortSignal,
-  ): Promise<void>;
-  getSuggestions?(context: ScreenContextSnapshot): Promise<string[]>;
-  explainSymbolCatalyst?(symbol: string): Promise<{
-    symbol: string;
-    summary: string;
-    bullets?: string[];
-    modelUsed: string;
-    citations?: string[];
-  }>;
-  generateDigest?(hours?: number): Promise<{
-    summary: string;
-    itemsCount: number;
-    modelUsed: string;
-  }>;
-}
-
 export interface DiscordBotService {
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -633,7 +609,6 @@ export interface AppServices {
   triage?: TriageService;
   smartMoney: SmartMoneyService;
   quotaGovernor?: QuotaGovernor;
-  chat: ChatService;
   discord?: DiscordBotService;
 }
 

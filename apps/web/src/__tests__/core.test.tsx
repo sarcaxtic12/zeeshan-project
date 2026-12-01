@@ -27,7 +27,6 @@ import {
   seedLiveQuotesForTests,
 } from '../hooks/useLiveQuotes';
 import { apiGet, clearApiCache } from '../lib/api';
-import { ScreenContextProvider } from '../lib/contextBus';
 import {
   formatBytes,
   formatCountdown,
@@ -174,9 +173,7 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter>
-        <ScreenContextProvider>
-          <SettingsPage />
-        </ScreenContextProvider>
+        <SettingsPage />
       </MemoryRouter>,
     );
 
@@ -266,11 +263,9 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter initialEntries={['/']}>
-        <ScreenContextProvider>
-          <AppShell>
-            <div>Dashboard Content</div>
-          </AppShell>
-        </ScreenContextProvider>
+        <AppShell>
+          <div>Dashboard Content</div>
+        </AppShell>
       </MemoryRouter>,
     );
 
@@ -364,9 +359,7 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter initialEntries={['/watchlist']}>
-        <ScreenContextProvider>
-          <WatchlistAlertsPage />
-        </ScreenContextProvider>
+        <WatchlistAlertsPage />
       </MemoryRouter>,
     );
 
@@ -577,11 +570,9 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter initialEntries={['/stock/NVDA']}>
-        <ScreenContextProvider>
-          <Routes>
-            <Route path="/stock/:symbol" element={<StockDetailPage />} />
-          </Routes>
-        </ScreenContextProvider>
+        <Routes>
+          <Route path="/stock/:symbol" element={<StockDetailPage />} />
+        </Routes>
       </MemoryRouter>,
     );
 
@@ -608,9 +599,7 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter>
-        <ScreenContextProvider>
-          <SettingsPage />
-        </ScreenContextProvider>
+        <SettingsPage />
       </MemoryRouter>,
     );
 
@@ -645,11 +634,9 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter initialEntries={['/news']}>
-        <ScreenContextProvider>
-          <AppShell>
-            <NewsPage />
-          </AppShell>
-        </ScreenContextProvider>
+        <AppShell>
+          <NewsPage />
+        </AppShell>
       </MemoryRouter>,
     );
 
@@ -668,18 +655,13 @@ describe('Meridian V2 Frontend Core', () => {
           resetsAtIso: '2026-11-22T08:00:00.000Z',
           resetCountdownSec: 18000,
           triageModel: 'gemini-2.5-flash-lite',
-          chatModel: 'gemini-2.5-flash',
           triageUsedToday: 28,
           triageCapDaily: 100,
-          chatUsedToday: 12,
-          chatCapDaily: 40,
-          totalUsedToday: 40,
-          totalCapDaily: 140,
+          totalUsedToday: 28,
+          totalCapDaily: 100,
           rpmUsedLastMinute: 2,
           maxRpm: 15,
           triageRemainingPct: 72,
-          chatRemainingPct: 70,
-          chatPausedForTriageProtection: false,
           rateLimitErrorsToday: 0,
           updatedAt: new Date().toISOString(),
         },
@@ -687,7 +669,7 @@ describe('Meridian V2 Frontend Core', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId('gemini-quota-orb')).toHaveTextContent('70%');
+      expect(screen.getByTestId('gemini-quota-orb')).toHaveTextContent('72%');
     });
 
     // Live triage_pending shows orbital spinner immediately on NewsPage
@@ -829,11 +811,9 @@ describe('Meridian V2 Frontend Core', () => {
 
     render(
       <MemoryRouter initialEntries={['/portfolio']}>
-        <ScreenContextProvider>
-          <PortfolioPage />
-          <WatchlistAlertsPage />
-          <SettingsPage />
-        </ScreenContextProvider>
+        <PortfolioPage />
+        <WatchlistAlertsPage />
+        <SettingsPage />
       </MemoryRouter>,
     );
 

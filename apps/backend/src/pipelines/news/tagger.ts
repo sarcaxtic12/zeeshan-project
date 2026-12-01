@@ -687,8 +687,6 @@ export interface TaggerConfigLike {
   gemini?: {
     apiKey?: string;
     triageModel?: string;
-    chatModel?: string;
-    modelFast?: string;
   };
 }
 
@@ -699,11 +697,7 @@ export function createGeminiTickerDisambiguator(
   if (!apiKey) return null;
 
   const ai = new GoogleGenAI({ apiKey });
-  const model =
-    config.gemini?.triageModel ||
-    config.gemini?.modelFast ||
-    config.gemini?.chatModel ||
-    'gemini-2.5-flash-lite';
+  const model = config.gemini?.triageModel || 'gemini-2.5-flash-lite';
 
   return async ({ title, snippet, candidates }) => {
     const candidateProfiles = candidates

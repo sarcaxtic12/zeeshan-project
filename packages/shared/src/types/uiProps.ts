@@ -1,5 +1,4 @@
 import type { CalendarEvent } from './calendar.js';
-import type { ChatCitation, ScreenContextSnapshot } from './chat.js';
 import type {
   BubbleMarketStock,
   ChartCatalystMarker,
@@ -135,12 +134,4 @@ export interface CalendarCountdownProps {
   events: CalendarEvent[];
   onSelectTicker?: (symbol: string) => void;
   isLoading?: boolean;
-}
-
-export interface ChatWidgetProps {
-  screenContext: ScreenContextSnapshot;
-  isOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  onNavigateCitation?: (citation: ChatCitation) => void;
-  suggestedQuestions?: string[];
 }

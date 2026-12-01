@@ -213,7 +213,6 @@ function checkBuildArtifacts() {
 function checkV2EnvReadiness(envMap) {
   const geminiKey = getConfigValue(envMap, 'GEMINI_API_KEY');
   const geminiTriageModel = getConfigValue(envMap, 'GEMINI_TRIAGE_MODEL', 'gemini-2.5-flash-lite');
-  const geminiChatModel = getConfigValue(envMap, 'GEMINI_CHAT_MODEL', 'gemini-2.5-flash');
 
   const discordToken = getConfigValue(envMap, 'DISCORD_BOT_TOKEN');
   const discordGuildId = getConfigValue(envMap, 'DISCORD_GUILD_ID');
@@ -237,7 +236,6 @@ function checkV2EnvReadiness(envMap) {
   return {
     hasGeminiKey: geminiKey.length > 0,
     geminiTriageModel,
-    geminiChatModel,
     hasDiscordToken: discordToken.length > 0,
     hasDiscordGuild: discordGuildId.length > 0,
     hasDiscordOwner: discordOwnerId.length > 0,
@@ -458,7 +456,7 @@ function printDiagnosticReport({
   const relSqlite = path.relative(REPO_ROOT, sqlitePath) || './data/meridian.db';
 
   const geminiLine = envReadiness.hasGeminiKey
-    ? `Configured (triage=${envReadiness.geminiTriageModel}, chat=${envReadiness.geminiChatModel})`
+    ? `Configured (triage=${envReadiness.geminiTriageModel})`
     : 'Not set in .env (Stage-1 heuristic triage active; add free GEMINI_API_KEY from aistudio.google.com)';
 
   const discordLine = envReadiness.hasDiscordToken

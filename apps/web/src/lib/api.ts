@@ -12,8 +12,6 @@ import type {
   CalendarResponse,
   CatalystType,
   ChartRange,
-  ChatRequest,
-  ChatStreamEvent,
   CompanyProfile,
   CompareResponse,
   CriticalSeverity,
@@ -38,7 +36,6 @@ import type {
   PortfolioPositionMetrics,
   PortfolioSummary,
   Quote,
-  ScreenContextSnapshot,
   Sec8kFeedResponse,
   Sec8kFilingEvent,
   SentimentLabel,
@@ -1180,7 +1177,7 @@ export function markAlertRead(id: string): Promise<void> {
   return apiPost(`/api/alerts/${encodeURIComponent(id)}/read`);
 }
 
-// 6. Search, Chat Streaming & Optional Single-Passphrase Unlock
+// 6. Search & Optional Single-Passphrase Unlock
 export function search(
   query: string,
   options?: ApiGetOptions,
@@ -1189,111 +1186,6 @@ export function search(
     `/api/search?q=${encodeURIComponent(query.trim())}`,
     { skipCache: true, ...options },
   );
-}
-
-export async function streamChat(
-  request: ChatRequest,
-  handlers: {
-    onEvent: (event: ChatStreamEvent) => void;
-    signal?: AbortSignal;
-  },
-): Promise<void> {
-  const res = await fetch(buildApiUrl('/api/chat/stream'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: getClientHeaders({
-      Accept: 'text/event-stream',
-      'Content-Type': 'application/json',
-    }),
-    body: JSON.stringify(request),
-    signal: handlers.signal,
-  });
-
-  if (!res.ok) {
-    let errMsg = `AI service unavailable (HTTP ${res.status})`;
-    let errCode: string | undefined;
-    try {
-      const body = (await res.json()) as { error?: string; code?: string };
-      if (body?.error) errMsg = body.error;
-      if (body?.code) errCode = body.code;
-    } catch {
-      // ignore non-json error response
-    }
-    maybeNotifyAuthError(
-      '/api/chat/stream',
-      new ApiError(errMsg, res.status, errCode),
-    );
-    handlers.onEvent({ type: 'error', error: errMsg });
-    return;
-  }
-
-  if (!res.body) {
-    const text = await res.text();
-    for (const block of text.split('\n\n')) {
-      const line = block.trim();
-      if (line.startsWith('data:')) {
-        try {
-          handlers.onEvent(
-            JSON.parse(line.slice(5).trim()) as ChatStreamEvent,
-          );
-        } catch {
-          // ignore malformed SSE line
-        }
-      }
-    }
-    return;
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const blocks = buffer.split('\n\n');
-    buffer = blocks.pop() ?? '';
-
-    for (const block of blocks) {
-      const lines = block
-        .split('\n')
-        .map((l) => l.trim())
-        .filter((l) => l.startsWith('data:'));
-      for (const line of lines) {
-        const rawJson = line.slice(5).trim();
-        if (!rawJson) continue;
-        try {
-          handlers.onEvent(JSON.parse(rawJson) as ChatStreamEvent);
-        } catch {
-          // ignore partial SSE JSON
-        }
-      }
-    }
-  }
-
-  if (buffer.trim().startsWith('data:')) {
-    try {
-      handlers.onEvent(
-        JSON.parse(buffer.trim().slice(5).trim()) as ChatStreamEvent,
-      );
-    } catch {
-      // ignore trailing fragment
-    }
-  }
-}
-
-export async function getChatSuggestions(
-  context: ScreenContextSnapshot,
-  signal?: AbortSignal,
-): Promise<string[]> {
-  const res = await apiPost<{ suggestions: string[] }>(
-    '/api/chat/suggestions',
-    { screenContext: context, context },
-    { signal },
-  );
-  return Array.isArray(res?.suggestions) ? res.suggestions : [];
 }
 
 export function getUnlockStatus(
@@ -1474,8 +1366,6 @@ export const api = {
   deleteAlertRule,
   markAlertRead,
   search,
-  streamChat,
-  getChatSuggestions,
   getUnlockStatus,
   unlockServer,
   logoutUnlock,

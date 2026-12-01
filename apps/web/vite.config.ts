@@ -57,7 +57,6 @@ export default defineConfig({
               url.pathname === '/api/health' ||
               url.pathname.startsWith('/api/server/') ||
               url.pathname.startsWith('/api/stream') ||
-              url.pathname.startsWith('/api/chat/stream') ||
               url.pathname.startsWith('/api/settings') ||
               url.pathname.startsWith('/api/watchlist') ||
               url.pathname.startsWith('/api/portfolio') ||

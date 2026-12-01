@@ -21,7 +21,6 @@ import { resetPortfolioForLogout } from '../hooks/usePortfolio';
 import { resetPreferencesForTests } from '../hooks/useTheme';
 import { resetWatchlistForLogout } from '../hooks/useWatchlist';
 import { apiGet, clearApiCache, SW_API_CACHE_NAME } from '../lib/api';
-import { ScreenContextProvider } from '../lib/contextBus';
 
 function installMatchMedia() {
   Object.defineProperty(window, 'matchMedia', {
@@ -213,9 +212,7 @@ function buildAuthFetchMock(
 function renderApp(initialEntries: string[] = ['/']) {
   return render(
     <MemoryRouter initialEntries={initialEntries}>
-      <ScreenContextProvider>
-        <App />
-      </ScreenContextProvider>
+      <App />
     </MemoryRouter>,
   );
 }

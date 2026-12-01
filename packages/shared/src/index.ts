@@ -16,7 +16,6 @@ import type { AppSettings } from './types/user.js';
 export * from './types/market.js';
 export * from './types/news.js';
 export * from './types/smartMoney.js';
-export * from './types/chat.js';
 export * from './types/user.js';
 export * from './types/ws.js';
 export * from './types/uiProps.js';

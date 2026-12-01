@@ -322,7 +322,7 @@ describe('V2 3-Stage Critical News Triage Funnel', () => {
 });
 
 describe('V2 Gemini Free-Tier Quota Governor', () => {
-  it('computes Pacific Time midnight reset, enforces RPM & 70/30 triage reservation', async () => {
+  it('computes Pacific Time midnight reset, enforces triage daily cap (triage + anomaly_search) and RPM ceiling', async () => {
     const sampleDate = new Date('2026-11-18T18:30:00.000Z'); // 10:30 AM PT
     expect(getPacificDateString(sampleDate)).toBe('2026-11-18');
     const midnight = getNextPacificMidnight(sampleDate);
@@ -331,30 +331,38 @@ describe('V2 Gemini Free-Tier Quota Governor', () => {
 
     const governor = createGeminiQuotaGovernor({
       config: {
-        dailyCapTriage: 10,
-        dailyCapChat: 3,
-        maxRpm: 5,
+        dailyCapTriage: 5,
+        maxRpm: 3,
       },
     });
 
-    // Consume all 3 chat calls -> chat paused, triage STILL allowed (70/30 reservation)
-    await governor.recordUsage({ bucket: 'chat', requests: 3, now: sampleDate });
-    const chatCheck = governor.canExecute('chat', sampleDate);
-    expect(chatCheck.allowed).toBe(false);
-    expect(chatCheck.reason).toContain('preserve critical alert monitoring');
-
-    const triageCheck = governor.canExecute('triage', sampleDate);
-    expect(triageCheck.allowed).toBe(true);
-
-    // Exhaust RPM ceiling (already 3 in current minute; add 2 triage calls = 5/5)
+    // Consume 2 triage + 1 anomaly_search calls -> hits 3/3 RPM ceiling
+    await governor.recordUsage({ bucket: 'triage', requests: 2, now: sampleDate });
     await governor.recordUsage({
-      bucket: 'triage',
-      requests: 2,
+      bucket: 'anomaly_search',
+      requests: 1,
       now: sampleDate,
     });
     const rpmBlocked = governor.canExecute('triage', sampleDate);
     expect(rpmBlocked.allowed).toBe(false);
     expect(rpmBlocked.reason).toContain('RPM ceiling');
+
+    // Advance 61s so RPM window clears, then consume remaining 2 triage calls to hit 5/5 daily cap
+    const laterDate = new Date(sampleDate.getTime() + 61_000);
+    const allowedAgain = governor.canExecute('anomaly_search', laterDate);
+    expect(allowedAgain.allowed).toBe(true);
+
+    await governor.recordUsage({ bucket: 'triage', requests: 2, now: laterDate });
+    const status = governor.getStatus(laterDate);
+    expect(status.triageUsedToday).toBe(5);
+    expect(status.totalUsedToday).toBe(5);
+    expect(status.triageRemainingPct).toBe(0);
+
+    // Advance another 61s so RPM window is clear, but daily cap (5/5) still blocks
+    const evenLater = new Date(laterDate.getTime() + 61_000);
+    const dailyBlocked = governor.canExecute('triage', evenLater);
+    expect(dailyBlocked.allowed).toBe(false);
+    expect(dailyBlocked.reason).toContain('Daily Gemini free-tier triage cap reached');
   });
 });
 

@@ -40,7 +40,6 @@ import {
 } from '../hooks/useLiveQuotes';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiGet, apiPost } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import {
   formatCurrency,
   formatRelativeSeconds,
@@ -81,8 +80,6 @@ const TIME_HORIZON_LABELS: Record<NewsTriageRecord['timeHorizon'], string> = {
 export const NewsPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { updateScreenContext, activeCitation, clearActiveCitation } =
-    useScreenContext();
   const { pendingNewsCount, clearPendingNews, liveTriageItems } =
     useLiveQuotes();
   const { symbols: watchlistSymbols } = useWatchlist();
@@ -113,11 +110,7 @@ export const NewsPage: React.FC = () => {
   const [selectedTimeWindow, setSelectedTimeWindow] = useState<string>('all');
 
   const articleParam = searchParams.get('article');
-  const highlightedArticleId =
-    articleParam ||
-    (activeCitation?.kind === 'news' || activeCitation?.kind === 'triage'
-      ? activeCitation.targetId || activeCitation.id
-      : null);
+  const highlightedArticleId = articleParam;
 
   const loadRadarAndFeed = useCallback(async () => {
     setIsLoading(true);
@@ -339,34 +332,6 @@ export const NewsPage: React.FC = () => {
         return Date.parse(b.createdAt) - Date.parse(a.createdAt);
       });
   }, [triageItems, tickerFilter, signalFilter, catalystFilter, trackedSet]);
-
-  // Sync ScreenContext for Gemini AI Assistant
-  useEffect(() => {
-    updateScreenContext({
-      route: '/news',
-      activeSymbol: tickerFilter.trim()
-        ? tickerFilter.trim().toUpperCase()
-        : undefined,
-      criticalAlertsSummary: filteredTriageItems.slice(0, 6).map((t) => ({
-        id: t.id,
-        symbol: t.affectedTickers[0],
-        severity: t.severity,
-        headline: t.headline,
-        catalystType: t.catalystType,
-        whyItMatters: t.whyItMatters,
-        createdAt: t.createdAt,
-      })),
-      visibleNews: clusters.slice(0, 10).map((c) => ({
-        id: c.representativeArticle.id,
-        title: c.representativeArticle.title,
-        source: c.representativeArticle.source,
-        sentiment: c.sentiment,
-        impactTag: c.impactTag,
-        publishedAt: c.latestPublishedAt,
-      })),
-      contextChipLabel: `Critical Intelligence Radar · ${filteredTriageItems.length} triaged · ${clusters.length} clusters`,
-    });
-  }, [filteredTriageItems, clusters, tickerFilter, updateScreenContext]);
 
   const handleTriageFeedback = async (
     triageId: string,
@@ -837,7 +802,6 @@ export const NewsPage: React.FC = () => {
         onSelectTicker={(sym) => navigate(`/stock/${encodeURIComponent(sym)}`)}
         highlightedArticleId={highlightedArticleId}
         onClearHighlight={() => {
-          clearActiveCitation();
           if (searchParams.has('article')) {
             const copy = new URLSearchParams(searchParams);
             copy.delete('article');

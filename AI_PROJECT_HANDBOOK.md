@@ -1,8 +1,8 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.5.2` (auto-bumped by CI/CD on every push to `master`)
-> **Last Updated:** `2026-11-28`
-> **Handbook facts last verified against code:** `2026-11-28` (`v0.5.2` + Tailscale Funnel gate, waitlist auth & `/admin` console)
+> **Current App Version:** `v0.7.0` → next release (auto-bumped by CI/CD on every push to `master`)
+> **Last Updated:** `2026-11-29`
+> **Handbook facts last verified against code:** `2026-11-29` (`v0.7.0` + Stage-2 Critical News Triage, waitlist auth & `/admin` console)
 > **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
 
@@ -125,8 +125,8 @@ Root uses npm workspaces (`package.json`, Node `>= 22.0.0`, npm `>= 10.0.0`):
 | Workspace / Folder | Package Name | Purpose |
 |---|---|---|
 | `packages/shared/` | `@meridian/shared` | Shared TypeScript types, financial/portfolio/anomaly math, US market hours logic, curated static JSON reference data (`tickers.json`, `funds.json`, `entity-graph.json`, `macro-symbols.json`, `macro-calendar.json`), and auto-generated `src/version.ts`. |
-| `apps/backend/` | `@meridian/backend` | Express REST API, WebSocket/SSE hub, `node:sqlite` WAL storage, in-memory cache, free market/FX/RSS/SEC adapters, 3-stage Critical News Funnel, Gemini quota governor & Research AI chat, optional Discord bot, backfill/backup CLI scripts. |
-| `apps/web/` | `@meridian/web` | React 18 + Vite 6 + Tailwind CSS + `vite-plugin-pwa` frontend. Flat 2D pill-shaped UI, dual USD/CAD pricing, interactive SVG charts, Bubble Market Map, Research AI slide-over sheet, Command Palette (`Ctrl/Cmd+K`). |
+| `apps/backend/` | `@meridian/backend` | Express REST API, WebSocket/SSE hub, `node:sqlite` WAL storage, in-memory cache, free market/FX/RSS/SEC adapters, 3-stage Critical News Funnel, Gemini quota governor, optional Discord bot, backfill/backup CLI scripts. |
+| `apps/web/` | `@meridian/web` | React 18 + Vite 6 + Tailwind CSS + `vite-plugin-pwa` frontend. Flat 2D pill-shaped UI, dual USD/CAD pricing, interactive SVG charts, Bubble Market Map, Command Palette (`Ctrl/Cmd+K`). |
 | `scripts/` | — | `auto-version.mjs` (automatic semantic versioner for CI/CD), `smoke.mjs` (E2E backend smoke test), `quickstart.mjs`. |
 | `ops/` | — | `deploy-ubuntu.sh` (idempotent Ubuntu build/backup/systemd reload script), `setup-tailscale-remote.sh` (idempotent Tailscale HTTPS setup — default private Serve `:8443` with Funnel OFF, or opt-in `--funnel` on `:8443`/`:10000` guarded by `SERVER_ACCESS_TOKEN` — plus UFW `tailscale0` & 24/7 laptop power-hardening), `meridian.service` (systemd unit with coexistence resource caps), `setup-github-runner.sh` (GitHub self-hosted runner + scoped sudoers bootstrap), `ecosystem.config.cjs`, `install-windows-task.ps1`. |
 | `.github/workflows/` | — | `ci.yml` — full 3-stage CI/CD pipeline (`ci` → `release` auto-version → `deploy` on `labserver`). |
@@ -153,7 +153,7 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
   - `entity-graph.json`: 57 C-suite executives (e.g., Jensen Huang → NVDA), 13 supply-chain nodes (TSMC, ASML, CoWoS, SK Hynix, Foxconn), 17 products, 12 regulatory/macro nodes. Powers Command Palette executive search and News Stage-1 local entity scoring.
   - `tickers.json` (tracked equity profiles + `^GSPC` benchmark), `funds.json` (13F institutional fund CIKs), `macro-symbols.json` (SPX, IXIC, DJI, TSX, US10Y, VIX, GOLD, WTI, DXY, BTC), `macro-calendar.json` (FOMC/CPI/macro event dates).
 - **Type modules (`packages/shared/src/types/*.ts`)**:
-  `market.ts`, `news.ts`, `smartMoney.ts`, `chat.ts`, `user.ts` (`UserRole`, `UserStatus`, `UserAccount`, `AuthSessionResponse`, `UnlockStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, `AppSettings`, `ServerHealthMetrics`, `GeminiQuotaStatus`, `PortfolioSummary`, `WatchlistItem`, `AlertRule`, `AlertEvent`, `CustomWatchTopic`, `NoiseBlocklistEntry`), `ws.ts` (`WsServerMessage`, `WsClientMessage`, `StateSyncDomain`), `uiProps.ts`, `calendar.ts`.
+  `market.ts`, `news.ts`, `smartMoney.ts`, `user.ts` (`UserRole`, `UserStatus`, `UserAccount`, `AuthSessionResponse`, `UnlockStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, `AppSettings`, `ServerHealthMetrics`, `GeminiQuotaStatus`, `PortfolioSummary`, `WatchlistItem`, `AlertRule`, `AlertEvent`, `CustomWatchTopic`, `NoiseBlocklistEntry`), `ws.ts` (`WsServerMessage`, `WsClientMessage`, `StateSyncDomain`), `uiProps.ts`, `calendar.ts`.
 
 ---
 
@@ -167,7 +167,7 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
    - `RealtimeHub` (`realtime/hub.ts`) with `WebSocketServer({ noServer: true })`.
    - `GeminiQuotaGovernor` (`ai/quotaGovernor.ts`).
    - External adapters: Market (Yahoo v8 + optional Finnhub), FX (Bank of Canada Valet → Open ER → Yahoo FX), News (Google News RSS + PR Newswire RSS + optional Finnhub + StockTwits social sentiment), SEC EDGAR (rate-limited to <= 10 req/s).
-   - Services: `OwnerStateService`, `MarketService`, `CalendarService`, `NewsService`, `TriagePipeline`, `SmartMoneyService`, `ChatService`, `DiscordBotService`.
+   - Services: `OwnerStateService`, `MarketService`, `CalendarService`, `NewsService`, `TriagePipeline`, `SmartMoneyService`, `DiscordBotService`.
    - Security utilities (`apps/backend/src/utils/security.ts`): socket-anchored `classifyRequestOrigin()` (classifying direct RFC-1918 LAN & direct loopback as `'lan'` vs Tailscale Funnel / proxied loopback / external IPs as `'remote'`, immune to `X-Forwarded-*` spoofing), `getRateLimitClientKey()` (IPv4-mapped normalization + IPv6 `/56` subnet masking), `timingSafeSecretEquals()` (process-random HMAC-SHA256 + `crypto.timingSafeEqual` + 512-char cap), `constantTimeSecretDummyCheck()`, `isConfiguredAdminUsername()`, `parseCookies()`.
    - Express middleware: `trust proxy: 'loopback'`, `helmet` (`hsts: false`, `crossOriginOpenerPolicy: false`, `crossOriginResourcePolicy: false`, `contentSecurityPolicy: false`), `cors` (`isOriginAllowed` allows `localhost`, `127.0.0.1`, RFC-1918 private LAN IPs, `.local`/`.lan`/`.home`, exact `PUBLIC_BASE_URL` origin, and HTTPS-only `https://*.ts.net`), `express.json`, global `/api` rate limiting (600 req/min) plus tight `/56`-masked limiters on `/api/unlock` (`10` failed / `15 min`) and `/api/auth/*` (`20` / `15 min`), `createAccessGateMiddleware(cfg)` (active on remote/Funnel requests when `SERVER_ACCESS_TOKEN` is set; bypassed on direct LAN/loopback), `createSessionMiddleware(storage)`, `createApprovalGateMiddleware(storage, cfg)` (blocks `pending`/`suspended` sessions with `403 ACCOUNT_PENDING` / `ACCOUNT_SUSPENDED` and remote unauthenticated API callers with `401 AUTH_REQUIRED`), `Cache-Control: no-store` on `/api/auth/*`, `/api/unlock/*`, and `/api/admin/*`, and `Cache-Control: no-cache` on `sw.js`, `registerSW.js`, `manifest.webmanifest`, and SPA fallback `index.html`.
    - Mounts all REST routers (incl. `/api/admin`) + `/api/health` + `/api/stream` (SSE) + static `apps/web/dist` SPA fallback (when `SERVE_STATIC_WEB !== 'false'`).
@@ -178,7 +178,7 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
 Never commit `.env`. Key variables:
 - **Core Server:** `NODE_ENV` (`production` on `labserver`), `HOST` (`0.0.0.0` on `labserver`, default `127.0.0.1`), `PORT` (`4100` on `labserver`, `4000` in local Windows `.env`), `SERVE_STATIC_WEB` (`true`), `SQLITE_PATH` (`./data/meridian.db`), `CORS_ORIGIN`, `PUBLIC_BASE_URL` (optional Tailscale HTTPS URL for Discord deep links).
 - **Remote Access Gate, Admin & Activity Logs:** `SERVER_ACCESS_TOKEN` (remote-only passphrase gate for Tailscale Funnel; bypassed on direct RFC-1918 LAN & direct loopback), `ADMIN_USERNAME` (env-configured admin username, auto-promoted to `role: 'admin', status: 'approved'`), `ADMIN_SECRET` (timing-safe secret required when signing in as `ADMIN_USERNAME`), `MAX_PENDING_USERS` (waitlist cap, default `25`), `ACTIVITY_LOG_MAX_ROWS` (default `5000`), `ACTIVITY_LOG_RETENTION_DAYS` (default `30`).
-- **Gemini AI Free Tier:** `GEMINI_API_KEY` (if blank, AI chat & Stage-2 Gemini triage degrade gracefully without faking output), `GEMINI_TRIAGE_MODEL` (default `gemini-2.5-flash-lite`), `GEMINI_CHAT_MODEL` / `GEMINI_MODEL_FAST` (default `gemini-2.5-flash`), `GEMINI_MODEL_DEEP`, `GEMINI_DAILY_CAP_TRIAGE` (default `400`), `GEMINI_DAILY_CAP_CHAT` (default `150`), `GEMINI_MAX_RPM` (default `10`).
+- **Gemini AI Free Tier:** `GEMINI_API_KEY` (if blank, Stage-2 Gemini triage degrades gracefully to the heuristic safety net without faking output), `GEMINI_TRIAGE_MODEL` (default `gemini-2.5-flash-lite`), `GEMINI_DAILY_CAP_TRIAGE` (default `400`), `GEMINI_MAX_RPM` (default `10`).
 - **Optional Free Feeds:** `SEC_EDGAR_USER_AGENT` (required by SEC EDGAR polite-access policy, e.g. `Name email@domain.com`), `FINNHUB_API_KEY` (optional free supplement).
 - **Optional 2-Way Discord Sentinel Bot:** `DISCORD_BOT_TOKEN` (bot stays completely disabled if blank), `DISCORD_GUILD_ID`, `DISCORD_OWNER_USER_ID`, `DISCORD_CHANNEL_CRITICAL`, `DISCORD_CHANNEL_WATCHLIST`, `DISCORD_CHANNEL_FILINGS`, `DISCORD_CHANNEL_HEALTH`.
 
@@ -221,9 +221,8 @@ Key storage methods to know when debugging:
   - **Stage 3 (`cooldown.ts`):** Applies dedup cooldowns + owner's `discordAlertProfile` / category toggles / Quiet Hours before dispatching Discord embeds.
 - **Smart Money (`adapters/sec/edgar.ts`, `rateLimiter.ts`, `pipelines/smart-money/`):**
   - Fetches real public SEC Form 8-K material filings, Form 4 insider trades (detects **cluster buys** in `notable.ts`), and lazy on-demand 13F institutional holdings (24h SQLite cache). Rate-limited strictly to comply with SEC EDGAR guidelines.
-- **Gemini Quota Governor & Chat (`apps/backend/src/ai/`):**
-  - `quotaGovernor.ts`: Tracks daily usage by Pacific Time (`America/Los_Angeles`) date in `gemini_quota_usage` + sliding 60s RPM window. Protects the 70% Triage budget by pausing Chat (`chatPausedForTriageProtection`) if free-tier headroom runs low.
-  - `service.ts` + `tools.ts` + `prompt.ts`: Context-aware Research AI streaming over SSE (`POST /api/chat/stream`) with tool-calling into live Meridian quotes, news, portfolio, and SEC filings.
+- **Gemini Quota Governor (`apps/backend/src/ai/quotaGovernor.ts`):**
+  - Tracks daily Stage-2 triage & anomaly-search Gemini usage by Pacific Time (`America/Los_Angeles`) date in `gemini_quota_usage` (`bucket IN ('triage', 'anomaly_search')`) and enforces the daily triage cap (`GEMINI_DAILY_CAP_TRIAGE`) plus a sliding 60s RPM ceiling (`GEMINI_MAX_RPM`). When exhausted or cooling, Stage-2 Critical News Triage falls back cleanly to the deterministic heuristic safety net.
 
 ### 4.5 Complete Backend REST API Reference
 Base URL: same-origin in production (`http://10.0.0.180:4100`).
@@ -238,7 +237,6 @@ Base URL: same-origin in production (`http://10.0.0.180:4100`).
 | `routes/news.ts` | `/api` | `GET /news`, `GET /news/counts`, `GET /news/sentiment/:symbol`, `GET /sentiment/:symbol`, `GET /news/:id` |
 | `routes/triage.ts` | `/api/triage` | `GET /feed`, `POST /:id/feedback` *(actions: `useful` / `false_alarm` / `mute_6h` — trains `noise_blocklist`!)*, `POST /test-discord` |
 | `routes/smartMoney.ts` | `/api/smart-money` | `GET /tickers/:symbol`, `GET /8k`, `GET /funds`, `GET /funds/:fundId`, `GET /insiders`, `GET /alerts` |
-| `routes/chat.ts` | `/api/chat` | `POST /stream` *(SSE token/tool/citation stream; logs `chat_request`)*, `POST /suggestions` |
 | `routes/search.ts` | `/api/search` | `GET /?q=...` *(tickers, executives, funds, custom watch topics)* |
 | `routes/auth.ts` | `/api/auth` | `GET /me`, `DELETE /me` *(self-service account deletion for regular users; clears `meridian_session`, deletes user + scoped data, logs `account_deleted`; rejects admins with `403 ADMIN_DELETE_FORBIDDEN` and unauthenticated with `401 AUTH_REQUIRED`)*, `POST /register` *(waitlist `status: 'pending'`, `429 WAITLIST_FULL` cap)*, `POST /login` *(username-only for users, timing-safe `adminSecret` for `ADMIN_USERNAME`, uniform `401 INVALID_CREDENTIALS`)*, `POST /logout` *(`HttpOnly` `meridian_session` cookie, `20 / 15 min` rate limit, `Cache-Control: no-store`)* |
 | `routes/admin.ts` | `/api/admin` | `GET /users`, `POST /users/:id/approve`, `POST /users/:id/suspend` *(self-protected, revokes sessions)*, `POST /users/:id/force-logout`, `DELETE /users/:id` *(self-protected, atomic delete)*, `GET /logs` *(`eventType`, `username`, `limit`, `offset`; admin-only `401 AUTH_REQUIRED` / `403 ADMIN_REQUIRED`, `Cache-Control: no-store`)* |
@@ -325,13 +323,11 @@ Once unlocked and approved, `AppShell.tsx` (6-tab Flat 2D pill dock: `Overview`,
 - **`apps/web/src/hooks/usePwaInstall.ts`**:
   - Tracks standalone PWA display mode and captures `beforeinstallprompt` for the install prompt flow in `SettingsPage.tsx`.
 - **`apps/web/src/lib/api.ts`**:
-  - Typed HTTP client (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, `streamChat`, plus typed Auth/Unlock/Admin helpers `getUnlockStatus`, `unlockServer`, `loginAccount`, `getAdminUsers`, `approveAdminUser`, `suspendAdminUser`, `forceLogoutAdminUser`, `deleteAdminUser`, `getAdminActivityLogs`) relying strictly on `credentials: 'include'` (`HttpOnly` cookies, no raw passphrase persisted in `localStorage`), with offline `localStorage` fallback caching (`clearApiCache()`, `purgeClientCaches()` which also deletes Workbox `meridian-v2-api-cache`), global `registerAuthErrorHandler()` (`401`/`403` lockout/pending/suspended handling), and optional custom backend URL override (`getApiBaseUrlOverride()`).
+  - Typed HTTP client (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, plus typed Auth/Unlock/Admin helpers `getUnlockStatus`, `unlockServer`, `loginAccount`, `getAdminUsers`, `approveAdminUser`, `suspendAdminUser`, `forceLogoutAdminUser`, `deleteAdminUser`, `getAdminActivityLogs`) relying strictly on `credentials: 'include'` (`HttpOnly` cookies, no raw passphrase persisted in `localStorage`), with offline `localStorage` fallback caching (`clearApiCache()`, `purgeClientCaches()` which also deletes Workbox `meridian-v2-api-cache`), global `registerAuthErrorHandler()` (`401`/`403` lockout/pending/suspended handling), and optional custom backend URL override (`getApiBaseUrlOverride()`).
 - **`apps/web/src/lib/format.ts`**:
   - Cached `Intl.NumberFormat` currency/percentage/number formatters and USD↔CAD formatting helpers (`convertUsdToCad`, `DataProvenance` display).
-- **`apps/web/src/lib/contextBus.tsx`**:
-  - Tracks current screen context (`route` incl. `/admin`, `activeSymbol`, `chartRange`, `quote`, `portfolioSummary`, `quotaRemaining`) and feeds it into `ChatWidget.tsx` so the Research AI always knows what the user is looking at, plus handles citation deep-link navigation.
 - **PWA Service Worker (`vite-plugin-pwa`, `apps/web/vite.config.ts`):**
-  - Generates `dist/sw.js` precaching built assets with `navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/]` (never intercepts API/WS navigations with `index.html`), Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock`, `/api/unlock/*`, `/api/admin/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/chat/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`, `statuses: [200]` only, purged on lock/logout/401/403) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** After deploying a new frontend build, an already-open browser tab may briefly serve cached assets from the old Service Worker until reloaded once.
+  - Generates `dist/sw.js` precaching built assets with `navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/]` (never intercepts API/WS navigations with `index.html`), Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock`, `/api/unlock/*`, `/api/admin/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`, `statuses: [200]` only, purged on lock/logout/401/403) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** After deploying a new frontend build, an already-open browser tab may briefly serve cached assets from the old Service Worker until reloaded once.
 
 ---
 
@@ -346,7 +342,7 @@ Follow these exact file sequences so shared contracts, realtime sync, tests, and
 3. **New WebSocket Message Type:**
    `packages/shared/src/types/ws.ts` (`WsServerMessage` or `WsClientMessage` union) → `npm run build -w @meridian/shared` → `apps/backend/src/realtime/hub.ts` broadcast helper → `apps/web/src/hooks/useLiveQuotes.ts` handler & pub-sub listener → update **§4.6**.
 4. **New Frontend Page / Route:**
-   Create `apps/web/src/pages/*Page.tsx` using flat 2D primitives (`components/glass/*`, zero `backdrop-filter`/JS springs) → register route in `apps/web/src/App.tsx` → add navigation link in `GlassPillDock.tsx` / `AppShell.tsx` → update `apps/web/src/lib/contextBus.tsx` route awareness → update **§5.2**.
+   Create `apps/web/src/pages/*Page.tsx` using flat 2D primitives (`components/glass/*`, zero `backdrop-filter`/JS springs) → register route in `apps/web/src/App.tsx` → add navigation link in `GlassPillDock.tsx` / `AppShell.tsx` → update **§5.2**.
 5. **New Environment Variable:**
    Add to `AppConfig` and `loadConfig()` in `apps/backend/src/config.ts` → document default/placeholder in `.env.example` → update **§4.2** → ask the user before adding to `labserver` (`/home/hyder/meridian/.env`).
 6. **New Ticker / Fund / Entity Reference Data:**
@@ -537,8 +533,8 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 | **Phone/remote device times out on `https://<node>.<tailnet>.ts.net:8443`** | UFW blocking `tailscale0:8443`, MagicDNS/HTTPS Certificates not enabled in Tailscale Admin, or phone Exit Node misconfigured | Check `sudo ufw status` (`8443` on `tailscale0`), `tailscale serve status`, Tailscale Admin DNS settings (MagicDNS + HTTPS Certs ON), and phone Tailscale Exit Node = `None` |
 | **CI or `labserver` fails with `Cannot find module @rollup/rollup-linux-x64-gnu` (or `@resvg/resvg-js-*`)** | `npm/cli#4828` Windows-generated `package-lock.json` missing Linux optional deps | Ensure `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh` run `rm -f package-lock.json && npm install --no-package-lock --include=dev` |
 | **Quotes, charts, or FX show `—` or `Cached`** | Upstream Yahoo v8 or Bank of Canada timeout/rate-limit (zero fake data fallback by design) | `apps/backend/src/adapters/market/yahoo.ts`, `apps/backend/src/adapters/fx/bankOfCanada.ts`, `apps/backend/src/pipelines/market/service.ts`, `GET /api/server/health` (`feeds`) |
-| **AI Chat or Stage-2 News Triage not analyzing** | `GEMINI_API_KEY` missing in `.env`, or daily free-tier quota reached / 70-30 triage guard active | `apps/backend/src/ai/quotaGovernor.ts`, `apps/backend/src/ai/gemini.ts`, `GET /api/server/quota` |
-| **Gemini calls fail with model not found / `404`** | Deprecated or retired default model name in `GEMINI_*_MODEL` env vars or code defaults | Inspect `GEMINI_TRIAGE_MODEL` / `GEMINI_CHAT_MODEL` / `GEMINI_MODEL_*` in `.env` & `apps/backend/src/config.ts`, verify against [Gemini Models Docs](https://ai.google.dev/gemini-api/docs/models) |
+| **Stage-2 News Triage not analyzing** | `GEMINI_API_KEY` missing in `.env`, or daily free-tier triage cap / RPM ceiling reached | `apps/backend/src/ai/quotaGovernor.ts`, `apps/backend/src/pipelines/news/triage/geminiTriage.ts`, `GET /api/server/quota` |
+| **Gemini calls fail with model not found / `404`** | Deprecated or retired default model name in `GEMINI_TRIAGE_MODEL` or code defaults | Inspect `GEMINI_TRIAGE_MODEL` in `.env` & `apps/backend/src/config.ts`, verify against [Gemini Models Docs](https://ai.google.dev/gemini-api/docs/models) |
 | **Discord alerts not sending** | `DISCORD_BOT_TOKEN` blank (disabled by design), Quiet Hours active, or category/profile filtered | `apps/backend/src/discord/bot.ts`, `apps/backend/src/pipelines/news/triage/cooldown.ts`, `SettingsPage.tsx` |
 | **`git push` rejected (`non-fast-forward`) from Windows** | GitHub Actions pushed a `chore(release): vX.Y.Z` commit to `origin/master` | Run `git pull --rebase origin master` (or `git pull --ff-only origin master`) then push |
 | **PowerShell command fails on `&&` or `\|\|`** | Windows PowerShell 5.1 does not support `&&`/`\|\|` operators | Use `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` |
@@ -552,7 +548,7 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 # Always pull latest auto-bumped release commit first
 git pull --ff-only origin master
 
-# Build shared contracts first, then typecheck, build, and run all 116 tests
+# Build shared contracts first, then typecheck, build, and run all 109 tests
 npm run build -w @meridian/shared
 npm run typecheck
 npm run build
@@ -577,10 +573,10 @@ npm run start:server
 Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
 ```
 
-**Test Suites (116 total passing):**
+**Test Suites (109 total passing):**
 - `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (56 tests): `adminGate.test.ts` (6), `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `chat.test.ts` (4), `v2Core.test.ts` (7)
-- `@meridian/web` (40 tests): `auth.test.tsx` (7), `admin.test.tsx` (3), `core.test.tsx` (13), `charts.test.tsx` (10), `chat.test.tsx` (3), `liquidGlass.test.tsx` (4 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
+- `@meridian/backend` (52 tests): `adminGate.test.ts` (6), `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `v2Core.test.ts` (7)
+- `@meridian/web` (37 tests): `auth.test.tsx` (7), `admin.test.tsx` (3), `core.test.tsx` (13), `charts.test.tsx` (10), `liquidGlass.test.tsx` (4 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
 
 ---
 
@@ -599,7 +595,7 @@ gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {nam
 - **Stale Liquid Glass references in legacy docs & root manifest:** `DESIGN_GUIDE.md`, `README.md`, `PROJECT_PROMPT_V2.md` §7, and the root `package.json` `"description"` still describe the removed Liquid Glass engine (blur, springs, `engine/liquidGlass/`). The flat 2D pill UI (`apps/web/src/components/glass/*`, `tokens.css`) is authoritative.
 - **Stale host binding in `README.md`:** `README.md` still states `127.0.0.1:4100`; production on `labserver` binds `HOST=0.0.0.0`, `PORT=4100`, while local Windows `.env` uses `PORT=4000`.
 - **Legacy naming kept for import compatibility:** `apps/web/src/__tests__/liquidGlass.test.tsx` and the `apps/web/src/components/glass/Glass*` component names (plus `--glass-*` CSS token aliases) are kept purely to avoid churn; they are flat 2D primitives.
-- **Gemini models & SDK version:** Default model strings (`gemini-2.5-flash-lite`, `gemini-2.5-flash`) and `@google/genai` `^0.14.1` may become outdated or deprecated over time — always verify current model availability and SDK docs online (**§7.1**) before changing AI logic.
+- **Gemini models & SDK version:** Default model strings (`gemini-2.5-flash-lite` triage primary, `gemini-2.5-flash` triage fallback) and `@google/genai` `^0.14.1` may become outdated or deprecated over time — always verify current model availability and SDK docs online (**§7.1**) before changing AI logic.
 - **Node.js version skew across environments:** `DECISIONS.md` Part I mentions Node `v26` on Windows, CI runs on Node `24`, and `labserver` production runs Node `22.14.0` (`>=22.0.0` in `package.json`). Keep all code compatible with Node 22 LTS.
 - **Live `labserver` `.env` & Funnel activation:** Code and `ops/setup-tailscale-remote.sh --funnel` support VPN-less Tailscale Funnel + passphrase gate + admin approval, while live `labserver` remains in private Tailscale Serve mode (`Funnel OFF`) until the owner sets `SERVER_ACCESS_TOKEN`, `ADMIN_USERNAME`, and `ADMIN_SECRET` in `/home/hyder/meridian/.env`, adds `"nodeAttrs": [{"target":["autogroup:member"],"attr":["funnel"]}]` in Tailscale Admin ACLs, and runs `sudo bash ops/setup-tailscale-remote.sh --funnel`.
 
@@ -621,6 +617,11 @@ Record notable external documentation checks, API limit verifications, or best-p
 ---
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
+
+- **`2026-11-29` (`v0.7.0` → next release, Research AI Chat removal; Stage-2 Critical News Triage preserved):**
+  - Removed the Research AI Chat feature across `@meridian/shared` (`types/chat.ts`, `ChatWidgetProps`, `chat_request`, `chat*` quota status fields), `@meridian/backend` (`routes/chat.ts`, `ai/{service,tools,prompt,gemini}.ts`, `chat.test.ts`, chat config/env vars), `@meridian/web` (`ChatWidget.tsx`, `contextBus.tsx`, `streamChat`, Workbox `/api/chat/stream` rule, `chat.test.tsx`, `Ask Meridian` / `Open AI` triggers), `.env.example`, and `scripts/quickstart.mjs`.
+  - Preserved Stage-2 Critical News Triage (`pipelines/news/triage/`, `gemini-2.5-flash-lite` primary / `gemini-2.5-flash` fallback) and Gemini quota governance (`ai/quotaGovernor.ts` daily PT triage cap + sliding 60s RPM ceiling for `triage` and `anomaly_search`), with non-destructive `AND bucket IN ('triage', 'anomaly_search')` SQLite quota query filtering on `gemini_quota_usage` and decoupled optional Discord bot callbacks (including removing orphaned `generateDigestSummary` from `discord/bot.ts` and `discord/commands.ts`).
+  - Full Definition of Done verification pass green: `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run test` (**109/109 passing**: `@meridian/shared` 20, `@meridian/backend` 52, `@meridian/web` 37) → `npm run smoke` (4/4 steps passed), with **26** SQLite tables verified. Updated `AI_PROJECT_HANDBOOK.md` (header, §2–§6, §10–§11, §13, §15), and checked `AGENTS.md` against all 6 update triggers — no changes needed.
 
 - **`2026-11-28` (`v0.6.0` → next release, Admin Portal inside Settings & self-service account deletion):**
   - Added `'account_deleted'` to `ActivityEventType` in `packages/shared/src/types/user.ts`.

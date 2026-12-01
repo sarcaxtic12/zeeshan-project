@@ -53,7 +53,6 @@ import {
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiGet } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import {
   formatCurrency,
   formatDateShort,
@@ -100,7 +99,6 @@ export const MarketOverviewPage: React.FC = () => {
     refreshNow,
   } = useLiveQuotes();
   const { items: watchlistItems, isWatched, toggleWatchlist } = useWatchlist();
-  const { setScreenContext } = useScreenContext();
 
   const [overview, setOverview] = useState<MarketOverview | null>(null);
   const [macroPulse, setMacroPulse] = useState<MacroPulseResponse | null>(null);
@@ -475,49 +473,6 @@ export const MarketOverviewPage: React.FC = () => {
       .sort((a, b) => a.changePct - b.changePct)
       .slice(0, 4);
   }, [overview, universeRows]);
-
-  // Sync V2 ScreenContext for Gemini Research Assistant
-  useEffect(() => {
-    setScreenContext({
-      route: '/',
-      primaryCurrency,
-      portfolioSummary: portfolio
-        ? {
-            totalMarketValueUsd: portfolio.totalMarketValueUsd,
-            totalMarketValueCad: portfolio.totalMarketValueCad,
-            totalUnrealizedGainPct: portfolio.totalUnrealizedGainPct,
-            totalDayChangePct: portfolio.totalDayChangePct,
-            positionsCount: portfolio.totalPositionsCount,
-          }
-        : undefined,
-      macroSummary: macroStripItems
-        .filter((m) => m.provenance !== 'unavailable')
-        .slice(0, 6)
-        .map((m) => ({
-          symbol: m.symbol,
-          label: m.shortLabel ?? m.label,
-          price: m.price,
-          changePct: m.changePct,
-        })),
-      criticalAlertsSummary: triageItems.slice(0, 5).map((t) => ({
-        id: t.id,
-        symbol: t.affectedTickers[0],
-        severity: t.severity,
-        headline: t.headline,
-        catalystType: t.catalystType,
-        whyItMatters: t.whyItMatters,
-        createdAt: t.createdAt,
-      })),
-      contextChipLabel: `Command Center · ${universeRows.length} tracked equities`,
-    });
-  }, [
-    primaryCurrency,
-    portfolio,
-    macroStripItems,
-    triageItems,
-    universeRows.length,
-    setScreenContext,
-  ]);
 
   if (loading && Object.keys(quotesBySymbol).length === 0 && !overview) {
     return <MarketOverviewSkeleton />;

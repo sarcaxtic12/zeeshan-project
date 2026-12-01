@@ -28,7 +28,6 @@ import {
 import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { apiDelete, apiGet, apiPut } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import {
   formatCurrency,
   formatRelativeSeconds,
@@ -51,7 +50,6 @@ export const PortfolioPage: React.FC = () => {
   const navigate = useNavigate();
   const { primaryCurrency, setPrimaryCurrency } = useTheme();
   const { quotesBySymbol, fx } = useLiveQuotes();
-  const { setScreenContext } = useScreenContext();
 
   const [serverSummary, setServerSummary] = useState<PortfolioSummary | null>(
     null,
@@ -119,21 +117,6 @@ export const PortfolioPage: React.FC = () => {
     }
     return computePortfolioSummary(positions, quotesBySymbol, effectiveFxRate);
   }, [positions, quotesBySymbol, effectiveFxRate, serverSummary]);
-
-  useEffect(() => {
-    setScreenContext({
-      route: '/portfolio',
-      primaryCurrency,
-      portfolioSummary: {
-        totalMarketValueUsd: liveSummary.totalMarketValueUsd,
-        totalMarketValueCad: liveSummary.totalMarketValueCad,
-        totalUnrealizedGainPct: liveSummary.totalUnrealizedGainPct,
-        totalDayChangePct: liveSummary.totalDayChangePct,
-        positionsCount: liveSummary.totalPositionsCount,
-      },
-      contextChipLabel: `Personal Portfolio · ${liveSummary.totalPositionsCount} holdings`,
-    });
-  }, [liveSummary, primaryCurrency, setScreenContext]);
 
   const openAddModal = (presetSymbol = '') => {
     setEditingSymbol(presetSymbol);

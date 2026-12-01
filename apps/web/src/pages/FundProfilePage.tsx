@@ -18,7 +18,6 @@ import {
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import { formatDateShort, formatMarketCap } from '../lib/format';
 
 const DEFAULT_LAG_NOTICE =
@@ -27,7 +26,6 @@ const DEFAULT_LAG_NOTICE =
 export const FundProfilePage: React.FC = () => {
   const { fundId = '' } = useParams<{ fundId: string }>();
   const navigate = useNavigate();
-  const { updateScreenContext } = useScreenContext();
   const { fx } = useLiveQuotes();
 
   const staticFund = useMemo(() => getFundProfileById(fundId), [fundId]);
@@ -73,15 +71,6 @@ export const FundProfilePage: React.FC = () => {
     () => dedupeFundHoldings(fund?.holdings ?? []),
     [fund?.holdings],
   );
-
-  useEffect(() => {
-    if (!fund) return;
-    updateScreenContext({
-      route: `/funds/${fund.id}`,
-      visibleFilingsCount: holdings.length,
-      contextChipLabel: `${fund.name} · ${holdings.length} 13F holdings`,
-    });
-  }, [fund, holdings.length, updateScreenContext]);
 
   if (isLoading && !fund) {
     return (

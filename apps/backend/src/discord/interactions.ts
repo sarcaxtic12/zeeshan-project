@@ -240,7 +240,7 @@ export async function executeTriageButtonAction(
       explanation,
       recentTriage: [triage],
       recent8k,
-      modelUsed: deepResult?.modelUsed ?? triage.modelUsed ?? 'gemini-2.5-flash',
+      modelUsed: deepResult?.modelUsed ?? triage.modelUsed ?? 'triage',
       publicBaseUrl: deps.publicBaseUrl,
     });
 

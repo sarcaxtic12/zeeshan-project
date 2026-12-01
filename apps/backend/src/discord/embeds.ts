@@ -916,10 +916,6 @@ export function buildServerHealthEmbed(input: {
     health.quota.triageUsedToday,
     health.quota.triageCapDaily,
   );
-  const chatBar = renderProgressBar(
-    health.quota.chatUsedToday,
-    health.quota.chatCapDaily,
-  );
 
   const embed = new EmbedBuilder()
     .setColor(color)
@@ -942,7 +938,7 @@ export function buildServerHealthEmbed(input: {
       },
       {
         name: `Gemini Free-Tier Quota (Resets Midnight PT • ${health.quota.datePt})`,
-        value: `**Triage (${health.quota.triageModel}):** \`${triageBar}\` (${health.quota.triageRemainingPct.toFixed(0)}% free)\n**Chat (${health.quota.chatModel}):** \`${chatBar}\` (${health.quota.chatRemainingPct.toFixed(0)}% free)`,
+        value: `**Triage (${health.quota.triageModel}):** \`${triageBar}\` (${health.quota.triageRemainingPct.toFixed(0)}% free)`,
         inline: false,
       },
       {

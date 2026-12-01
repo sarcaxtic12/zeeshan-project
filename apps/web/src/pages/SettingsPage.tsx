@@ -59,7 +59,6 @@ import {
   getWsUrl,
   setApiBaseUrlOverride,
 } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import { formatRelativeSeconds } from '../lib/format';
 import { AdminPage } from './AdminPage';
 
@@ -157,7 +156,6 @@ export const SettingsPage: React.FC = () => {
     syncFromServer,
   } = useTheme();
   const { quotaStatus: liveQuotaStatus } = useLiveQuotes();
-  const { setScreenContext } = useScreenContext();
   const { canInstall, isStandalone, installOutcome, promptInstall } =
     usePwaInstall();
 
@@ -178,28 +176,6 @@ export const SettingsPage: React.FC = () => {
   );
   const [healthStatus, setHealthStatus] = useState<string | null>(null);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    setScreenContext({
-      route: '/settings',
-      primaryCurrency,
-      quotaRemaining: serverHealth?.quota
-        ? {
-            chatRemaining:
-              serverHealth.quota.chatCapDaily -
-              serverHealth.quota.chatUsedToday,
-            chatCapDaily: serverHealth.quota.chatCapDaily,
-            triageRemaining:
-              serverHealth.quota.triageCapDaily -
-              serverHealth.quota.triageUsedToday,
-            triageCapDaily: serverHealth.quota.triageCapDaily,
-            chatPaused: serverHealth.quota.chatPausedForTriageProtection,
-          }
-        : undefined,
-      contextChipLabel:
-        'Settings · Discord Sentinel · Broken-Laptop Server Telemetry',
-    });
-  }, [primaryCurrency, serverHealth, setScreenContext]);
 
   const loadDiagnosticsAndSettings = useCallback(async () => {
     const [, healthRes, blocklistRes] = await Promise.allSettled([
@@ -379,10 +355,6 @@ export const SettingsPage: React.FC = () => {
   const triageRemainingPct =
     activeQuota && typeof activeQuota.triageRemainingPct === 'number'
       ? Math.round(activeQuota.triageRemainingPct)
-      : null;
-  const chatRemainingPct =
-    activeQuota && typeof activeQuota.chatRemainingPct === 'number'
-      ? Math.round(activeQuota.chatRemainingPct)
       : null;
 
   return (
@@ -1040,8 +1012,8 @@ export const SettingsPage: React.FC = () => {
           </div>
         }
       >
-        {/* 4 Circular Telemetry Orbs */}
-        <div className="grid grid-cols-2 gap-4 py-2 sm:grid-cols-4">
+        {/* 3 Circular Telemetry Orbs */}
+        <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-3">
           <div className="flex flex-col items-center text-center">
             <GlassOrb
               size="lg"
@@ -1066,36 +1038,12 @@ export const SettingsPage: React.FC = () => {
               sublabel="Triage Free"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
-              Gemini News Triage (70%)
+              Gemini News Triage
             </div>
             <div className="tabular-nums font-mono text-[11px] text-secondary">
               {activeQuota
                 ? `${activeQuota.triageUsedToday} / ${activeQuota.triageCapDaily} calls`
                 : 'gemini-2.5-flash-lite'}
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center text-center">
-            <GlassOrb
-              size="lg"
-              tone={
-                chatRemainingPct === null
-                  ? 'neutral'
-                  : chatRemainingPct > 20
-                    ? 'accent'
-                    : 'warn'
-              }
-              progress={chatRemainingPct ?? 0}
-              label={chatRemainingPct !== null ? `${chatRemainingPct}%` : '—'}
-              sublabel="Chat Free"
-            />
-            <div className="mt-2 text-xs font-semibold text-primary">
-              Gemini Chat &amp; /why (30%)
-            </div>
-            <div className="tabular-nums font-mono text-[11px] text-secondary">
-              {activeQuota
-                ? `${activeQuota.chatUsedToday} / ${activeQuota.chatCapDaily} calls`
-                : 'Resets midnight PT'}
             </div>
           </div>
 

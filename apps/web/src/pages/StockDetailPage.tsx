@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -63,7 +63,6 @@ import {
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { apiGet, apiPut } from '../lib/api';
-import { useScreenContext } from '../lib/contextBus';
 import {
   formatCurrency,
   formatDateShort,
@@ -96,8 +95,6 @@ export const StockDetailPage: React.FC = () => {
     toggleWatchlist,
     reorderWatchlist,
   } = useWatchlist();
-  const { setScreenContext, activeCitation, clearActiveCitation } =
-    useScreenContext();
 
   const staticProfile = useMemo(() => getTickerProfile(symbol), [symbol]);
   const entityMatches = useMemo(() => getEntitiesForTicker(symbol), [symbol]);
@@ -156,9 +153,6 @@ export const StockDetailPage: React.FC = () => {
 
   const [selectedCatalyst, setSelectedCatalyst] =
     useState<ChartCatalystMarker | null>(null);
-
-  const newsSectionRef = useRef<HTMLDivElement>(null);
-  const smartMoneySectionRef = useRef<HTMLDivElement>(null);
 
   // Reset per-symbol state on route change
   useEffect(() => {
@@ -434,37 +428,6 @@ export const StockDetailPage: React.FC = () => {
     return deduped.slice(0, 20);
   }, [history?.catalysts, smartMoney, triageRecords, symbol]);
 
-  // Handle AI citation deep links
-  useEffect(() => {
-    if (!activeCitation) return;
-    if (
-      activeCitation.symbol &&
-      normalizeTickerSymbol(activeCitation.symbol) !== symbol
-    ) {
-      return;
-    }
-
-    if (activeCitation.kind === 'news' || activeCitation.kind === 'triage') {
-      setActiveTab('news');
-      setTimeout(() => {
-        newsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
-      clearActiveCitation();
-    } else if (activeCitation.kind === 'sec_8k') {
-      setActiveTab('sec-8k');
-      clearActiveCitation();
-    } else if (
-      activeCitation.kind === 'filing_13f' ||
-      activeCitation.kind === 'form4'
-    ) {
-      setActiveTab('smart-money');
-      setTimeout(() => {
-        smartMoneySectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
-      clearActiveCitation();
-    }
-  }, [activeCitation, symbol, clearActiveCitation]);
-
   const effectiveQuote = liveQuote ?? fetchedQuote;
   const effectiveFxRate = effectiveQuote?.fxRate ?? fx.rate ?? 1.38;
   const lastHistoryBarClose =
@@ -512,104 +475,6 @@ export const StockDetailPage: React.FC = () => {
     effectiveFxRate,
     quoteProvenance,
     isStale,
-  ]);
-
-  // Sync structured screenContext snapshot for Gemini AI Assistant (zero projections / zero congress!)
-  useEffect(() => {
-    const visibleNews = newsClusters.slice(0, 12).map((c) => ({
-      id: c.representativeArticle.id,
-      title: c.representativeArticle.title,
-      source: c.representativeArticle.source,
-      sentiment: c.sentiment,
-      impactTag: c.impactTag,
-      publishedAt: c.latestPublishedAt,
-    }));
-
-    const filingsCount =
-      (smartMoney?.sec8k?.length ?? 0) +
-      (smartMoney?.institutional?.length ?? 0) +
-      (smartMoney?.insiders?.length ?? 0);
-
-    setScreenContext({
-      route: `/stock/${symbol}`,
-      activeSymbol: symbol,
-      chartRange: range,
-      primaryCurrency,
-      quote: effectiveQuote
-        ? {
-            symbol: effectiveQuote.symbol,
-            priceUsd: effectiveQuote.priceUsd,
-            priceCad: effectiveQuote.priceCad,
-            changePct: effectiveQuote.changePct,
-            fxRate: effectiveFxRate,
-            isStale: effectiveQuote.isStale,
-            provenance: quoteProvenance,
-          }
-        : undefined,
-      chartSummary: history?.stats
-        ? {
-            totalReturnPct: history.stats.totalReturnPct,
-            maxDrawdownPct: history.stats.maxDrawdown?.maxDrawdownPct,
-            volatilityAnnualizedPct: history.stats.volatilityAnnualizedPct,
-            startDate: history.bars?.[0]?.date,
-            endDate: history.bars?.[history.bars.length - 1]?.date,
-          }
-        : undefined,
-      portfolioSummary: ownedMetrics
-        ? {
-            totalMarketValueUsd: ownedMetrics.marketValueUsd ?? 0,
-            totalMarketValueCad: ownedMetrics.marketValueCad ?? 0,
-            totalUnrealizedGainPct: ownedMetrics.unrealizedGainPct ?? 0,
-            totalDayChangePct: ownedMetrics.dayChangePct ?? 0,
-            positionsCount: 1,
-            activeSymbolShares: ownedPosition?.shares,
-            activeSymbolUnrealizedPct: ownedMetrics.unrealizedGainPct,
-          }
-        : undefined,
-      criticalAlertsSummary: triageRecords.slice(0, 5).map((t) => ({
-        id: t.id,
-        symbol,
-        severity: t.severity,
-        headline: t.headline,
-        catalystType: t.catalystType,
-        whyItMatters: t.whyItMatters,
-        createdAt: t.createdAt,
-      })),
-      visibleNews,
-      sentimentSummary: sentiment
-        ? {
-            overallScore: sentiment.overallScore,
-            overallLabel: sentiment.overallLabel,
-            mentionCount24h: sentiment.mentionCount24h,
-          }
-        : undefined,
-      smartMoneySummary: smartMoney
-        ? {
-            sec8kCount: smartMoney.sec8k?.length ?? 0,
-            institutionalCount: smartMoney.institutional?.length ?? 0,
-            insiderCount: smartMoney.insiders?.length ?? 0,
-            notableHighlights:
-              smartMoney.notableAlerts?.map((a) => a.title) ?? [],
-          }
-        : undefined,
-      visibleFilingsCount: filingsCount,
-      contextChipLabel: `Viewing: ${symbol} · ${range} chart · ${newsClusters.length} news items`,
-    });
-  }, [
-    symbol,
-    range,
-    primaryCurrency,
-    effectiveQuote,
-    effectiveFxRate,
-    quoteProvenance,
-    history,
-    ownedMetrics,
-    ownedPosition,
-    triageRecords,
-    newsClusters,
-    sentiment,
-    smartMoney,
-    setScreenContext,
   ]);
 
   const handleToggleCompare = (targetSym: string) => {
@@ -1256,7 +1121,7 @@ export const StockDetailPage: React.FC = () => {
 
       {/* TAB 2: Live AI Triage & Verified News */}
       {activeTab === 'news' && (
-        <div ref={newsSectionRef} className="space-y-5">
+        <div className="space-y-5">
           {triageRecords.length > 0 && (
             <GlassVessel
               readingWell
@@ -1428,7 +1293,7 @@ export const StockDetailPage: React.FC = () => {
 
       {/* TAB 4: Real SEC Form 4 Insiders & On-Demand 13F Institutional Holdings */}
       {activeTab === 'smart-money' && (
-        <div ref={smartMoneySectionRef} className="space-y-5">
+        <div className="space-y-5">
           {/* 45-Day SEC 13F Lag Notice */}
           <GlassVessel padding="sm" tone="warn">
             <div className="flex items-center gap-2 text-xs text-warn-text">
