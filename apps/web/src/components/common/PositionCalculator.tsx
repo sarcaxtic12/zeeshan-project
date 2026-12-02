@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { convertUsdToCad, type CurrencyCode } from '@meridian/shared';
+import { AppPillButton, AppPillSegmentedControl } from '../../design-system';
 import { GlassVessel } from '../glass';
 import { formatCurrency } from '../../lib/format';
 
@@ -85,42 +86,19 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
             </h3>
           </div>
 
-          <div
-            className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5 text-xs"
-            role="group"
-            aria-label="Calculator input mode"
-          >
-            <button
-              type="button"
-              aria-pressed={mode === 'shares'}
-              onClick={() => {
-                setMode('shares');
-                setRawInput('10');
-              }}
-              className={`rounded-full px-3 py-1 transition-colors ${
-                mode === 'shares'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Shares
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === 'amount'}
-              onClick={() => {
-                setMode('amount');
-                setRawInput('1000');
-              }}
-              className={`rounded-full px-3 py-1 transition-colors ${
-                mode === 'amount'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Amount
-            </button>
-          </div>
+          <AppPillSegmentedControl<InputMode>
+            size="sm"
+            ariaLabel="Calculator input mode"
+            value={mode}
+            onChange={(nextMode) => {
+              setMode(nextMode);
+              setRawInput(nextMode === 'shares' ? '10' : '1000');
+            }}
+            options={[
+              { value: 'shares', label: 'Shares' },
+              { value: 'amount', label: 'Amount' },
+            ]}
+          />
         </div>
       }
     >
@@ -147,35 +125,34 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
               shares
             </span>
           ) : (
-            <button
-              type="button"
+            <AppPillButton
+              size="xs"
+              variant="glass"
               onClick={() =>
                 setAmountCurrency((prev) => (prev === 'USD' ? 'CAD' : 'USD'))
               }
               aria-label={`Toggle input currency (currently ${amountCurrency})`}
-              className="coarse-hit-target absolute end-1.5 top-1/2 -translate-y-1/2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+              className="absolute end-1.5 top-1/2 -translate-y-1/2 font-mono font-semibold"
             >
               {amountCurrency}
-            </button>
+            </AppPillButton>
           )}
         </div>
 
         <div className="flex flex-wrap gap-1.5">
           {presets.map((preset) => (
-            <button
+            <AppPillButton
               key={preset}
-              type="button"
+              size="sm"
+              variant="subtle"
+              active={rawInput === preset}
               onClick={() => setRawInput(preset)}
-              className={`coarse-hit-target min-h-[36px] rounded-full border px-3 py-1 font-mono text-xs tabular-nums transition-colors ${
-                rawInput === preset
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--surface-low)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-              }`}
+              className="font-mono tabular-nums"
             >
               {mode === 'shares'
                 ? `${preset} sh`
                 : `${amountCurrency === 'CAD' ? 'CA$' : '$'}${Number(preset).toLocaleString('en-US')}`}
-            </button>
+            </AppPillButton>
           ))}
         </div>
       </div>

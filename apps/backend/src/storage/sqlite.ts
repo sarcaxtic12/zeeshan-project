@@ -22,7 +22,9 @@ import {
   type CalendarSource,
   type CatalystType,
   type ChartRange,
+  type ColorblindPalette,
   type CompanyProfile,
+  type ContrastLevel,
   type CriticalSeverity,
   type CurrencyCode,
   type CustomWatchTopic,
@@ -35,6 +37,7 @@ import {
   type GlassQualityTier,
   type ImpactDirection,
   type ImpactTag,
+  type InformationDensity,
   type InsiderTrade,
   type InstitutionalHolding,
   type MacroCategory,
@@ -563,7 +566,11 @@ export class SqliteStorage implements StorageAdapter {
       CREATE TABLE IF NOT EXISTS app_settings (
         user_id TEXT PRIMARY KEY,
         theme TEXT NOT NULL DEFAULT 'daylight',
-        glass_quality TEXT NOT NULL DEFAULT 'auto',
+        glass_quality TEXT NOT NULL DEFAULT 'reduced',
+        contrast_level TEXT NOT NULL DEFAULT 'standard',
+        colorblind_palette TEXT NOT NULL DEFAULT 'default',
+        density TEXT NOT NULL DEFAULT 'comfortable',
+        reduced_motion_override INTEGER NOT NULL DEFAULT 0,
         primary_currency TEXT NOT NULL DEFAULT 'CAD',
         default_chart_range TEXT NOT NULL DEFAULT '1Y',
         show_moving_averages INTEGER NOT NULL DEFAULT 1,
@@ -778,6 +785,28 @@ export class SqliteStorage implements StorageAdapter {
     // 5. Non-destructively migrate any legacy single-owner V2 tables to per-user schemas
     this.migrateUserOwnedTables(db);
 
+    // 5b. Non-destructively add Pill-First UI accessibility/density columns to existing app_settings tables
+    if (!this.tableHasColumn(db, 'app_settings', 'contrast_level')) {
+      db.exec(
+        "ALTER TABLE app_settings ADD COLUMN contrast_level TEXT NOT NULL DEFAULT 'standard';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'app_settings', 'colorblind_palette')) {
+      db.exec(
+        "ALTER TABLE app_settings ADD COLUMN colorblind_palette TEXT NOT NULL DEFAULT 'default';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'app_settings', 'density')) {
+      db.exec(
+        "ALTER TABLE app_settings ADD COLUMN density TEXT NOT NULL DEFAULT 'comfortable';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'app_settings', 'reduced_motion_override')) {
+      db.exec(
+        'ALTER TABLE app_settings ADD COLUMN reduced_motion_override INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+
     this.db = db;
 
     // 6. Purge any legacy synthetic / non-Yahoo OHLCV rows and any fake fallback quotes/articles
@@ -823,7 +852,11 @@ export class SqliteStorage implements StorageAdapter {
             CREATE TABLE app_settings (
               user_id TEXT PRIMARY KEY,
               theme TEXT NOT NULL DEFAULT 'daylight',
-              glass_quality TEXT NOT NULL DEFAULT 'auto',
+              glass_quality TEXT NOT NULL DEFAULT 'reduced',
+              contrast_level TEXT NOT NULL DEFAULT 'standard',
+              colorblind_palette TEXT NOT NULL DEFAULT 'default',
+              density TEXT NOT NULL DEFAULT 'comfortable',
+              reduced_motion_override INTEGER NOT NULL DEFAULT 0,
               primary_currency TEXT NOT NULL DEFAULT 'CAD',
               default_chart_range TEXT NOT NULL DEFAULT '1Y',
               show_moving_averages INTEGER NOT NULL DEFAULT 1,
@@ -949,17 +982,22 @@ export class SqliteStorage implements StorageAdapter {
   private seedUserDefaults(db: DatabaseSync, userId: string, now: string): void {
     db.prepare(`
       INSERT INTO app_settings (
-        user_id, theme, glass_quality, primary_currency, default_chart_range,
+        user_id, theme, glass_quality, contrast_level, colorblind_palette,
+        density, reduced_motion_override, primary_currency, default_chart_range,
         show_moving_averages, show_drawdowns, show_catalyst_markers,
         discord_alert_profile, discord_categories_json, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO NOTHING
     `).run(
       userId,
       DEFAULT_APP_SETTINGS.theme,
       DEFAULT_APP_SETTINGS.glassQuality,
+      DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
+      DEFAULT_APP_SETTINGS.colorblindPalette ?? 'default',
+      DEFAULT_APP_SETTINGS.density ?? 'comfortable',
+      DEFAULT_APP_SETTINGS.reducedMotionOverride ? 1 : 0,
       DEFAULT_APP_SETTINGS.primaryCurrency,
       DEFAULT_APP_SETTINGS.defaultChartRange,
       DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
@@ -2855,6 +2893,19 @@ export class SqliteStorage implements StorageAdapter {
         r.glass_quality,
         DEFAULT_APP_SETTINGS.glassQuality,
       ) as GlassQualityTier,
+      contrastLevel: asString(
+        r.contrast_level,
+        DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
+      ) as ContrastLevel,
+      colorblindPalette: asString(
+        r.colorblind_palette,
+        DEFAULT_APP_SETTINGS.colorblindPalette ?? 'default',
+      ) as ColorblindPalette,
+      density: asString(
+        r.density,
+        DEFAULT_APP_SETTINGS.density ?? 'comfortable',
+      ) as InformationDensity,
+      reducedMotionOverride: asBool(r.reduced_motion_override),
       primaryCurrency: asString(
         r.primary_currency,
         DEFAULT_APP_SETTINGS.primaryCurrency,
@@ -2928,15 +2979,20 @@ export class SqliteStorage implements StorageAdapter {
     const db = this.getDb();
     db.prepare(`
       INSERT INTO app_settings (
-        user_id, theme, glass_quality, primary_currency, default_chart_range,
+        user_id, theme, glass_quality, contrast_level, colorblind_palette,
+        density, reduced_motion_override, primary_currency, default_chart_range,
         show_moving_averages, show_drawdowns, show_catalyst_markers,
         discord_alert_profile, discord_categories_json, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         theme = excluded.theme,
         glass_quality = excluded.glass_quality,
+        contrast_level = excluded.contrast_level,
+        colorblind_palette = excluded.colorblind_palette,
+        density = excluded.density,
+        reduced_motion_override = excluded.reduced_motion_override,
         primary_currency = excluded.primary_currency,
         default_chart_range = excluded.default_chart_range,
         show_moving_averages = excluded.show_moving_averages,
@@ -2955,6 +3011,12 @@ export class SqliteStorage implements StorageAdapter {
       userId,
       merged.theme,
       merged.glassQuality,
+      merged.contrastLevel ?? DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
+      merged.colorblindPalette ??
+        DEFAULT_APP_SETTINGS.colorblindPalette ??
+        'default',
+      merged.density ?? DEFAULT_APP_SETTINGS.density ?? 'comfortable',
+      merged.reducedMotionOverride ? 1 : 0,
       merged.primaryCurrency,
       merged.defaultChartRange,
       merged.showMovingAverages ? 1 : 0,

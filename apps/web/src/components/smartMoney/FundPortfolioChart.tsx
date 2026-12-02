@@ -5,6 +5,7 @@ import type {
   InstitutionalHolding,
 } from '@meridian/shared';
 import { BarChart3, Grid } from 'lucide-react';
+import { AppPillSegmentedControl } from '../../design-system';
 import { GlassBadge, GlassVessel } from '../glass';
 import { formatCurrency, formatSignedPercent } from '../../lib/format';
 import {
@@ -180,38 +181,24 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
             </p>
           </div>
 
-          <div
-            className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5"
-            role="group"
-            aria-label="Concentration chart view"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('bars')}
-              aria-pressed={viewMode === 'bars'}
-              className={`inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
-                viewMode === 'bars'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-              Bars
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('treemap')}
-              aria-pressed={viewMode === 'treemap'}
-              className={`inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
-                viewMode === 'treemap'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                  : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Grid className="h-3.5 w-3.5" aria-hidden="true" />
-              Map
-            </button>
-          </div>
+          <AppPillSegmentedControl<'bars' | 'treemap'>
+            size="sm"
+            ariaLabel="Concentration chart view"
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              {
+                value: 'bars',
+                label: 'Bars',
+                icon: <BarChart3 className="h-3.5 w-3.5" />,
+              },
+              {
+                value: 'treemap',
+                label: 'Map',
+                icon: <Grid className="h-3.5 w-3.5" />,
+              },
+            ]}
+          />
         </div>
       }
       footer={

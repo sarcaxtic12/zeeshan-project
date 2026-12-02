@@ -162,8 +162,12 @@ function asyncHandler(
 }
 
 const settingsPatchSchema = z.object({
-  theme: z.enum(['daylight', 'twilight', 'system']).optional(),
+  theme: z.enum(['daylight', 'twilight', 'oled', 'system']).optional(),
   glassQuality: z.enum(['auto', 'ultra', 'balanced', 'reduced']).optional(),
+  contrastLevel: z.enum(['standard', 'high']).optional(),
+  colorblindPalette: z.enum(['default', 'blue_orange']).optional(),
+  density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
+  reducedMotionOverride: z.boolean().optional(),
   primaryCurrency: z.enum(['USD', 'CAD']).optional(),
   defaultChartRange: z
     .enum(['1D', '5D', '1M', '6M', 'YTD', '1Y', '5Y', 'MAX'])

@@ -902,15 +902,22 @@ export async function createApp(
           if (
             base === 'sw.js' ||
             base === 'registerSW.js' ||
-            base === 'manifest.webmanifest'
+            base === 'manifest.webmanifest' ||
+            base === 'index.html'
           ) {
-            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader(
+              'Cache-Control',
+              'no-store, no-cache, must-revalidate, max-age=0',
+            );
           }
         },
       }),
     );
     app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader(
+        'Cache-Control',
+        'no-store, no-cache, must-revalidate, max-age=0',
+      );
       res.sendFile(webIndexHtml);
     });
   }

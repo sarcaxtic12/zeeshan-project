@@ -156,7 +156,7 @@ function computeRollingAverage(
 
 /**
  * Generates a crisp 5-day (or recent N-bar) SVG chart in Meridian V2
- * Twilight Slate / Daylight Mist Liquid Glass styling with SMA reference line,
+ * Twilight Slate / Daylight Mist Pill-First Flat 2D styling with SMA reference line,
  * support/high levels, and circular Catalyst Event Bubbles.
  */
 export function buildDiscordChartSvg(input: DiscordChartInput): string {

@@ -76,8 +76,15 @@ export interface AdminActivityLogsResponse {
   maxRows: number;
 }
 
-export type ThemeMode = 'daylight' | 'twilight' | 'system';
+export type ThemeMode = 'daylight' | 'twilight' | 'oled' | 'system';
 
+export type ContrastLevel = 'standard' | 'high';
+
+export type ColorblindPalette = 'default' | 'blue_orange';
+
+export type InformationDensity = 'compact' | 'comfortable' | 'spacious';
+
+/** @deprecated Legacy Liquid Glass field retained for payload compatibility; Pill-First UI uses Flat 2D + scoped toolbar blur. */
 export type GlassQualityTier = 'auto' | 'ultra' | 'balanced' | 'reduced';
 
 export type CurrencyCode = 'USD' | 'CAD';
@@ -100,7 +107,12 @@ export interface DiscordCategoryToggles {
 
 export interface AppSettings {
   theme: ThemeMode;
+  /** @deprecated Legacy field retained for payload compatibility; defaults to 'reduced'. */
   glassQuality: GlassQualityTier;
+  contrastLevel?: ContrastLevel;
+  colorblindPalette?: ColorblindPalette;
+  density?: InformationDensity;
+  reducedMotionOverride?: boolean;
   primaryCurrency: CurrencyCode;
   defaultChartRange: ChartRange;
   showMovingAverages: boolean;

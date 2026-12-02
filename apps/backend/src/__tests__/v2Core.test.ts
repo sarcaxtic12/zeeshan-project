@@ -585,14 +585,43 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
       method: 'PUT',
       path: '/api/settings',
       body: {
-        theme: 'twilight',
+        theme: 'oled',
+        contrastLevel: 'high',
+        colorblindPalette: 'blue_orange',
+        density: 'spacious',
+        reducedMotionOverride: true,
         discordAlertProfile: 'high_signal',
         quietHoursEnabled: true,
       },
     });
     expect(settingsPut.status).toBe(200);
-    expect(settingsPut.body.theme).toBe('twilight');
+    expect(settingsPut.body.theme).toBe('oled');
+    expect(settingsPut.body.contrastLevel).toBe('high');
+    expect(settingsPut.body.colorblindPalette).toBe('blue_orange');
+    expect(settingsPut.body.density).toBe('spacious');
+    expect(settingsPut.body.reducedMotionOverride).toBe(true);
     expect(settingsPut.body.discordAlertProfile).toBe('high_signal');
+
+    const settingsGet = await dispatchExpress<AppSettings>(created.app, {
+      method: 'GET',
+      path: '/api/settings',
+    });
+    expect(settingsGet.status).toBe(200);
+    expect(settingsGet.body.theme).toBe('oled');
+    expect(settingsGet.body.contrastLevel).toBe('high');
+    expect(settingsGet.body.colorblindPalette).toBe('blue_orange');
+    expect(settingsGet.body.density).toBe('spacious');
+    expect(settingsGet.body.reducedMotionOverride).toBe(true);
+
+    const invalidSettingsPut = await dispatchExpress<{ error: string }>(
+      created.app,
+      {
+        method: 'PUT',
+        path: '/api/settings',
+        body: { density: 'ultra_dense' },
+      },
+    );
+    expect(invalidSettingsPut.status).toBe(400);
 
     const topicPost = await dispatchExpress<{ id: string; query: string }>(
       created.app,

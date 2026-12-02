@@ -8,6 +8,7 @@ export interface AppSegmentOption<T extends string = string> {
   badge?: React.ReactNode;
   count?: number;
   disabled?: boolean;
+  title?: string;
 }
 
 export interface AppPillSegmentedControlProps<T extends string = string> {
@@ -90,12 +91,14 @@ export function AppPillSegmentedControl<T extends string = string>({
             aria-checked={active}
             tabIndex={active ? 0 : -1}
             disabled={opt.disabled}
+            title={opt.title}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
               'coarse-hit-target relative inline-flex items-center justify-center gap-1.5 rounded-full font-semibold whitespace-nowrap transition-[background-color,color,box-shadow]',
               'duration-[var(--motion-effects-fast)] ease-out motion-reduce:transition-none',
               paddingSize,
+              opt.icon && (size === 'sm' ? 'ps-2.5' : 'ps-3'),
               fullWidth && 'flex-1',
               active
                 ? 'bg-[var(--surface-lowest)] text-[var(--text-primary)] shadow-sm ring-1 ring-[var(--border-subtle)]'

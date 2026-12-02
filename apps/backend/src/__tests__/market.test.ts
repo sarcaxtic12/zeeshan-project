@@ -258,12 +258,26 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
 
     // Single-owner settings, portfolio, topics, SEC 8-K, and news
     const updatedSettings = await storage.updateAppSettings({
-      theme: 'twilight',
+      theme: 'oled',
+      contrastLevel: 'high',
+      colorblindPalette: 'blue_orange',
+      density: 'compact',
+      reducedMotionOverride: true,
       discordAlertProfile: 'critical_only',
       quietHoursEnabled: true,
     });
-    expect(updatedSettings.theme).toBe('twilight');
+    expect(updatedSettings.theme).toBe('oled');
+    expect(updatedSettings.contrastLevel).toBe('high');
+    expect(updatedSettings.colorblindPalette).toBe('blue_orange');
+    expect(updatedSettings.density).toBe('compact');
+    expect(updatedSettings.reducedMotionOverride).toBe(true);
     expect(updatedSettings.discordAlertProfile).toBe('critical_only');
+    const reloadedSettings = await storage.getAppSettings();
+    expect(reloadedSettings.theme).toBe('oled');
+    expect(reloadedSettings.contrastLevel).toBe('high');
+    expect(reloadedSettings.colorblindPalette).toBe('blue_orange');
+    expect(reloadedSettings.density).toBe('compact');
+    expect(reloadedSettings.reducedMotionOverride).toBe(true);
 
     await storage.upsertPortfolioPosition({
       id: 'pos-nvda',

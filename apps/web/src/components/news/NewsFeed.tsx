@@ -7,6 +7,7 @@ import type {
   SentimentLabel,
 } from '@meridian/shared';
 import { ArrowUpCircle, ExternalLink, Filter, Newspaper } from 'lucide-react';
+import { AppPillSegmentedControl } from '../../design-system';
 import { GlassBadge, GlassButton, GlassSheet, GlassVessel } from '../glass';
 import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
@@ -205,30 +206,18 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div
-              className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5"
-              role="group"
-              aria-label="Filter by sentiment"
-            >
-              {(['all', 'bullish', 'neutral', 'bearish'] as const).map((s) => {
-                const active = localSentiment === s;
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => emitFilters({ sentiment: s })}
-                    aria-pressed={active}
-                    className={`min-h-[30px] rounded-full px-3 py-1 text-xs capitalize transition-colors ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                        : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                );
-              })}
-            </div>
+            <AppPillSegmentedControl<'all' | SentimentLabel>
+              size="sm"
+              ariaLabel="Filter by sentiment"
+              value={localSentiment}
+              onChange={(s) => emitFilters({ sentiment: s })}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'bullish', label: 'Bullish' },
+                { value: 'neutral', label: 'Neutral' },
+                { value: 'bearish', label: 'Bearish' },
+              ]}
+            />
 
             <select
               aria-label="Filter by news source"

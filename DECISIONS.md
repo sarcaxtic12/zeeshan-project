@@ -3,7 +3,7 @@
 This document records the architectural decision records (ADRs), engineering tradeoffs, compliance boundaries, and design system choices for **Meridian**.
 
 - **Part I (Sections 1–11)** preserves the historical **V1** baseline decisions as archived context.
-- **Part II (`ADR-V2-1` through `ADR-V2-6`)** records the authoritative **Meridian V2** transformation (`PROJECT_PROMPT_V2.md`), which **supersedes** V1 wherever the two differ.
+- **Part II (`ADR-V2-1` through `ADR-V2-7`)** records the authoritative **Meridian V2** transformation, which **supersedes** V1 wherever the two differ. *(Note: `ADR-V2-6` is superseded by `ADR-V2-7` and [`DESIGN.md`](./DESIGN.md).)*
 
 ---
 
@@ -153,8 +153,8 @@ This document records the architectural decision records (ADRs), engineering tra
      - **Stage 3 (Cluster Cooldown & Escalation):** Suppresses repeat alerts on the same `cluster_key` for 4 hours unless severity escalates (`HIGH → CRITICAL`) or `>= 3` new Tier-1 sources corroborate with price movement; honors user mutes and quiet hours.
   4. **Live AI Analysis Pulse UX (`triage_pending` → `triage_complete`):**
      - Prioritizes Portfolio and Watchlist stories first.
-     - As soon as a story passes Stage 1, the backend writes `analysis_status = 'pending'` in `news_triage_log` and broadcasts a WebSocket `triage_pending` frame. Open News Radar clients immediately display the card with a **circular Liquid Glass orbital spinner** (`Analyzing with Gemini...`).
-     - When Stage 2 completes seconds later, `triage_complete` smoothly spring-morphs the spinner into scored intelligence badges (Severity, Impact, Relevancy %, Surprise Factor, Time Horizon, Source Count, Matched Entity). When the web app is closed, the background pipeline still triages and dispatches Discord alerts 24/7.
+     - As soon as a story passes Stage 1, the backend writes `analysis_status = 'pending'` in `news_triage_log` and broadcasts a WebSocket `triage_pending` frame. Open News Radar clients immediately display the card with a circular `GlassOrb` orbital spinner (`Analyzing with Gemini...`).
+     - When Stage 2 completes seconds later, `triage_complete` transitions the spinner into scored `AppStatusBadge` intelligence badges (Severity, Impact, Relevancy %, Surprise Factor, Time Horizon, Source Count, Matched Entity). When the web app is closed, the background pipeline still triages and dispatches Discord alerts 24/7.
   5. **`GeminiQuotaGovernor` (`apps/backend/src/ai/quotaGovernor.ts`):** Persists every request and token count in SQLite (`gemini_quota_usage`) keyed by `America/Los_Angeles` date (matching Google AI Studio's midnight Pacific Time RPD reset) and a sliding 60-second RPM window (`GEMINI_MAX_RPM=10`), enforcing a **70/30 reservation rule** so interactive chat can never starve 24/7 critical news triage.
 
 ---
@@ -175,16 +175,36 @@ This document records the architectural decision records (ADRs), engineering tra
 
 ---
 
-## ADR-V2-6: Custom Native Liquid Glass Mini-Engine, Organic Circular/Bubble Geometry, & Daylight Mist Light-First Design
+## ADR-V2-6: Custom Native Liquid Glass Mini-Engine, Organic Circular/Bubble Geometry, & Daylight Mist Light-First Design *(SUPERSEDED by `ADR-V2-7`)*
+
+> **⚠️ SUPERSEDED:** The Liquid Glass Mini-Engine (`apps/web/src/engine/liquidGlass/`, JS springs, `useDropletMorph`, SVG optical filters, `AmbientMistCanvas`, and `DESIGN_GUIDE.md`) was **permanently deleted** and superseded by **`ADR-V2-7`** and **[`DESIGN.md`](./DESIGN.md)**. Do **not** reintroduce `backdrop-filter` on content surfaces, JS physics springs, or sliding droplets. The text below is preserved strictly as historical context.
 
 - **Context:** The owner requested a complete visual transformation away from V1's dark, high-contrast, boxy terminal look toward a calm, human-crafted, light-first aesthetic featuring a genuine native **Liquid Glass mini-engine** and **circular / bubble / capsule geometry**, while cutting low-signal clutter (projections, Congress trades, fake analysts).
+- **Decision (Historical — Superseded by `ADR-V2-7`):**
+  1. **Daylight Mist (Light-First Default) & Twilight Slate (Soft Dark):** Originally documented in the now-deleted `DESIGN_GUIDE.md`. Replaced by the W3C DTCG 2025.10 OKLCH token pipeline in `tokens/*.tokens.json` and [`DESIGN.md`](./DESIGN.md).
+  2. **Custom Native Liquid Glass Mini-Engine (`apps/web/src/engine/liquidGlass/` — Deleted):** Pure TypeScript spring/droplet/SVG-filter runtime. Deleted in favor of zero-JS-physics CSS transitions with `prefers-reduced-motion` support.
+  3. **Organic Circular, Bubble & Capsule Component Library (`apps/web/src/components/glass/`):** Retained as thin compatibility wrappers delegating to canonical Flat 2D / Two-Layer primitives in `apps/web/src/design-system/`, alongside domain visualizations `GlassOrb` and `BubbleMarketMap`.
+  4. **Focused High-Signal Feature Surface (Retained):** Dual-currency `PortfolioPage.tsx` (`/api/portfolio`), Macro Pulse Strip (`/api/macro`), Earnings & Macro Countdown Calendar (`/api/calendar`), Live SEC 8-K Material Events (`/api/smart-money/8k`), and clickable Catalyst Event Bubbles on `HistoricalChart.tsx`, while permanently removing `projections`, `CongressTable`, and fake analyst targets.
+
+---
+
+## ADR-V2-7: Pill-First Financial Workstation, Two-Layer Elevation, & 100% Component-Level UI Uniformity
+
+- **Context:** While `ADR-V2-6` introduced the calm Daylight Mist aesthetic, the JS-driven Liquid Glass mini-engine (rAF spring loops, DOM-measured sliding droplets, SVG specular filters, ambient mist canvas, and content-layer `backdrop-filter`) caused unnecessary GPU/battery overhead on mobile PWAs and degraded legibility on dense financial tables. Meanwhile, feature pages accumulated inconsistent hand-rolled `<button aria-pressed>` toggles and custom segmented `<div>`s alongside early primitives, and new accessibility/theme preferences (`oled`, high contrast, colorblind-safe blue/orange, spacing density, reduced motion) needed first-class backend/SQLite persistence.
 - **Decision:**
-  1. **Daylight Mist (Light-First Default) & Twilight Slate (Soft Dark):** Documented in [DESIGN_GUIDE.md](DESIGN_GUIDE.md). Uses pearl-alabaster mist (`#EDF2F7` → `#F6F8FB` → `#EAEFF5`), frosted pearl glass (`rgba(255,255,255,0.58)` / `0.74`), warm slate ink (`#182230`), Mineral Sage (`#15805B`), Terracotta Coral (`#C9423B`), Nordic Cerulean (`#2563A6`), and Warm Ochre Amber (`#B7721B`), paired with `Plus Jakarta Sans` and `JetBrains Mono` (`tabular-nums lining-nums`). Strictly bans `#000`/`#0B0C0E` pitch-black backgrounds, AI purple/cyan neon gradients, glowing shadows, and sharp `2px`/`4px` boxes.
-  2. **Custom Native Liquid Glass Mini-Engine (`apps/web/src/engine/liquidGlass/`):**
-     - Pure TypeScript physics and optical runtime: sub-stepped damped harmonic oscillator springs (`spring.ts`), singleton `LiquidGlassEngine` (`engine.ts`) running a single shared `rAF` loop with **zero per-frame React re-renders** and automatic `0%` CPU sleep when settled or `document.hidden === true`, pointer-relative Fresnel specular angle & droplet velocity squash-stretch (`optics.ts`), SVG optical filters (`GlassFilterDefs.tsx`: `#lg-refract-subtle`, `#lg-goo-droplet`, `#lg-specular-rim`), `0.25x` `AmbientMistCanvas`, WCAG AA `Calm Reading Well` isolation (`contrast.ts`), and an auto-stepping frame-budget quality governor (`qualityTier.ts`: `'auto' | 'ultra' | 'balanced' | 'reduced'`).
-  3. **Organic Circular, Bubble & Capsule Component Library (`apps/web/src/components/glass/`):**
-     - `BubbleMarketMap.tsx` replaces V1's boxy `SectorHeatmap.tsx` with a deterministic pure-TS circle-packed field of circular Liquid Glass bubbles (sqrt market-cap radius scaling, frosted Sage/Coral/Pearl tints, spring hover magnification).
-     - `GlassPillDock.tsx` replaces the fixed sidebar with a floating desktop top capsule island and mobile bottom safe-area thumb pill bar featuring `useDropletMorph` liquid droplet sliding indicators.
-     - `GlassOrb.tsx` renders true circular telemetry rings (Market Clock, USD/CAD toggle, Gemini Quota ring, Server Pulse bead, Portfolio allocation ring, Earnings/FOMC Countdown Orbs, and the Live AI Analysis orbital spinner).
-     - `GlassVessel.tsx` (`rounded-[28px]` with optional inner `Calm Reading Well`), `GlassSegmentedPill.tsx`, `GlassSheet.tsx` (`rounded-[32px]`), `GlassBadge.tsx`, and `GlassButton.tsx`.
-  4. **Focused High-Signal Feature Surface:** Added dual-currency `PortfolioPage.tsx` (`/api/portfolio`), Macro Pulse Strip (`/api/macro`), Earnings & Macro Countdown Calendar (`/api/calendar`), Live SEC 8-K Material Events (`/api/smart-money/8k`), and clickable Catalyst Event Bubbles on `HistoricalChart.tsx`, while permanently removing `projections`, `CongressTable`, and fake analyst targets.
+  1. **Strict Two-Layer Elevation Boundary ([`DESIGN.md`](./DESIGN.md)):**
+     - **Content Layer (`[data-layer="content"]`):** 100% opaque Flat 2D surfaces (`FlatDataCard`, tables, charts, `.lg-reading-well`, `AppSheet`, `AppSnackbarHost`, `EmptyState`, `InlineError`, auth/unlock gates) with **zero `backdrop-filter`**.
+     - **Control Layer (`[data-layer="control"]` / `.control-toolbar-surface`):** Subtle `backdrop-filter: blur(12px) saturate(140%)` strictly on floating navigation docks (`AppFloatingToolbar` inside `GlassPillDock`), with automatic 100% opaque fallback under `prefers-reduced-transparency: reduce`, `[data-contrast="high"]`, and `forced-colors: active`.
+     - **Permanent Bans:** Zero JS physics/spring loops, zero sliding droplet overlays, zero hardcoded `#hex` or raw Tailwind palette classes in non-test TS/TSX, zero `transition-all`, zero arbitrary `rounded-[...]`, and zero sub-12px typography.
+  2. **W3C DTCG 2025.10 OKLCH Token Pipeline & 7-Mode Contrast Gate:**
+     - Source tokens in `tokens/*.tokens.json` (`primitive`, `semantic.{light,dark,oled,high-contrast,cvd,density}`, `component.pill`) compile via `npm run tokens:build` (`scripts/build-tokens.mjs`) to `apps/web/src/styles/tokens.generated.css` and `apps/web/src/design-system/tokens.ts`.
+     - `npm run tokens:check` (`scripts/check-contrast.mjs`) enforces WCAG 2.2 AA and APCA Lc contrast across all 7 mode matrices (`light`, `dark`, `oled`, `light_hc`, `dark_hc`, `light_cvd`, `dark_cvd`).
+  3. **3-Tier Geometry Hierarchy (Anti-Pill-Soup):**
+     - Tier 1 Capsule Controls (`--radius-pill` / `rounded-full`), Tier 2 Opaque Containers & Sheets (`--radius-card` 16px, `--radius-well` 8px, `--radius-sheet` 28px), Tier 3 Static Status Badges (`--radius-badge` 4px default via `AppStatusBadge`, `>= 12px` text floor).
+  4. **100% Component-Level UI Uniformity (`apps/web/src/design-system/`):**
+     - Every interactive switch, segmented selector, tab strip, toggle pill, status badge, card, sheet, snackbar, empty state, and inline error across all pages and components uses canonical design-system primitives (`AppPillSwitch` with `card | inline` variants, `AppPillSegmentedControl`, `AppPillTabs`, `AppPillButton` with `active` + `activeTone`, `AppStatusBadge`, `FlatDataCard`, `AppFloatingToolbar`, `AppSheet`, `AppSnackbarHost`/`useSnackbar` 6s Undo, `EmptyState`, `InlineError`) or their thin `Glass*` compatibility wrappers (`apps/web/src/components/glass/`).
+     - Zero raw `<input type="checkbox">`, zero raw `<input type="radio">`, zero hand-rolled `<button aria-pressed>`, and zero custom segmented toggle `<div>`s exist outside `apps/web/src/design-system/`.
+  5. **End-to-End Theme & Accessibility Persistence:**
+     - `ThemeMode` (`'daylight' | 'twilight' | 'oled' | 'system'`), `ContrastLevel` (`'standard' | 'high'`), `ColorblindPalette` (`'default' | 'blue_orange'`), `InformationDensity` (`'compact' | 'comfortable' | 'spacious'`), and `reducedMotionOverride` are typed in `packages/shared/src/types/user.ts`, validated by `settingsPatchSchema` in `apps/backend/src/routes/owner.ts`, persisted per-user in SQLite `app_settings`, synced in realtime via WebSocket `state_sync` (`domain: 'settings'`), and applied pre-paint via `apps/web/index.html` + `apps/web/src/hooks/useTheme.ts`.
+  6. **Automated Quality Gates:**
+     - `npm run lint:ui` (`scripts/lint-ui-tokens.mjs` + Stylelint + 98-pair contrast check) and `npm run test:e2e` (Playwright across `desktop-1440`, `desktop-1024`, `mobile-390`, `daylight`/`twilight`, 200% zoom, and chaos-data checks) run in CI and the Definition of Done.

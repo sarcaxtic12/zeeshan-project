@@ -97,7 +97,11 @@ export const MACRO_CALENDAR_EVENTS: readonly CalendarEvent[] =
 
 export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   theme: 'daylight',
-  glassQuality: 'auto',
+  glassQuality: 'reduced',
+  contrastLevel: 'standard',
+  colorblindPalette: 'default',
+  density: 'comfortable',
+  reducedMotionOverride: false,
   primaryCurrency: 'CAD',
   defaultChartRange: '1Y',
   showMovingAverages: true,

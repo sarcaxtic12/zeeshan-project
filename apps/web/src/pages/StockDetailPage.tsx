@@ -631,7 +631,9 @@ export const StockDetailPage: React.FC = () => {
 
           <GlassButton
             size="sm"
-            variant={watched ? 'warn' : 'glass'}
+            variant="glass"
+            active={watched}
+            activeTone="warn"
             leftIcon={
               <Star
                 className={`h-4 w-4 ${watched ? 'fill-current' : ''}`}
@@ -649,7 +651,6 @@ export const StockDetailPage: React.FC = () => {
                 });
               }
             }}
-            aria-pressed={watched}
           >
             {watched ? 'Watching' : 'Watch'}
           </GlassButton>

@@ -53,7 +53,12 @@ import {
 } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
-import { EmptyState, InlineError, showSnackbar } from '../design-system';
+import {
+  AppPillButton,
+  EmptyState,
+  InlineError,
+  showSnackbar,
+} from '../design-system';
 import { apiGet } from '../lib/api';
 import {
   formatCurrency,
@@ -1184,8 +1189,12 @@ export const MarketOverviewPage: React.FC = () => {
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <button
-                            type="button"
+                          <AppPillButton
+                            shape="circle"
+                            size="sm"
+                            variant="ghost"
+                            active={watched}
+                            activeTone="warn"
                             onClick={() => {
                               const wasWatched = watched;
                               toggleWatchlist(row.symbol);
@@ -1197,20 +1206,19 @@ export const MarketOverviewPage: React.FC = () => {
                                 });
                               }
                             }}
-                            aria-pressed={watched}
                             aria-label={
                               watched
                                 ? `Remove ${row.symbol} from watchlist`
                                 : `Add ${row.symbol} to watchlist`
                             }
-                            className="coarse-hit-target inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:text-warn"
+                            className="shrink-0 text-muted hover:text-warn"
                           >
                             <Star
                               className={`h-4 w-4 ${
                                 watched ? 'fill-warn text-warn' : ''
                               }`}
                             />
-                          </button>
+                          </AppPillButton>
 
                           <button
                             type="button"
@@ -1302,8 +1310,12 @@ export const MarketOverviewPage: React.FC = () => {
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <button
-                          type="button"
+                        <AppPillButton
+                          shape="circle"
+                          size="sm"
+                          variant="ghost"
+                          active={watched}
+                          activeTone="warn"
                           onClick={() => {
                             const wasWatched = watched;
                             toggleWatchlist(row.symbol);
@@ -1315,20 +1327,19 @@ export const MarketOverviewPage: React.FC = () => {
                               });
                             }
                           }}
-                          aria-pressed={watched}
                           aria-label={
                             watched
                               ? `Remove ${row.symbol} from watchlist`
                               : `Add ${row.symbol} to watchlist`
                           }
-                          className="coarse-hit-target inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:text-warn"
+                          className="shrink-0 text-muted hover:text-warn"
                         >
                           <Star
                             className={`h-4 w-4 ${
                               watched ? 'fill-warn text-warn' : ''
                             }`}
                           />
-                        </button>
+                        </AppPillButton>
 
                         <button
                           type="button"

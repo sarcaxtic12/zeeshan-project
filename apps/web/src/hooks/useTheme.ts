@@ -3,8 +3,11 @@ import {
   DEFAULT_APP_SETTINGS,
   type AppSettings,
   type ChartRange,
+  type ColorblindPalette,
+  type ContrastLevel,
   type CurrencyCode,
   type GlassQualityTier,
+  type InformationDensity,
   type ThemeMode,
 } from '@meridian/shared';
 import { THEME_META_COLORS } from '../design-system/tokens';
@@ -18,11 +21,9 @@ const CONTRAST_STORAGE_KEY = 'meridian:contrast';
 const PALETTE_STORAGE_KEY = 'meridian:palette';
 const DENSITY_STORAGE_KEY = 'meridian:density';
 
-export type LocalThemeMode = ThemeMode | 'oled';
+export type LocalThemeMode = ThemeMode;
 export type ResolvedTheme = 'daylight' | 'twilight' | 'oled';
-export type ContrastLevel = 'standard' | 'high';
-export type ColorblindPalette = 'default' | 'blue_orange';
-export type InformationDensity = 'compact' | 'comfortable' | 'spacious';
+export type { ContrastLevel, ColorblindPalette, InformationDensity };
 
 export interface PreferencesState {
   settings: AppSettings;
@@ -83,11 +84,6 @@ export function resolveThemeMode(mode: LocalThemeMode | string): ResolvedTheme {
   return getSystemPrefersDark() ? 'twilight' : 'daylight';
 }
 
-function toBackendThemeMode(mode: LocalThemeMode): ThemeMode {
-  // Phase 1-5: legacy backend schema accepts 'daylight' | 'twilight' | 'system'
-  return mode === 'oled' ? 'twilight' : mode;
-}
-
 function normalizeContrast(raw?: string | null): ContrastLevel {
   return raw === 'high' ? 'high' : 'standard';
 }
@@ -114,9 +110,15 @@ function loadInitialState(): PreferencesState {
 
   const rawTheme = safeGet(THEME_STORAGE_KEY) || savedSettings.theme;
   const theme = normalizeThemeMode(rawTheme);
-  const contrastLevel = normalizeContrast(safeGet(CONTRAST_STORAGE_KEY));
-  const colorblindPalette = normalizePalette(safeGet(PALETTE_STORAGE_KEY));
-  const density = normalizeDensity(safeGet(DENSITY_STORAGE_KEY));
+  const contrastLevel = normalizeContrast(
+    safeGet(CONTRAST_STORAGE_KEY) || savedSettings.contrastLevel,
+  );
+  const colorblindPalette = normalizePalette(
+    safeGet(PALETTE_STORAGE_KEY) || savedSettings.colorblindPalette,
+  );
+  const density = normalizeDensity(
+    safeGet(DENSITY_STORAGE_KEY) || savedSettings.density,
+  );
 
   const glassQuality: GlassQualityTier = 'reduced';
 
@@ -125,13 +127,21 @@ function loadInitialState(): PreferencesState {
   const primaryCurrency: CurrencyCode =
     rawCurrency === 'USD' ? 'USD' : rawCurrency === 'CAD' ? 'CAD' : 'USD';
 
-  const reducedMotionOverride = safeGet(REDUCED_MOTION_STORAGE_KEY) === 'true';
+  const rawReducedMotion = safeGet(REDUCED_MOTION_STORAGE_KEY);
+  const reducedMotionOverride =
+    rawReducedMotion !== null
+      ? rawReducedMotion === 'true'
+      : Boolean(savedSettings.reducedMotionOverride);
 
   const mergedSettings: AppSettings = {
     ...DEFAULT_APP_SETTINGS,
     ...savedSettings,
-    theme: toBackendThemeMode(theme),
+    theme,
     glassQuality,
+    contrastLevel,
+    colorblindPalette,
+    density,
+    reducedMotionOverride,
     primaryCurrency,
     discordCategories: {
       ...DEFAULT_APP_SETTINGS.discordCategories,
@@ -263,18 +273,35 @@ export async function syncPreferencesFromServer(): Promise<void> {
     ) {
       return;
     }
-    const localOled = state.theme === 'oled' && serverSettings.theme === 'twilight';
-    const theme = localOled
-      ? 'oled'
-      : normalizeThemeMode(serverSettings.theme ?? state.theme);
+    const theme = normalizeThemeMode(serverSettings.theme ?? state.theme);
+    const contrastLevel =
+      serverSettings.contrastLevel !== undefined
+        ? normalizeContrast(serverSettings.contrastLevel)
+        : state.contrastLevel;
+    const colorblindPalette =
+      serverSettings.colorblindPalette !== undefined
+        ? normalizePalette(serverSettings.colorblindPalette)
+        : state.colorblindPalette;
+    const density =
+      serverSettings.density !== undefined
+        ? normalizeDensity(serverSettings.density)
+        : state.density;
+    const reducedMotionOverride =
+      serverSettings.reducedMotionOverride !== undefined
+        ? Boolean(serverSettings.reducedMotionOverride)
+        : state.reducedMotionOverride;
     const glassQuality: GlassQualityTier = 'reduced';
     const primaryCurrency =
       serverSettings.primaryCurrency ?? state.primaryCurrency;
     const merged: AppSettings = {
       ...state.settings,
       ...serverSettings,
-      theme: toBackendThemeMode(theme),
+      theme,
       glassQuality,
+      contrastLevel,
+      colorblindPalette,
+      density,
+      reducedMotionOverride,
       primaryCurrency,
       discordCategories: {
         ...state.settings.discordCategories,
@@ -286,13 +313,16 @@ export async function syncPreferencesFromServer(): Promise<void> {
       settings: merged,
       theme,
       resolvedTheme: resolveThemeMode(theme),
+      contrastLevel,
+      colorblindPalette,
+      density,
       glassQuality,
       primaryCurrency,
       defaultChartRange: merged.defaultChartRange,
       showMovingAverages: merged.showMovingAverages,
       showDrawdowns: merged.showDrawdowns,
       showCatalystMarkers: merged.showCatalystMarkers,
-      reducedMotionOverride: state.reducedMotionOverride,
+      reducedMotionOverride,
       syncedFromServer: true,
     };
     emitState(next);
@@ -317,6 +347,10 @@ export function resetPreferencesOnLogout(): void {
       localStorage.removeItem(SETTINGS_STORAGE_KEY);
       localStorage.removeItem(THEME_STORAGE_KEY);
       localStorage.removeItem(CURRENCY_STORAGE_KEY);
+      localStorage.removeItem(CONTRAST_STORAGE_KEY);
+      localStorage.removeItem(PALETTE_STORAGE_KEY);
+      localStorage.removeItem(DENSITY_STORAGE_KEY);
+      localStorage.removeItem(REDUCED_MOTION_STORAGE_KEY);
     }
   } catch {
     // ignore
@@ -370,7 +404,7 @@ export function useTheme() {
       let nextTheme = state.theme;
       if (rawNextTheme !== undefined) {
         nextTheme = normalizeThemeMode(rawNextTheme);
-        backendPatch.theme = toBackendThemeMode(nextTheme);
+        backendPatch.theme = nextTheme;
       }
 
       const nextQuality: GlassQualityTier = 'reduced';
@@ -380,24 +414,40 @@ export function useTheme() {
         nextReducedMotion !== undefined
           ? Boolean(nextReducedMotion)
           : state.reducedMotionOverride;
+      if (nextReducedMotion !== undefined) {
+        backendPatch.reducedMotionOverride = resolvedReducedMotion;
+      }
       const resolvedContrast =
         nextContrast !== undefined
           ? normalizeContrast(nextContrast)
           : state.contrastLevel;
+      if (nextContrast !== undefined) {
+        backendPatch.contrastLevel = resolvedContrast;
+      }
       const resolvedPalette =
         nextPalette !== undefined
           ? normalizePalette(nextPalette)
           : state.colorblindPalette;
+      if (nextPalette !== undefined) {
+        backendPatch.colorblindPalette = resolvedPalette;
+      }
       const resolvedDensity =
         nextDensity !== undefined
           ? normalizeDensity(nextDensity)
           : state.density;
+      if (nextDensity !== undefined) {
+        backendPatch.density = resolvedDensity;
+      }
 
       const nextSettings: AppSettings = {
         ...state.settings,
         ...backendPatch,
-        theme: toBackendThemeMode(nextTheme),
+        theme: nextTheme,
         glassQuality: nextQuality,
+        contrastLevel: resolvedContrast,
+        colorblindPalette: resolvedPalette,
+        density: resolvedDensity,
+        reducedMotionOverride: resolvedReducedMotion,
         primaryCurrency: nextCurrency,
         discordCategories: {
           ...state.settings.discordCategories,

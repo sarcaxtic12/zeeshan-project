@@ -20,6 +20,7 @@ import {
 import { useAlerts } from '../../hooks/useAlerts';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
+import { usePwaUpdate } from '../../hooks/usePwaUpdate';
 import { useTheme } from '../../hooks/useTheme';
 import {
   formatCountdown,
@@ -68,6 +69,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     refreshNow,
   } = useLiveQuotes();
   const { unreadCount } = useAlerts();
+  usePwaUpdate();
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Global Ctrl/Cmd+K shortcut

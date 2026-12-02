@@ -1,11 +1,14 @@
 import React, { useId } from 'react';
 import { cn } from './cn';
 
+export type AppPillSwitchVariant = 'card' | 'inline';
+
 export interface AppPillSwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: React.ReactNode;
   description?: React.ReactNode;
+  variant?: AppPillSwitchVariant;
   disabled?: boolean;
   id?: string;
   className?: string;
@@ -17,6 +20,7 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
   onChange,
   label,
   description,
+  variant = 'card',
   disabled = false,
   id,
   className,
@@ -27,8 +31,68 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
   const labelId = `${controlId}-label`;
   const descId = description ? `${controlId}-desc` : undefined;
 
+  if (variant === 'inline') {
+    return (
+      <div
+        data-variant="inline"
+        className={cn(
+          'inline-flex items-center gap-2',
+          disabled && 'opacity-55',
+          className
+        )}
+      >
+        <label
+          id={labelId}
+          htmlFor={controlId}
+          className={cn(
+            'select-none whitespace-nowrap text-xs font-medium',
+            checked ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]',
+            !disabled && 'cursor-pointer'
+          )}
+        >
+          {label}
+        </label>
+        {description && (
+          <span id={descId} className="sr-only">
+            {description}
+          </span>
+        )}
+        <button
+          id={controlId}
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          aria-labelledby={labelId}
+          aria-describedby={descId}
+          disabled={disabled}
+          data-testid={dataTestId}
+          onClick={() => {
+            if (!disabled) onChange(!checked);
+          }}
+          className={cn(
+            'coarse-hit-target relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-[var(--motion-effects-fast)] motion-reduce:transition-none',
+            checked
+              ? 'border-transparent bg-[var(--accent)]'
+              : 'border-[var(--border-outline)] bg-[var(--surface-highest)]',
+            !disabled && 'cursor-pointer',
+            'disabled:cursor-not-allowed'
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none inline-block h-4 w-4 rounded-full bg-[var(--surface-lowest)] shadow-sm transition-transform duration-[var(--motion-spatial-fast)] motion-reduce:transition-none',
+              checked ? 'translate-x-4' : 'translate-x-0'
+            )}
+          />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
+      data-variant="card"
       className={cn(
         'flex items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5',
         disabled && 'opacity-55',

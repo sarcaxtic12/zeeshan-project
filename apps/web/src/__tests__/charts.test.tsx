@@ -163,15 +163,15 @@ describe('HistoricalChart (Liquid Glass Calm Reading Well & Catalyst Bubbles)', 
     // Wrapped inside Calm Reading Well for zero optical distortion
     expect(screen.getByTestId('calm-reading-well')).toBeInTheDocument();
 
-    // Range pills present & clickable
+    // Range pills present & clickable (AppPillSegmentedControl -> role="radio")
     for (const r of ['1D', '5D', '1M', '6M', 'YTD', '1Y', '5Y', 'MAX']) {
-      expect(screen.getByRole('button', { name: r })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: r })).toBeInTheDocument();
     }
-    fireEvent.click(screen.getByRole('button', { name: '5Y' }));
+    fireEvent.click(screen.getByRole('radio', { name: '5Y' }));
     expect(onRangeChange).toHaveBeenCalledWith('5Y');
 
-    // Mode toggle
-    fireEvent.click(screen.getByRole('button', { name: /Candlestick/i }));
+    // Mode toggle (AppPillSegmentedControl -> role="radio")
+    fireEvent.click(screen.getByRole('radio', { name: /Candlestick/i }));
     expect(onModeChange).toHaveBeenCalledWith('candlestick');
 
     // Clickable Catalyst Event Bubble
@@ -674,7 +674,7 @@ describe('Smart Money UI Tables & Charts (SEC 8-K, Form 4 Insiders, 13F Funds â€
       screen.getByText(/Portfolio Concentration â€” Berkshire Hathaway/),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Map/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Map/i }));
     expect(
       screen.getByRole('button', { name: /AAPL, 28\.40% of portfolio/i }),
     ).toBeInTheDocument();

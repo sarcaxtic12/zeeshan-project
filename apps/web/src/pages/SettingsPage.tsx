@@ -49,6 +49,7 @@ import { useAuth } from '../hooks/useAuth';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTheme } from '../hooks/useTheme';
 import {
+  AppPillButton,
   AppPillSegmentedControl,
   AppPillSwitch,
   EmptyState,
@@ -553,107 +554,112 @@ export const SettingsPage: React.FC = () => {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Daylight Mist (Default Light) */}
-          <button
-            type="button"
+          <AppPillButton
+            variant="subtle"
+            active={
+              String(theme) === 'light' || String(theme) === 'daylight'
+            }
+            activeTone="accent"
             onClick={() => {
               setTheme('daylight');
             }}
-            aria-pressed={
-              String(theme) === 'light' || String(theme) === 'daylight'
-            }
-            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
-              String(theme) === 'light' || String(theme) === 'daylight'
-                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
-                : 'border-[var(--border-subtle)] hover:border-strong'
-            }`}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
           >
-            <Sun className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div>
-              <div className="text-xs font-semibold text-primary">
-                Daylight Mist
-              </div>
-              <div className="text-xs text-secondary">
-                Clean light display
-              </div>
-            </div>
-          </button>
+            <span className="flex items-center gap-3 text-start">
+              <Sun
+                className="h-4 w-4 shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  Daylight Mist
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Clean light display
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
 
           {/* Twilight Slate (Soft Dark) */}
-          <button
-            type="button"
+          <AppPillButton
+            variant="subtle"
+            active={
+              String(theme) === 'dark' || String(theme) === 'twilight'
+            }
+            activeTone="accent"
             onClick={() => {
               setTheme('twilight');
             }}
-            aria-pressed={
-              String(theme) === 'dark' || String(theme) === 'twilight'
-            }
-            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
-              String(theme) === 'dark' || String(theme) === 'twilight'
-                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
-                : 'border-[var(--border-subtle)] hover:border-strong'
-            }`}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
           >
-            <Moon className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div>
-              <div className="text-xs font-semibold text-primary">
-                Twilight Slate
-              </div>
-              <div className="text-xs text-secondary">
-                Soft dark slate
-              </div>
-            </div>
-          </button>
+            <span className="flex items-center gap-3 text-start">
+              <Moon
+                className="h-4 w-4 shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  Twilight Slate
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Soft dark slate
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
 
           {/* OLED Black (True Black Dark) */}
-          <button
-            type="button"
+          <AppPillButton
+            variant="subtle"
+            active={theme === 'oled'}
+            activeTone="accent"
             onClick={() => {
               setTheme('oled');
             }}
-            aria-pressed={theme === 'oled'}
-            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
-              theme === 'oled'
-                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
-                : 'border-[var(--border-subtle)] hover:border-strong'
-            }`}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
           >
-            <Moon className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div>
-              <div className="text-xs font-semibold text-primary">
-                OLED Black
-              </div>
-              <div className="text-xs text-secondary">
-                Pure black for OLED screens
-              </div>
-            </div>
-          </button>
+            <span className="flex items-center gap-3 text-start">
+              <Moon
+                className="h-4 w-4 shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  OLED Black
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Pure black for OLED screens
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
 
           {/* System Match OS */}
-          <button
-            type="button"
+          <AppPillButton
+            variant="subtle"
+            active={theme === 'system'}
+            activeTone="accent"
             onClick={() => {
               setTheme('system');
             }}
-            aria-pressed={theme === 'system'}
-            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
-              theme === 'system'
-                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
-                : 'border-[var(--border-subtle)] hover:border-strong'
-            }`}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
           >
-            <Monitor
-              className="h-4 w-4 shrink-0 text-accent"
-              aria-hidden="true"
-            />
-            <div>
-              <div className="text-xs font-semibold text-primary">
-                System Match OS
-              </div>
-              <div className="text-xs text-secondary">
-                Matches device mode
-              </div>
-            </div>
-          </button>
+            <span className="flex items-center gap-3 text-start">
+              <Monitor
+                className="h-4 w-4 shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  System Match OS
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Matches device mode
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
         </div>
 
         <p className="mt-2.5 text-xs text-muted">

@@ -47,6 +47,7 @@ export {
   type GlassButtonVariant,
   type GlassButtonShape,
   type GlassButtonSize,
+  type GlassButtonActiveTone,
 } from './GlassButton';
 
 export {

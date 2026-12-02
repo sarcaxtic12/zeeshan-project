@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { AppPillButton } from '../design-system';
 import { GlassBadge, GlassButton, GlassVessel } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
 
@@ -72,21 +73,23 @@ export const UnlockPage: React.FC = () => {
                   }}
                   className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-4 pe-12 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                 />
-                <button
-                  type="button"
+                <AppPillButton
+                  shape="circle"
+                  size="sm"
+                  variant="ghost"
+                  active={showPassphrase}
                   onClick={() => setShowPassphrase((prev) => !prev)}
                   aria-label={
                     showPassphrase ? 'Hide passphrase' : 'Show passphrase'
                   }
-                  aria-pressed={showPassphrase}
-                  className="coarse-hit-target absolute end-2 inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                  className="absolute end-2"
                 >
                   {showPassphrase ? (
                     <EyeOff className="h-4 w-4" aria-hidden="true" />
                   ) : (
                     <Eye className="h-4 w-4" aria-hidden="true" />
                   )}
-                </button>
+                </AppPillButton>
               </div>
             </div>
 

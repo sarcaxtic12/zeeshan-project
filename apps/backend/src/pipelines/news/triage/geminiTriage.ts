@@ -236,7 +236,7 @@ export class Stage2GeminiTriageClassifier {
 
   /**
    * Create a `PendingTriageCard` (`analysisStatus: 'pending'`), persist/broadcast `triage_pending`
-   * immediately so open Web UI clients render the circular Liquid Glass loading spinner,
+   * immediately so open Web UI clients render the circular loading spinner,
    * and enqueue the candidate into the Stage 2 micro-batch buffer.
    */
   async enqueueCandidate(

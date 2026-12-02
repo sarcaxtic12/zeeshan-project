@@ -15,11 +15,11 @@ const appPillButtonVariants = cva(
     variants: {
       variant: {
         glass:
-          'pill-hover-surface bg-[var(--surface-low)] text-[var(--text-primary)] border-[var(--border-outline)]',
+          'bg-[var(--surface-low)] text-[var(--text-primary)] border-[var(--border-outline)]',
         primary:
           'pill-hover-accent bg-[var(--accent)] text-[var(--accent-fg)] border-transparent font-semibold',
         subtle:
-          'pill-hover-surface bg-[var(--surface-default)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
+          'bg-[var(--surface-default)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
         gain:
           'bg-[var(--gain-soft)] text-[var(--gain-text)] border-[var(--gain-border)] hover:brightness-95 dark:hover:brightness-110',
         loss:
@@ -57,6 +57,14 @@ export type AppPillButtonShape = NonNullable<
 export type AppPillButtonSize = NonNullable<
   VariantProps<typeof appPillButtonVariants>['size']
 >;
+export type AppPillButtonActiveTone = 'accent' | 'gain' | 'loss' | 'warn';
+
+const ACTIVE_TONE_STYLES: Record<AppPillButtonActiveTone, string> = {
+  accent: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)] font-semibold',
+  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-[var(--gain)] font-semibold',
+  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss)] font-semibold',
+  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border-[var(--warn)] font-semibold',
+};
 
 export interface AppPillButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -67,6 +75,7 @@ export interface AppPillButtonProps
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   active?: boolean;
+  activeTone?: AppPillButtonActiveTone;
   spinnerTestId?: string;
 }
 
@@ -80,7 +89,8 @@ export const AppPillButton = React.forwardRef<HTMLButtonElement, AppPillButtonPr
       disabled = false,
       leftIcon,
       rightIcon,
-      active = false,
+      active,
+      activeTone,
       spinnerTestId = 'glass-button-spinner',
       className,
       children,
@@ -90,6 +100,7 @@ export const AppPillButton = React.forwardRef<HTMLButtonElement, AppPillButtonPr
     ref
   ) => {
     const isCircle = shape === 'circle';
+    const isActive = active === true;
     const circleDimensions =
       isCircle && size === 'xs'
         ? 'w-7 h-7 p-0'
@@ -105,14 +116,27 @@ export const AppPillButton = React.forwardRef<HTMLButtonElement, AppPillButtonPr
     const opticalIconPadding =
       !isCircle && (leftIcon || rightIcon)
         ? cn(
-            leftIcon && (size === 'xs' || size === 'sm' ? 'ps-2.5' : 'ps-3'),
-            rightIcon && (size === 'xs' || size === 'sm' ? 'pe-2.5' : 'pe-3')
+            leftIcon && (size === 'xs' ? 'ps-2' : size === 'sm' ? 'ps-2.5' : 'ps-3'),
+            rightIcon && (size === 'xs' ? 'pe-2' : size === 'sm' ? 'pe-2.5' : 'pe-3')
           )
         : '';
 
-    const activeStyles = active
-      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
-      : '';
+    const surfaceHoverClass =
+      !isActive && (variant === 'glass' || variant === 'subtle')
+        ? 'pill-hover-surface'
+        : '';
+
+    const activeStyles = (() => {
+      if (!isActive) return '';
+      if (activeTone) return ACTIVE_TONE_STYLES[activeTone];
+      if (variant === 'gain') return ACTIVE_TONE_STYLES.gain;
+      if (variant === 'loss') return ACTIVE_TONE_STYLES.loss;
+      if (variant === 'warn') return ACTIVE_TONE_STYLES.warn;
+      if (variant === 'primary') {
+        return 'bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)] font-semibold';
+      }
+      return ACTIVE_TONE_STYLES.accent;
+    })();
 
     return (
       <button
@@ -120,9 +144,10 @@ export const AppPillButton = React.forwardRef<HTMLButtonElement, AppPillButtonPr
         type={type}
         disabled={disabled || loading}
         aria-busy={loading || undefined}
-        aria-pressed={active || undefined}
+        aria-pressed={active !== undefined ? active : undefined}
         className={cn(
           appPillButtonVariants({ variant, shape, size }),
+          surfaceHoverClass,
           circleDimensions,
           opticalIconPadding,
           activeStyles,

@@ -329,10 +329,9 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <GlassButton
                     size="xs"
-                    variant={
-                      triage.userFeedback === 'useful' ? 'gain' : 'subtle'
-                    }
-                    aria-pressed={triage.userFeedback === 'useful'}
+                    variant="subtle"
+                    active={triage.userFeedback === 'useful'}
+                    activeTone="gain"
                     onClick={() => onFeedback(triage.id, 'useful')}
                     leftIcon={<ThumbsUp className="h-3 w-3" />}
                   >
@@ -340,10 +339,9 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   </GlassButton>
                   <GlassButton
                     size="xs"
-                    variant={
-                      triage.userFeedback === 'muted' ? 'warn' : 'subtle'
-                    }
-                    aria-pressed={triage.userFeedback === 'muted'}
+                    variant="subtle"
+                    active={triage.userFeedback === 'muted'}
+                    activeTone="warn"
                     onClick={() => onFeedback(triage.id, 'mute_6h')}
                     leftIcon={<BellOff className="h-3 w-3" />}
                   >
@@ -351,10 +349,9 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   </GlassButton>
                   <GlassButton
                     size="xs"
-                    variant={
-                      triage.userFeedback === 'false_alarm' ? 'loss' : 'subtle'
-                    }
-                    aria-pressed={triage.userFeedback === 'false_alarm'}
+                    variant="subtle"
+                    active={triage.userFeedback === 'false_alarm'}
+                    activeTone="loss"
                     onClick={() => onFeedback(triage.id, 'false_alarm')}
                     leftIcon={<ShieldAlert className="h-3 w-3" />}
                   >

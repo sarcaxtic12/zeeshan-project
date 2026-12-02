@@ -24,6 +24,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { AppPillButton, AppPillSegmentedControl } from '../../design-system';
 import { GlassBadge, GlassVessel } from '../glass';
 import {
   formatDualPrice,
@@ -575,31 +576,21 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
           {/* Top Toolbar */}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {/* Flat Pill Range Selector */}
-            <div
-              className="lg-surface lg-surface-subtle no-scrollbar inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full p-1"
-              role="group"
-              aria-label="Chart time range"
-            >
-              {RANGES.map((r) => {
-                const active = r === range;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => onRangeChange(r)}
-                    aria-pressed={active}
-                    className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-xs transition-colors sm:px-3 ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                        : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                    style={TABULAR_STYLE}
-                  >
+            <AppPillSegmentedControl<ChartRange>
+              size="sm"
+              ariaLabel="Chart time range"
+              className="no-scrollbar max-w-full overflow-x-auto"
+              value={range}
+              onChange={onRangeChange}
+              options={RANGES.map((r) => ({
+                value: r,
+                label: (
+                  <span className="font-mono" style={TABULAR_STYLE}>
                     {r}
-                  </button>
-                );
-              })}
-            </div>
+                  </span>
+                ),
+              }))}
+            />
 
             <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
               {history?.provenance && (
@@ -622,111 +613,83 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               )}
 
               {/* Line / Candlestick Pill Mode Toggle */}
-              <div
-                className="lg-surface lg-surface-subtle inline-flex rounded-full p-0.5"
-                role="group"
-                aria-label="Chart mode"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleModeSelect('line')}
-                  aria-pressed={effectiveMode === 'line'}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
-                    effectiveMode === 'line'
-                      ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                      : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-                  Line
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleModeSelect('candlestick')}
-                  aria-pressed={effectiveMode === 'candlestick'}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
-                    effectiveMode === 'candlestick'
-                      ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                      : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Candlestick
-                </button>
-              </div>
+              <AppPillSegmentedControl<'line' | 'candlestick'>
+                size="sm"
+                ariaLabel="Chart mode"
+                value={effectiveMode}
+                onChange={handleModeSelect}
+                options={[
+                  {
+                    value: 'line',
+                    label: 'Line',
+                    icon: <Activity className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    value: 'candlestick',
+                    label: 'Candlestick',
+                    icon: <BarChart2 className="h-3.5 w-3.5" />,
+                  },
+                ]}
+              />
 
               {/* SMA 50, SMA 200, Drawdowns, Catalysts & Compare Capsule Toggles */}
-              <button
-                type="button"
+              <AppPillButton
+                size="sm"
+                variant="subtle"
+                active={sma50On}
+                activeTone="accent"
                 onClick={() => setSma50On((v) => !v)}
-                aria-pressed={sma50On}
-                className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  sma50On
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
                 style={TABULAR_STYLE}
               >
                 SMA 50
-              </button>
+              </AppPillButton>
 
-              <button
-                type="button"
+              <AppPillButton
+                size="sm"
+                variant="subtle"
+                active={sma200On}
+                activeTone="warn"
                 onClick={() => setSma200On((v) => !v)}
-                aria-pressed={sma200On}
-                className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  sma200On
-                    ? 'border-[var(--warn-border)] bg-[var(--warn-soft)] text-[var(--warn-text)]'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
                 style={TABULAR_STYLE}
               >
                 SMA 200
-              </button>
+              </AppPillButton>
 
-              <button
-                type="button"
+              <AppPillButton
+                size="sm"
+                variant="subtle"
+                active={drawdownsOn}
+                activeTone="loss"
                 onClick={() => setDrawdownsOn((v) => !v)}
-                aria-pressed={drawdownsOn}
-                className={`min-h-[32px] rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  drawdownsOn
-                    ? 'border-[var(--loss-border)] bg-[var(--loss-soft)] text-[var(--loss-text)]'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
               >
                 Drawdowns
-              </button>
+              </AppPillButton>
 
               {mappedCatalysts.length > 0 && (
-                <button
-                  type="button"
+                <AppPillButton
+                  size="sm"
+                  variant="subtle"
+                  active={catalystsOn}
+                  activeTone="accent"
+                  leftIcon={<Sparkles className="h-3 w-3" />}
                   onClick={() => setCatalystsOn((v) => !v)}
-                  aria-pressed={catalystsOn}
-                  className={`inline-flex min-h-[32px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                    catalystsOn
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                  }`}
                 >
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
                   Catalysts ({mappedCatalysts.length})
-                </button>
+                </AppPillButton>
               )}
 
-              <button
-                type="button"
-                onClick={() => setCompareOpen((v) => !v)}
+              <AppPillButton
+                size="sm"
+                variant="subtle"
+                active={compareOpen || compareSymbols.length > 0}
+                activeTone="accent"
                 aria-expanded={compareOpen}
-                className={`inline-flex min-h-[32px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  compareOpen || compareSymbols.length > 0
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
+                leftIcon={<GitCompare className="h-3.5 w-3.5" />}
+                onClick={() => setCompareOpen((v) => !v)}
               >
-                <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
                 Compare
                 {compareSymbols.length > 0 ? ` (${compareSymbols.length})` : ''}
-              </button>
+              </AppPillButton>
             </div>
           </div>
 

@@ -156,6 +156,11 @@ describe('Universe, Top 12 Bellwethers, Entity Graph & Macro Registry', () => {
     }
 
     expect(DEFAULT_APP_SETTINGS.theme).toBe('daylight');
+    expect(DEFAULT_APP_SETTINGS.glassQuality).toBe('reduced');
+    expect(DEFAULT_APP_SETTINGS.contrastLevel).toBe('standard');
+    expect(DEFAULT_APP_SETTINGS.colorblindPalette).toBe('default');
+    expect(DEFAULT_APP_SETTINGS.density).toBe('comfortable');
+    expect(DEFAULT_APP_SETTINGS.reducedMotionOverride).toBe(false);
     expect(DEFAULT_APP_SETTINGS.discordAlertProfile).toBe('high_signal');
   });
 });

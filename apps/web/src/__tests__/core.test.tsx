@@ -150,7 +150,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(screen.getByTestId('calc-usd')).toHaveTextContent('$2,500.00');
     expect(screen.getByTestId('calc-cad')).toHaveTextContent('CA$3,500.00');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Amount' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Amount' }));
     expect(screen.getByTestId('calc-shares')).toHaveTextContent('8 NVDA');
     expect(screen.getByTestId('calc-usd')).toHaveTextContent('$1,000.00');
     expect(screen.getByTestId('calc-cad')).toHaveTextContent('CA$1,400.00');
@@ -409,7 +409,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(localStorage.getItem('meridian:primaryCurrency')).toBe('CAD');
   });
 
-  it('applies local-first OLED, high-contrast, CVD Blue/Orange, and density attributes via useTheme without polluting backend PUT', async () => {
+  it('applies local-first OLED, high-contrast, CVD Blue/Orange, and density attributes via useTheme and persists them natively to PUT /api/settings', async () => {
     const putBodies: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
@@ -468,9 +468,17 @@ describe('Meridian V2 Frontend Core', () => {
       'compact',
     );
     expect(localStorage.getItem('meridian:theme')).toBe('oled');
-    // Legacy backend PUT receives safe 'twilight' fallback for OLED and zero unschema'd fields
-    expect(putBodies.length).toBeGreaterThanOrEqual(1);
-    expect(JSON.parse(putBodies[0]).theme).toBe('twilight');
+    // Backend PUT natively persists OLED and accessibility fields without downgrading
+    expect(putBodies.length).toBeGreaterThanOrEqual(4);
+    const parsedPuts = putBodies.map(
+      (b) => JSON.parse(b) as Record<string, unknown>,
+    );
+    expect(parsedPuts.some((p) => p.theme === 'oled')).toBe(true);
+    expect(parsedPuts.some((p) => p.contrastLevel === 'high')).toBe(true);
+    expect(parsedPuts.some((p) => p.colorblindPalette === 'blue_orange')).toBe(
+      true,
+    );
+    expect(parsedPuts.some((p) => p.density === 'compact')).toBe(true);
   });
 
   it('formats dual currency, volume, market cap, provenance, bytes, and countdowns cleanly', () => {
@@ -925,6 +933,87 @@ describe('Meridian V2 Frontend Core', () => {
       expect(
         requestedUrls.filter((u) => u.includes('/api/noise-blocklist')).length,
       ).toBeGreaterThan(countBefore.blocklist);
+    });
+  });
+
+  it('syncs oled theme and accessibility settings bidirectionally with /api/settings without downgrading oled', async () => {
+    const putPayloads: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/settings') && method === 'PUT') {
+        putPayloads.push(
+          JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        );
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/settings') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            theme: 'oled',
+            contrastLevel: 'high',
+            colorblindPalette: 'blue_orange',
+            density: 'spacious',
+            reducedMotionOverride: true,
+            primaryCurrency: 'CAD',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    // 1. Inbound sync from GET /api/settings hydrates all 5 UI/a11y fields
+    await act(async () => {
+      await syncPreferencesFromServer();
+    });
+    expect(document.documentElement.getAttribute('data-theme')).toBe('oled');
+    expect(document.documentElement.getAttribute('data-contrast')).toBe('high');
+    expect(document.documentElement.getAttribute('data-palette')).toBe(
+      'blue_orange',
+    );
+    expect(document.documentElement.getAttribute('data-density')).toBe(
+      'spacious',
+    );
+    expect(document.documentElement.classList.contains('reduced-motion')).toBe(
+      true,
+    );
+
+    // 2. Outbound PUT /api/settings sends native oled + a11y fields directly
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /OLED Black/i }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Compact' }));
+    fireEvent.click(screen.getByRole('switch', { name: /High Contrast/i }));
+    fireEvent.click(
+      screen.getByRole('switch', { name: /Colorblind-Safe \(Blue\/Orange\)/i }),
+    );
+    fireEvent.click(
+      screen.getByRole('switch', { name: /Reduce motion animations/i }),
+    );
+
+    await waitFor(() => {
+      expect(putPayloads.some((p) => p.theme === 'oled')).toBe(true);
+      expect(putPayloads.some((p) => p.density === 'compact')).toBe(true);
+      expect(putPayloads.some((p) => p.contrastLevel === 'standard')).toBe(
+        true,
+      );
+      expect(putPayloads.some((p) => p.colorblindPalette === 'default')).toBe(
+        true,
+      );
+      expect(putPayloads.some((p) => p.reducedMotionOverride === false)).toBe(
+        true,
+      );
     });
   });
 });

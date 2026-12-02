@@ -6,6 +6,7 @@ export {
   type AppPillButtonVariant,
   type AppPillButtonShape,
   type AppPillButtonSize,
+  type AppPillButtonActiveTone,
 } from './AppPillButton';
 export {
   AppStatusBadge,
@@ -16,7 +17,11 @@ export {
   type AppBadgeSize,
   type AppBadgeVariant,
 } from './AppStatusBadge';
-export { AppPillSwitch, type AppPillSwitchProps } from './AppPillSwitch';
+export {
+  AppPillSwitch,
+  type AppPillSwitchProps,
+  type AppPillSwitchVariant,
+} from './AppPillSwitch';
 export {
   AppPillSegmentedControl,
   type AppPillSegmentedControlProps,

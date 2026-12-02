@@ -475,19 +475,15 @@ export const NewsPage: React.FC = () => {
             ).map((cat) => {
               const active = catalystFilter === cat.id;
               return (
-                <button
+                <GlassButton
                   key={cat.id}
-                  type="button"
-                  aria-pressed={active}
+                  size="sm"
+                  variant={active ? 'primary' : 'subtle'}
+                  active={active}
                   onClick={() => setCatalystFilter(cat.id)}
-                  className={`coarse-hit-target rounded-full border px-3 py-1 text-xs transition-colors ${
-                    active
-                      ? 'border-accent bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-low)] font-medium text-secondary hover:text-primary'
-                  }`}
                 >
                   {cat.label}
-                </button>
+                </GlassButton>
               );
             })}
           </div>
@@ -745,10 +741,9 @@ export const NewsPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <GlassButton
                           size="xs"
-                          variant={
-                            item.userFeedback === 'useful' ? 'gain' : 'subtle'
-                          }
-                          aria-pressed={item.userFeedback === 'useful'}
+                          variant="subtle"
+                          active={item.userFeedback === 'useful'}
+                          activeTone="gain"
                           leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
                           onClick={() =>
                             void handleTriageFeedback(item.id, 'useful')
@@ -758,10 +753,9 @@ export const NewsPage: React.FC = () => {
                         </GlassButton>
                         <GlassButton
                           size="xs"
-                          variant={
-                            item.userFeedback === 'muted' ? 'warn' : 'subtle'
-                          }
-                          aria-pressed={item.userFeedback === 'muted'}
+                          variant="subtle"
+                          active={item.userFeedback === 'muted'}
+                          activeTone="warn"
                           leftIcon={<BellOff className="h-3.5 w-3.5" />}
                           onClick={() =>
                             void handleTriageFeedback(item.id, 'mute_6h')
@@ -771,12 +765,9 @@ export const NewsPage: React.FC = () => {
                         </GlassButton>
                         <GlassButton
                           size="xs"
-                          variant={
-                            item.userFeedback === 'false_alarm'
-                              ? 'loss'
-                              : 'subtle'
-                          }
-                          aria-pressed={item.userFeedback === 'false_alarm'}
+                          variant="subtle"
+                          active={item.userFeedback === 'false_alarm'}
+                          activeTone="loss"
                           leftIcon={<ShieldAlert className="h-3.5 w-3.5" />}
                           onClick={() =>
                             void handleTriageFeedback(item.id, 'false_alarm')
