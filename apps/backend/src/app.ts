@@ -846,8 +846,14 @@ export async function createApp(
   });
 
   // Mount V2 REST Routers
-  app.use('/api/auth', createAuthRouter({ storage, config: cfg }));
-  app.use('/api/admin', createAdminRouter({ storage, config: cfg }));
+  app.use(
+    '/api/auth',
+    createAuthRouter({ storage, config: cfg, realtimeHub: realtime }),
+  );
+  app.use(
+    '/api/admin',
+    createAdminRouter({ storage, config: cfg, realtimeHub: realtime }),
+  );
   app.use(
     '/api/server',
     createServerRouter({

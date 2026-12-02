@@ -81,7 +81,13 @@ export const Sparkline: React.FC<SparklineProps> = ({
       role="img"
       aria-label={label}
     >
-      {showArea && <path d={areaPath} fill={strokeColor} fillOpacity={0.07} />}
+      {showArea && (
+        <path
+          d={areaPath}
+          fill={strokeColor}
+          style={{ fillOpacity: 'var(--chart-area-opacity, 0.09)' }}
+        />
+      )}
       <path
         d={linePath}
         fill="none"

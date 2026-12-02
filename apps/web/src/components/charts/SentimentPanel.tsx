@@ -97,7 +97,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
           <p className="text-[var(--text-secondary)]">
             No sentiment data available for {symbol}.
           </p>
-          <p className="mt-3 flex items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-[11px] text-[var(--text-secondary)]">
+          <p className="mt-3 flex items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-xs text-[var(--text-secondary)]">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{DISCLAIMER_FALLBACK}</span>
           </p>
@@ -172,11 +172,10 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              Verified News &amp; Market Reaction Sentiment
+              News &amp; Market Sentiment
             </h3>
             <p className="text-xs text-[var(--text-secondary)]">
-              Computed strictly from verified live news articles &amp; Gemini
-              catalyst triage
+              Measured from verified news articles and major company events
             </p>
           </div>
 
@@ -192,14 +191,14 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
               />
             )}
             <span
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill-elevated)] px-3 py-1 font-semibold"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 font-semibold"
               style={{ color: overallMeta.color }}
             >
               {overallMeta.arrow} {overallMeta.text} (
               {clampedScore >= 0 ? '+' : ''}
               {clampedScore.toFixed(2)})
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill-elevated)] px-3 py-1 text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 text-[var(--text-secondary)]">
               <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
               {sentiment.mentionCount24h.toLocaleString()} mentions (24h)
             </span>
@@ -207,7 +206,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
         </div>
       }
       footer={
-        <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+        <p className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
           <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{sentiment.disclaimer || DISCLAIMER_FALLBACK}</span>
         </p>
@@ -217,7 +216,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
         {/* Top Grid: Gauge + Dual-Axis Sentiment vs Price Chart */}
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Semicircular Arc Sentiment Gauge */}
-          <div className="lg-reading-well flex flex-col items-center justify-center rounded-[18px] p-3.5 lg:col-span-4">
+          <div className="lg-reading-well flex flex-col items-center justify-center rounded-2xl p-3.5 lg:col-span-4">
             <svg
               viewBox="0 0 220 130"
               className="h-auto w-full max-w-[230px] select-none"
@@ -298,22 +297,22 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                 {overallMeta.arrow} {clampedScore >= 0 ? '+' : ''}
                 {clampedScore.toFixed(2)}
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)]">
+              <div className="text-xs text-[var(--text-secondary)]">
                 Confidence: {(sentiment.confidence * 100).toFixed(0)}%
               </div>
             </div>
           </div>
 
           {/* Dual-Axis Sentiment Overlaid on Price SVG */}
-          <div className="lg-reading-well relative rounded-[18px] p-3.5 lg:col-span-8">
+          <div className="lg-reading-well relative rounded-2xl p-3.5 lg:col-span-8">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold">Sentiment Overlaid on Price</span>
-              <div className="flex items-center gap-3 text-[11px]">
+              <span className="font-semibold">Sentiment vs. Price</span>
+              <div className="flex items-center gap-3 text-xs">
                 <span className="inline-flex items-center gap-1 text-[var(--accent)]">
                   <span className="h-0.5 w-3 bg-[var(--accent)]" />
                   Sentiment (-1 to +1)
                 </span>
-                <span className="inline-flex items-center gap-1 text-[var(--gain)]">
+                <span className="inline-flex items-center gap-1 text-[var(--gain-text)]">
                   <span className="h-0.5 w-3 bg-[var(--gain)]" />
                   Price ({primaryCurrency})
                 </span>
@@ -466,7 +465,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
 
                 {activePoint && hoverIdx != null && (
                   <div
-                    className="lg-surface lg-surface-elevated pointer-events-none absolute top-1 z-10 rounded-[16px] px-3 py-2 text-[11px] shadow-dock"
+                    className="pointer-events-none absolute top-1 z-10 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-xs shadow-lg"
                     style={{
                       ...TABULAR_STYLE,
                       left:
@@ -523,7 +522,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                 return (
                   <div
                     key={src.source}
-                    className="lg-reading-well rounded-[16px] p-3 text-xs"
+                    className="lg-reading-well rounded-2xl p-3 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{src.source}</span>
@@ -556,7 +555,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                       />
                     </div>
                     <div
-                      className="mt-1.5 flex items-center justify-between text-[11px] text-[var(--text-secondary)]"
+                      className="mt-1.5 flex items-center justify-between text-xs text-[var(--text-secondary)]"
                       style={TABULAR_STYLE}
                     >
                       <span>
@@ -585,7 +584,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                 return (
                   <article
                     key={ev.id}
-                    className="lg-reading-well rounded-[18px] p-3.5 text-xs"
+                    className="lg-reading-well rounded-2xl p-3.5 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <GlassBadge size="xs" tone="accent">
@@ -599,7 +598,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                       </span>
                     </div>
                     <h4 className="mt-1.5 font-semibold">{ev.title}</h4>
-                    <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
                       {ev.summary}
                     </p>
                     <div
@@ -607,13 +606,13 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                       style={TABULAR_STYLE}
                     >
                       <div>
-                        <div className="text-[10px] text-[var(--text-secondary)]">
-                          Sentiment Swing
+                        <div className="text-xs text-[var(--text-secondary)]">
+                          Sentiment Change
                         </div>
                         <div
                           className="inline-flex items-center gap-1 font-semibold"
                           style={{
-                            color: swingPos ? 'var(--gain)' : 'var(--loss)',
+                            color: swingPos ? 'var(--gain-text)' : 'var(--loss-text)',
                           }}
                         >
                           {swingPos ? '▲ +' : '▼ '}
@@ -625,13 +624,13 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[var(--text-secondary)]">
-                          Price Reaction
+                        <div className="text-xs text-[var(--text-secondary)]">
+                          Price Move
                         </div>
                         <div
                           className="inline-flex items-center gap-1 font-semibold"
                           style={{
-                            color: pricePos ? 'var(--gain)' : 'var(--loss)',
+                            color: pricePos ? 'var(--gain-text)' : 'var(--loss-text)',
                           }}
                         >
                           {pricePos ? (

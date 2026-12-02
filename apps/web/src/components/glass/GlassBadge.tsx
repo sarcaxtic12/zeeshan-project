@@ -1,74 +1,32 @@
 import React from 'react';
+import {
+  AppStatusBadge,
+  type AppBadgeTone,
+  type AppBadgeShape,
+  type AppBadgeSize,
+  type AppBadgeVariant,
+} from '../../design-system';
 
-export type GlassBadgeTone =
-  | 'neutral'
-  | 'accent'
-  | 'gain'
-  | 'loss'
-  | 'warn'
-  | 'critical';
-
-export type GlassBadgeShape = 'capsule' | 'orb';
-export type GlassBadgeSize = 'xs' | 'sm' | 'md';
-
-export type GlassBadgeVariant =
-  | 'default'
-  | 'severity'
-  | 'impact'
-  | 'relevancy'
-  | 'surprise'
-  | 'provenance'
-  | 'entity';
+export type GlassBadgeTone = AppBadgeTone;
+export type GlassBadgeShape = AppBadgeShape;
+export type GlassBadgeSize = AppBadgeSize;
+export type GlassBadgeVariant = AppBadgeVariant;
 
 export interface GlassBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
-  /** Semantic tone override. Automatically inferred when using `variant` + `value`. */
   tone?: GlassBadgeTone;
-  /** Geometry: 'capsule' (rounded-full pill) or 'orb' (circular aspect-square). */
   shape?: GlassBadgeShape;
-  /** Size scale. Defaults to 'sm'. */
   size?: GlassBadgeSize;
-  /** Optional semantic intelligence preset. */
   variant?: GlassBadgeVariant;
-  /** Raw semantic value (e.g., 'CRITICAL', 'bullish', 92, 'genuine_surprise', 'live', 'Jensen Huang -> NVDA'). */
-  value?: string | number;
-  /** Optional leading status dot. */
+  value?: number | string;
   dot?: boolean;
-  /** Retained for prop compatibility; renders static status dot in flat 2D mode. */
   pulse?: boolean;
-  /** Optional leading icon. */
   icon?: React.ReactNode;
+  'data-testid'?: string;
 }
-
-const TONE_CLASSES: Record<GlassBadgeTone, string> = {
-  neutral:
-    'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
-  accent:
-    'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]',
-  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-[var(--gain-border)]',
-  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss-border)]',
-  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border-[var(--warn-border)]',
-  critical:
-    'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss)] font-semibold',
-};
-
-const DOT_TONE_CLASSES: Record<GlassBadgeTone, string> = {
-  neutral: 'bg-[var(--text-muted)]',
-  accent: 'bg-[var(--accent)]',
-  gain: 'bg-[var(--gain)]',
-  loss: 'bg-[var(--loss)]',
-  warn: 'bg-[var(--warn)]',
-  critical: 'bg-[var(--loss)]',
-};
-
-const SIZE_CLASSES: Record<GlassBadgeSize, string> = {
-  xs: 'px-2 py-0.5 text-[10px]',
-  sm: 'px-2.5 py-0.5 text-xs',
-  md: 'px-3 py-1 text-xs md:text-sm',
-};
 
 function resolveSemanticBadge(
   variant: GlassBadgeVariant,
-  rawValue?: string | number,
+  rawValue?: string | number
 ): { tone: GlassBadgeTone; formattedLabel: string | null } {
   if (rawValue === undefined || rawValue === null) {
     return { tone: 'neutral', formattedLabel: null };
@@ -78,11 +36,17 @@ function resolveSemanticBadge(
   const lower = str.toLowerCase();
 
   switch (variant) {
-    case 'severity':
+    case 'severity': {
       if (upper === 'CRITICAL') return { tone: 'critical', formattedLabel: 'CRITICAL' };
       if (upper === 'HIGH') return { tone: 'warn', formattedLabel: 'HIGH' };
       if (upper === 'MEDIUM') return { tone: 'accent', formattedLabel: 'MEDIUM' };
+      if (typeof rawValue === 'number') {
+        if (rawValue >= 8) return { tone: 'critical', formattedLabel: 'CRITICAL' };
+        if (rawValue >= 6) return { tone: 'loss', formattedLabel: 'HIGH' };
+        if (rawValue >= 4) return { tone: 'warn', formattedLabel: 'MEDIUM' };
+      }
       return { tone: 'neutral', formattedLabel: upper };
+    }
 
     case 'impact':
       if (lower.includes('bull') || lower === 'positive' || lower === 'up') {
@@ -122,6 +86,7 @@ function resolveSemanticBadge(
     case 'provenance':
       if (lower === 'live') return { tone: 'gain', formattedLabel: 'Live' };
       if (lower === 'cached') return { tone: 'warn', formattedLabel: 'Cached' };
+      if (lower === 'delayed') return { tone: 'warn', formattedLabel: 'Delayed' };
       if (lower === 'unavailable') {
         return { tone: 'loss', formattedLabel: 'Unavailable' };
       }
@@ -135,20 +100,12 @@ function resolveSemanticBadge(
   }
 }
 
-/**
- * Flat 2D pill (`rounded-full`) and circular semantic badges for
- * Severity, Impact Direction, Relevancy %, Surprise Factor, Data Provenance, and Entities.
- */
 export const GlassBadge: React.FC<GlassBadgeProps> = ({
   tone: explicitTone,
-  shape = 'capsule',
-  size = 'sm',
+  shape = 'rounded',
   variant = 'default',
   value,
   dot = false,
-  pulse: _pulse,
-  icon,
-  className = '',
   children,
   ...rest
 }) => {
@@ -161,25 +118,15 @@ export const GlassBadge: React.FC<GlassBadgeProps> = ({
     (variant === 'severity' && resolvedTone === 'critical');
 
   return (
-    <span
-      data-testid="glass-badge"
-      data-variant={variant}
-      data-tone={resolvedTone}
-      className={`tabular-nums inline-flex select-none items-center justify-center gap-1.5 rounded-full border ${
-        shape === 'orb' ? 'aspect-square p-1.5' : SIZE_CLASSES[size]
-      } font-medium leading-tight ${TONE_CLASSES[resolvedTone]} ${className}`}
+    <AppStatusBadge
+      tone={resolvedTone}
+      shape={shape}
+      variant={variant}
+      value={typeof value === 'number' ? value : undefined}
+      dot={showDot}
       {...rest}
     >
-      {showDot && (
-        <span
-          aria-hidden="true"
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE_CLASSES[resolvedTone]}`}
-        />
-      )}
-      {icon && (
-        <span className="inline-flex shrink-0 items-center">{icon}</span>
-      )}
-      {content !== undefined && content !== null && <span>{content}</span>}
-    </span>
+      {content}
+    </AppStatusBadge>
   );
 };

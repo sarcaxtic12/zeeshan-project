@@ -80,15 +80,16 @@ function formatCompactPrice(
       typeof item.priceCad === 'number' && Number.isFinite(item.priceCad)
         ? item.priceCad
         : item.priceUsd * fxRate;
-    return `C$${cad.toFixed(cad >= 100 ? 1 : 2)}`;
+    return `CA$${cad.toFixed(cad >= 100 ? 1 : 2)}`;
   }
   return `$${item.priceUsd.toFixed(item.priceUsd >= 100 ? 1 : 2)}`;
 }
 
 function formatSignedPct(pct: number): string {
   const safe = Number.isFinite(pct) ? pct : 0;
-  const sign = safe > 0 ? '+' : '';
-  return `${sign}${safe.toFixed(2)}%`;
+  if (safe > 0.005) return `▲ +${safe.toFixed(2)}%`;
+  if (safe < -0.005) return `▼ -${Math.abs(safe).toFixed(2)}%`;
+  return `0.00%`;
 }
 
 /**
@@ -556,7 +557,7 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                 key={`sector-header-${group.sector}`}
                 data-testid={`sector-cluster-label-${group.sector}`}
                 style={{ left: `${labelLeft}px`, top: `${labelTop}px` }}
-                className="pointer-events-none absolute z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]"
+                className="pointer-events-none absolute z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-0.5 text-xs font-semibold text-[var(--text-primary)]"
               >
                 {group.sector} · {formatSignedPct(group.avgChange)}
               </div>
@@ -624,23 +625,21 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
                   className={`font-mono font-bold tracking-tight text-[var(--text-primary)] ${
                     radius >= 48
                       ? 'text-sm md:text-base'
-                      : radius >= 32
-                        ? 'text-xs'
-                        : 'text-[11px]'
+                      : 'text-xs'
                   }`}
                 >
                   {item.symbol}
                 </span>
 
                 {showPrice && (
-                  <span className="tabular-nums font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="tabular-nums font-mono text-xs font-medium text-[var(--text-secondary)]">
                     {formatCompactPrice(item, primaryCurrency, fxRate)}
                   </span>
                 )}
 
                 {showPct && (
                   <span
-                    className={`tabular-nums font-mono text-[10px] font-semibold ${tint.textTone}`}
+                    className={`tabular-nums font-mono text-xs font-semibold ${tint.textTone}`}
                   >
                     {formatSignedPct(item.changePct)}
                   </span>

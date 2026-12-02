@@ -1,0 +1,149 @@
+import React from 'react';
+import { cn } from './cn';
+
+export type AppBadgeTone = 'neutral' | 'accent' | 'gain' | 'loss' | 'warn' | 'critical';
+export type AppBadgeShape = 'rounded' | 'capsule' | 'orb';
+export type AppBadgeSize = 'xs' | 'sm' | 'md';
+export type AppBadgeVariant =
+  | 'default'
+  | 'severity'
+  | 'impact'
+  | 'relevancy'
+  | 'surprise'
+  | 'provenance'
+  | 'entity';
+
+export interface AppStatusBadgeProps
+  extends React.HTMLAttributes<HTMLSpanElement> {
+  tone?: AppBadgeTone;
+  shape?: AppBadgeShape;
+  size?: AppBadgeSize;
+  variant?: AppBadgeVariant;
+  value?: number;
+  dot?: boolean;
+  pulse?: boolean;
+  icon?: React.ReactNode;
+  children?: React.ReactNode;
+  'data-testid'?: string;
+}
+
+const TONE_MAP: Record<AppBadgeTone, string> = {
+  neutral: 'bg-[var(--surface-low)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
+  accent: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border-outline)]',
+  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-[var(--gain-border)]',
+  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss-border)]',
+  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border-[var(--warn-border)]',
+  critical: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss-border)]',
+};
+
+const DOT_MAP: Record<AppBadgeTone, string> = {
+  neutral: 'bg-[var(--text-muted)]',
+  accent: 'bg-[var(--accent)]',
+  gain: 'bg-[var(--gain)]',
+  loss: 'bg-[var(--loss)]',
+  warn: 'bg-[var(--warn)]',
+  critical: 'bg-[var(--loss)]',
+};
+
+// Keep every size at >=12px (text-xs) so status indicators never drop below legibility floor
+const SIZE_MAP: Record<AppBadgeSize, string> = {
+  xs: 'px-1.5 py-0.5 text-xs gap-1',
+  sm: 'px-2 py-0.5 text-xs gap-1.5',
+  md: 'px-2.5 py-1 text-xs gap-1.5',
+};
+
+export function resolveStatusTone(
+  variant: AppBadgeVariant,
+  explicitTone: AppBadgeTone,
+  value?: number
+): AppBadgeTone {
+  if (variant === 'severity' && typeof value === 'number') {
+    if (value >= 8) return 'critical';
+    if (value >= 6) return 'loss';
+    if (value >= 4) return 'warn';
+    if (value >= 2) return 'accent';
+    return 'neutral';
+  }
+  if (variant === 'impact' && typeof value === 'number') {
+    if (value > 0) return 'gain';
+    if (value < 0) return 'loss';
+    return 'neutral';
+  }
+  if (variant === 'relevancy' && typeof value === 'number') {
+    if (value >= 85) return 'gain';
+    if (value >= 60) return 'accent';
+    if (value >= 40) return 'warn';
+    return 'neutral';
+  }
+  if (variant === 'surprise' && typeof value === 'number') {
+    if (value >= 3) return 'gain';
+    if (value <= -3) return 'loss';
+    return 'neutral';
+  }
+  return explicitTone;
+}
+
+export const AppStatusBadge: React.FC<AppStatusBadgeProps> = ({
+  tone,
+  shape = 'rounded',
+  size = 'sm',
+  variant = 'default',
+  value,
+  dot = false,
+  pulse = false,
+  icon,
+  children,
+  className,
+  'data-testid': dataTestId = 'glass-badge',
+  ...rest
+}) => {
+  const resolvedTone = tone ?? resolveStatusTone(variant, 'neutral', value);
+
+  const shapeClass =
+    shape === 'capsule'
+      ? 'rounded-full'
+      : shape === 'orb'
+        ? 'rounded-full aspect-square p-1 justify-center'
+        : 'rounded';
+
+  return (
+    <span
+      data-testid={dataTestId}
+      data-variant={variant}
+      data-tone={resolvedTone}
+      data-shape={shape}
+      className={cn(
+        'inline-flex items-center border font-semibold leading-none select-none tabular-nums whitespace-nowrap',
+        TONE_MAP[resolvedTone],
+        shape !== 'orb' && SIZE_MAP[size],
+        shapeClass,
+        className
+      )}
+      {...rest}
+    >
+      {dot && (
+        <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+          {pulse && (
+            <span
+              className={cn(
+                'absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 motion-reduce:animate-none',
+                DOT_MAP[resolvedTone]
+              )}
+            />
+          )}
+          <span
+            className={cn('relative inline-flex h-2 w-2 rounded-full', DOT_MAP[resolvedTone])}
+          />
+        </span>
+      )}
+      {icon && (
+        <span className="inline-flex shrink-0 items-center" aria-hidden="true">
+          {icon}
+        </span>
+      )}
+      {children}
+    </span>
+  );
+};
+
+AppStatusBadge.displayName = 'AppStatusBadge';

@@ -39,7 +39,7 @@ export const App: React.FC = () => {
               aria-hidden="true"
               className="lg-orbital-spin inline-block h-4 w-4 rounded-full border-2 border-[var(--border-subtle)] border-t-[var(--accent)]"
             />
-            <span>Checking session…</span>
+            <span>Loading…</span>
           </div>
         </div>
       ) : isLocked ? (

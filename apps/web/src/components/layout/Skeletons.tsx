@@ -14,7 +14,7 @@ export const CardSkeleton: React.FC<{ lines?: number; className?: string }> = ({
   className = '',
 }) => (
   <div
-    className={`lg-surface rounded-[28px] p-5 ${className}`}
+    className={`rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-5 ${className}`}
     aria-hidden="true"
   >
     <SkeletonBlock className="h-3.5 w-28" />
@@ -31,13 +31,13 @@ export const CardSkeleton: React.FC<{ lines?: number; className?: string }> = ({
 
 export const TableSkeleton: React.FC<{ rows?: number }> = ({ rows = 8 }) => (
   <div
-    className="lg-surface overflow-hidden rounded-[28px] p-2"
+    className="overflow-hidden rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-2"
     aria-hidden="true"
   >
-    <div className="border-b border-subtle px-4 py-3">
+    <div className="border-b border-[var(--border-subtle)] px-4 py-3">
       <SkeletonBlock className="h-4 w-44" />
     </div>
-    <div className="divide-y divide-subtle">
+    <div className="divide-y divide-[var(--border-subtle)]">
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
@@ -65,9 +65,9 @@ export const MarketOverviewSkeleton: React.FC = () => (
       <CardSkeleton lines={2} />
       <CardSkeleton lines={2} />
     </div>
-    <div className="lg-surface rounded-[28px] p-5">
+    <div className="rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-5">
       <SkeletonBlock className="h-4 w-40" />
-      <SkeletonBlock className="mt-3 h-72 w-full rounded-[22px]" />
+      <SkeletonBlock className="mt-3 h-72 w-full rounded-xl" />
     </div>
     <TableSkeleton rows={6} />
   </div>
@@ -75,7 +75,7 @@ export const MarketOverviewSkeleton: React.FC = () => (
 
 export const StockDetailSkeleton: React.FC = () => (
   <div className="space-y-4" aria-label="Loading stock detail">
-    <div className="lg-surface rounded-[28px] p-6">
+    <div className="rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-2">
           <SkeletonBlock className="h-7 w-48" />
@@ -85,9 +85,9 @@ export const StockDetailSkeleton: React.FC = () => (
       </div>
     </div>
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-      <div className="lg-surface rounded-[28px] p-5 xl:col-span-2">
+      <div className="rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-5 xl:col-span-2">
         <SkeletonBlock className="h-6 w-64" />
-        <SkeletonBlock className="mt-4 h-80 w-full rounded-[18px]" />
+        <SkeletonBlock className="mt-4 h-80 w-full rounded-xl" />
       </div>
       <CardSkeleton lines={6} />
     </div>

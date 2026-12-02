@@ -91,7 +91,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               id: `remote-exec:${exec.name}`,
               kind: 'executive',
               title: `${exec.name} → ${exec.tickers.join(', ')}`,
-              subtitle: `${exec.role} · Executive Entity Graph`,
+              subtitle: `${exec.role} · Executive Match`,
               badge: 'EXECUTIVE',
               route: `/stock/${encodeURIComponent(primaryTicker)}`,
             });
@@ -349,8 +349,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       showCloseButton={false}
       ariaLabel="Global market command palette"
       footer={
-        <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-          <span>↑↓ Navigate · Enter Open · Esc Close</span>
+        <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+          <span>↑↓ Move · Enter Open · Esc Close</span>
           <span className="font-mono">Ctrl/Cmd + K</span>
         </div>
       }
@@ -364,26 +364,39 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded={true}
+            aria-controls="command-palette-listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={
+              combinedHits[activeIndex]
+                ? `palette-opt-${activeIndex}`
+                : undefined
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tickers, execs, macro, or 13F funds…"
+            placeholder="Search stocks, CEOs, market indexes, or funds…"
             aria-label="Search tickers, executives, macro, or 13F funds"
-            className="h-8 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="h-9 flex-1 bg-transparent text-base md:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search palette"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="coarse-hit-target inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-[54vh] space-y-1 overflow-y-auto p-1" role="listbox">
+        <div
+          id="command-palette-listbox"
+          className="max-h-[54vh] space-y-1 overflow-y-auto p-1"
+          role="listbox"
+        >
           {combinedHits.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-[var(--text-muted)]">
-              No matching tickers, executives, macro symbols, or 13F funds for
+              No matching companies, executives, indexes, or funds for
               &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -392,15 +405,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <button
                   key={hit.id}
+                  id={`palette-opt-${idx}`}
                   type="button"
                   role="option"
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => selectHit(hit)}
-                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[20px] px-3.5 py-2 text-left transition-colors ${
+                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2 text-start transition-colors ${
                     selected
                       ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
@@ -453,7 +467,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       </div>
                       {hit.changePct !== undefined && (
                         <div
-                          className={`text-[11px] font-medium ${
+                          className={`text-xs font-medium ${
                             hit.changePct > 0
                               ? 'text-[var(--gain-text)]'
                               : hit.changePct < 0

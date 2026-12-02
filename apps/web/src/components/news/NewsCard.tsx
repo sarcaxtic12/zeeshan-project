@@ -73,6 +73,57 @@ export const NewsCard: React.FC<NewsCardProps> = ({
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
 
+  // Always run hooks before any conditional early returns (Rules of Hooks)
+  const sourceCredits = React.useMemo(() => {
+    if (!cluster) return [];
+    const repArticle = cluster.representativeArticle;
+    const items: Array<{
+      id: string;
+      source: string;
+      title: string;
+      url: string;
+      publishedAt: string;
+    }> = [];
+    const seenSources = new Set<string>();
+
+    for (const art of cluster.articles ?? []) {
+      const key = art.source.trim().toLowerCase();
+      seenSources.add(key);
+      items.push({
+        id: art.id,
+        source: art.source,
+        title: art.title,
+        url: art.url || repArticle.url,
+        publishedAt: art.publishedAt,
+      });
+    }
+
+    for (const src of cluster.sources ?? []) {
+      const key = src.trim().toLowerCase();
+      if (!seenSources.has(key)) {
+        seenSources.add(key);
+        items.push({
+          id: `${cluster.clusterId}-${key}`,
+          source: src,
+          title: repArticle.title,
+          url: repArticle.url,
+          publishedAt: cluster.latestPublishedAt,
+        });
+      }
+    }
+
+    if (items.length === 0) {
+      items.push({
+        id: repArticle.id,
+        source: repArticle.source,
+        title: repArticle.title,
+        url: repArticle.url,
+        publishedAt: repArticle.publishedAt,
+      });
+    }
+    return items;
+  }, [cluster]);
+
   // =========================================================================
   // V2 LIVE AI ANALYSIS PULSE TRIAGE CARD MODE
   // =========================================================================
@@ -92,7 +143,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         padding="md"
         data-testid={`triage-card-${triage.id}`}
         data-analysis-status={triage.analysisStatus}
-        className="transition-all"
+        className="transition-colors"
       >
         <div className="flex items-start gap-3.5">
           {/* Live AI Analysis Pulse Orb: spins while pending, morphs to score orb on complete */}
@@ -189,7 +240,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
               <time
                 dateTime={triage.createdAt}
                 title={formatDateShort(triage.createdAt)}
-                className="font-mono text-[11px] text-[var(--text-secondary)]"
+                className="font-mono text-xs text-[var(--text-secondary)]"
                 style={TABULAR_STYLE}
               >
                 {formatRelativeSeconds(triage.createdAt)}
@@ -202,22 +253,22 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 href={triage.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-[15px]"
+                className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-base"
               >
                 {triage.headline}
               </a>
             </div>
 
-            {/* Gemini "Why It Matters" Calm Reading Well */}
+            {/* AI "Why It Matters" Calm Reading Well */}
             {triage.whyItMatters && (
-              <div className="lg-reading-well rounded-[16px] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
-                <span className="mr-1.5 font-semibold text-[var(--accent)]">
+              <div className="lg-reading-well rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
+                <span className="me-1.5 font-semibold text-[var(--accent)]">
                   Why It Matters:
                 </span>
                 <span>{triage.whyItMatters}</span>
                 {triage.marketImpactHypothesis && (
-                  <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                    Impact Hypothesis: {triage.marketImpactHypothesis}
+                  <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                    Expected Effect: {triage.marketImpactHypothesis}
                   </div>
                 )}
               </div>
@@ -231,14 +282,14 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     key={sym}
                     type="button"
                     onClick={() => onSelectTicker(sym)}
-                    className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+                    className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
                   >
                     {sym}
                   </button>
                 ) : (
                   <span
                     key={sym}
-                    className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold"
+                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold"
                   >
                     {sym}
                   </span>
@@ -255,7 +306,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
               ))}
             </div>
 
-            {/* Footer: Source link + Interactive Feedback Actions (Sync with Discord!) */}
+            {/* Footer: Source link + Interactive Feedback Actions */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <a
@@ -268,7 +319,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
                 {triage.modelUsed && (
-                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                  <span className="font-mono text-xs text-[var(--text-muted)]">
                     · {triage.modelUsed}
                   </span>
                 )}
@@ -332,54 +383,6 @@ export const NewsCard: React.FC<NewsCardProps> = ({
     1,
   );
 
-  const sourceCredits = React.useMemo(() => {
-    const items: Array<{
-      id: string;
-      source: string;
-      title: string;
-      url: string;
-      publishedAt: string;
-    }> = [];
-    const seenSources = new Set<string>();
-
-    for (const art of cluster.articles ?? []) {
-      const key = art.source.trim().toLowerCase();
-      seenSources.add(key);
-      items.push({
-        id: art.id,
-        source: art.source,
-        title: art.title,
-        url: art.url || rep.url,
-        publishedAt: art.publishedAt,
-      });
-    }
-
-    for (const src of cluster.sources ?? []) {
-      const key = src.trim().toLowerCase();
-      if (!seenSources.has(key)) {
-        seenSources.add(key);
-        items.push({
-          id: `${cluster.clusterId}-${key}`,
-          source: src,
-          title: rep.title,
-          url: rep.url,
-          publishedAt: rep.publishedAt,
-        });
-      }
-    }
-
-    if (items.length === 0) {
-      items.push({
-        id: rep.id,
-        source: rep.source,
-        title: rep.title,
-        url: rep.url,
-        publishedAt: rep.publishedAt,
-      });
-    }
-    return items;
-  }, [cluster, rep]);
-
   const relativeTime = formatRelativeSeconds(cluster.latestPublishedAt);
 
   return (
@@ -411,7 +414,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
               type="button"
               onClick={() => setSourcesExpanded((v) => !v)}
               aria-expanded={sourcesExpanded}
-              className="lg-surface lg-surface-subtle inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+              className="coarse-hit-target inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)]"
               style={TABULAR_STYLE}
             >
               <Layers className="h-3 w-3" aria-hidden="true" />
@@ -428,7 +431,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         <time
           dateTime={cluster.latestPublishedAt}
           title={formatDateShort(cluster.latestPublishedAt)}
-          className="text-[11px] text-[var(--text-secondary)]"
+          className="text-xs text-[var(--text-secondary)]"
           style={TABULAR_STYLE}
         >
           {relativeTime}
@@ -441,7 +444,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           <button
             type="button"
             onClick={() => onOpenArticle(cluster)}
-            className="text-left text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] hover:underline sm:text-[15px]"
+            className="text-start text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] hover:underline sm:text-base"
           >
             {rep.title}
           </button>
@@ -450,7 +453,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
             href={rep.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-[15px]"
+            className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-base"
           >
             {rep.title}
           </a>
@@ -465,8 +468,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
 
       {/* Expandable Multi-Source Outlet Credits */}
       {sourcesExpanded && sourceCredits.length > 0 && (
-        <div className="lg-reading-well mt-3 rounded-[16px] p-3 text-xs">
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+        <div className="lg-reading-well mt-3 rounded-2xl p-3 text-xs">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
             Outlet Coverage ({sourceCredits.length})
           </div>
           <ul className="space-y-1.5">
@@ -494,7 +497,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   />
                 </a>
                 <span
-                  className="text-[11px] text-[var(--text-secondary)]"
+                  className="text-xs text-[var(--text-secondary)]"
                   style={TABULAR_STYLE}
                 >
                   {formatRelativeSeconds(credit.publishedAt)}
@@ -514,14 +517,14 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 key={sym}
                 type="button"
                 onClick={() => onSelectTicker(sym)}
-                className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+                className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
               >
                 {sym}
               </button>
             ) : (
               <span
                 key={sym}
-                className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold"
+                className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold"
               >
                 {sym}
               </span>

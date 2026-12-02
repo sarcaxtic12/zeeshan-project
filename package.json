@@ -2,7 +2,7 @@
   "name": "meridian",
   "private": true,
   "version": "1.0.0",
-  "description": "Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass Web App",
+  "description": "Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Pill-First Market Tracker & Web App",
   "workspaces": [
     "packages/shared",
     "apps/backend",
@@ -22,10 +22,18 @@
     "backfill:force": "npm run backfill:force -w @meridian/backend",
     "backup:db": "npm run backup:db -w @meridian/backend",
     "quickstart": "node scripts/quickstart.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "tokens:build": "node scripts/build-tokens.mjs",
+    "tokens:check": "node scripts/check-contrast.mjs",
+    "lint:ui": "node scripts/lint-ui-tokens.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "colorjs.io": "^0.7.1",
     "concurrently": "^9.1.2",
+    "stylelint": "^18.1.0",
+    "stylelint-config-standard": "^41.1.0",
     "typescript": "^5.7.2"
   }
 }

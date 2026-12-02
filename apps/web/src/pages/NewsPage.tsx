@@ -39,6 +39,7 @@ import {
   useLiveQuotes,
 } from '../hooks/useLiveQuotes';
 import { useWatchlist } from '../hooks/useWatchlist';
+import { EmptyState, InlineError } from '../design-system';
 import { apiGet, apiPost } from '../lib/api';
 import {
   formatCurrency,
@@ -142,6 +143,12 @@ export const NewsPage: React.FC = () => {
         ),
       ]);
 
+      if (triageRes.status === 'rejected' && newsRes.status === 'rejected') {
+        throw triageRes.reason instanceof Error
+          ? triageRes.reason
+          : new Error('Unable to load news right now.');
+      }
+
       if (triageRes.status === 'fulfilled' && triageRes.value) {
         const list = Array.isArray(triageRes.value.items)
           ? triageRes.value.items
@@ -166,6 +173,8 @@ export const NewsPage: React.FC = () => {
         if ('provenance' in triageRes.value && triageRes.value.provenance) {
           setTriageProvenance(triageRes.value.provenance);
         }
+      } else if (triageRes.status === 'rejected') {
+        setErrorMsg('Could not refresh AI-analyzed news. Showing saved stories below.');
       }
 
       if (newsRes.status === 'fulfilled' && newsRes.value) {
@@ -386,7 +395,7 @@ export const NewsPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               <Radar className="h-5 w-5 text-accent" aria-hidden="true" />
               <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-                Critical Intelligence Radar &amp; Live AI Pulse
+                News Radar &amp; Live Alerts
               </h1>
               <GlassBadge variant="provenance" value={triageProvenance} />
               {pendingCount > 0 && (
@@ -396,20 +405,20 @@ export const NewsPage: React.FC = () => {
               )}
               {criticalCount > 0 && (
                 <GlassBadge size="xs" variant="severity" value="CRITICAL">
-                  {criticalCount} Critical
+                  {criticalCount} Urgent
                 </GlassBadge>
               )}
             </div>
             <p className="mt-1 text-xs text-secondary">
-              3-Stage Event-Driven Funnel • Tracked Portfolio &amp; Watchlist
-              prioritized first • Two-way sync with Discord Sentinel
+              Breaking news &amp; filings • Stories about stocks you own or
+              watch appear first
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
                 aria-hidden="true"
               />
               <input
@@ -418,7 +427,7 @@ export const NewsPage: React.FC = () => {
                 onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
                 placeholder="Ticker (e.g. NVDA)"
                 aria-label="Filter news by ticker"
-                className="h-9 w-44 rounded-full border border-strong bg-input pl-8 pr-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
+                className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
               />
             </div>
 
@@ -443,10 +452,10 @@ export const NewsPage: React.FC = () => {
             size="sm"
             ariaLabel="Critical signal filter"
             options={[
-              { value: 'ALL', label: 'All Signal' },
-              { value: 'CRITICAL', label: 'Critical Only' },
-              { value: 'HIGH_PLUS', label: 'High+' },
-              { value: 'TRACKED_ONLY', label: 'Portfolio & Watchlist First' },
+              { value: 'ALL', label: 'All Stories' },
+              { value: 'CRITICAL', label: 'Urgent Only' },
+              { value: 'HIGH_PLUS', label: 'High & Urgent' },
+              { value: 'TRACKED_ONLY', label: 'My Stocks Only' },
             ]}
             value={signalFilter}
             onChange={setSignalFilter}
@@ -455,12 +464,12 @@ export const NewsPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: 'ALL', label: 'All Catalysts' },
-                { id: 'executive_conduct', label: 'Executive' },
-                { id: 'sec_8k_material', label: 'SEC 8-K' },
-                { id: 'price_anomaly', label: 'Anomaly' },
+                { id: 'ALL', label: 'All Topics' },
+                { id: 'executive_conduct', label: 'Leadership' },
+                { id: 'sec_8k_material', label: 'Company Filings' },
+                { id: 'price_anomaly', label: 'Big Price Move' },
                 { id: 'supply_chain', label: 'Supply Chain' },
-                { id: 'macro_shock', label: 'Macro' },
+                { id: 'macro_shock', label: 'Economy' },
                 { id: 'RAW_FEED', label: 'Verified Raw Feed' },
               ] as const
             ).map((cat) => {
@@ -471,10 +480,10 @@ export const NewsPage: React.FC = () => {
                   type="button"
                   aria-pressed={active}
                   onClick={() => setCatalystFilter(cat.id)}
-                  className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                  className={`coarse-hit-target rounded-full border px-3 py-1 text-xs transition-colors ${
                     active
                       ? 'border-accent bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                      : 'border-[var(--border-subtle)] bg-[var(--glass-fill)] font-medium text-secondary hover:text-primary'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-low)] font-medium text-secondary hover:text-primary'
                   }`}
                 >
                   {cat.label}
@@ -488,13 +497,13 @@ export const NewsPage: React.FC = () => {
       {feedbackNotice && (
         <div
           role="status"
-          className="lg-surface flex items-center justify-between rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
+          className="flex items-center justify-between rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
         >
           <span>{feedbackNotice}</span>
           <button
             type="button"
             onClick={() => setFeedbackNotice(null)}
-            className="ml-3 text-xs underline"
+            className="ms-3 text-xs underline"
           >
             Dismiss
           </button>
@@ -502,15 +511,13 @@ export const NewsPage: React.FC = () => {
       )}
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="lg-surface rounded-full border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-2 text-xs font-medium text-loss-text"
-        >
-          {errorMsg}
-        </div>
+        <InlineError
+          message={errorMsg}
+          onRetry={() => void loadRadarAndFeed()}
+        />
       )}
 
-      {/* Live AI Analysis Pulse & Triaged Intelligence Cards */}
+      {/* Live AI Analysis & Scored Stories */}
       {catalystFilter !== 'RAW_FEED' && (
         <GlassVessel
           readingWell
@@ -519,7 +526,7 @@ export const NewsPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-accent" />
                 <h2 className="text-sm font-semibold text-primary">
-                  Gemini Stage-2 Scored Catalysts ({filteredTriageItems.length})
+                  AI-Analyzed Stories ({filteredTriageItems.length})
                 </h2>
               </div>
               {updatedAt && (
@@ -531,22 +538,28 @@ export const NewsPage: React.FC = () => {
           }
         >
           {filteredTriageItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <GlassOrb
-                size="md"
-                tone="accent"
-                pulseBead="gain"
-                label="Calm"
-                sublabel="0 Alerts"
-              />
-              <p className="mt-3 text-xs font-medium text-primary">
-                No breaking critical catalysts match the active filter.
-              </p>
-              <p className="mt-1 text-[11px] text-secondary">
-                Incoming stories passing Stage 1 appear here immediately with a
-                live Gemini analysis spinner before morphing into scored pills.
-              </p>
-            </div>
+            <EmptyState
+              title="No matching news alerts right now"
+              description="Try clearing your filters or switch to Verified Raw Feed to browse all incoming articles."
+              actionLabel={
+                tickerFilter || signalFilter !== 'ALL' || catalystFilter !== 'ALL'
+                  ? 'Reset Filters'
+                  : 'Open Verified Raw Feed'
+              }
+              onAction={() => {
+                if (
+                  tickerFilter ||
+                  signalFilter !== 'ALL' ||
+                  catalystFilter !== 'ALL'
+                ) {
+                  setTickerFilter('');
+                  setSignalFilter('ALL');
+                  setCatalystFilter('ALL');
+                } else {
+                  setCatalystFilter('RAW_FEED');
+                }
+              }}
+            />
           ) : (
             <div className="space-y-3.5">
               {filteredTriageItems.map((item) => {
@@ -555,10 +568,10 @@ export const NewsPage: React.FC = () => {
                   <article
                     key={item.id}
                     data-testid={`triage-radar-card-${item.id}`}
-                    className={`lg-surface rounded-[22px] p-4 transition-all ${
+                    className={`rounded-2xl border bg-[var(--surface-low)] p-4 transition-colors ${
                       item.severity === 'CRITICAL'
                         ? 'border-[var(--loss-border)]'
-                        : ''
+                        : 'border-[var(--border-subtle)]'
                     }`}
                   >
                     {/* Top Row: Live AI Analysis Pulse Spinner OR Morphing Intelligence Badges */}
@@ -567,7 +580,7 @@ export const NewsPage: React.FC = () => {
                         {isPending ? (
                           <div
                             data-testid={`triage-pending-spinner-${item.id}`}
-                            className="inline-flex items-center gap-2.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-accent"
+                            className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border-outline)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-accent"
                           >
                             <GlassOrb
                               size="xs"
@@ -575,9 +588,7 @@ export const NewsPage: React.FC = () => {
                               loading
                               loadingLabel="Analyzing with Gemini..."
                             />
-                            <span>
-                              Analyzing with Gemini Free-Tier Sentinel…
-                            </span>
+                            <span>Analyzing with Gemini…</span>
                           </div>
                         ) : (
                           <>
@@ -708,13 +719,15 @@ export const NewsPage: React.FC = () => {
                             ) •{' '}
                             {formatSignedPercent(
                               item.priceContext.dayChangePct,
+                              { withArrow: true },
                             )}
                             {typeof item.priceContext.delta15mPct ===
                               'number' && (
-                              <span className="ml-1 text-warn-text">
+                              <span className="ms-1 text-warn-text">
                                 (15m:{' '}
                                 {formatSignedPercent(
                                   item.priceContext.delta15mPct,
+                                  { withArrow: true },
                                 )}
                                 )
                               </span>
@@ -722,9 +735,9 @@ export const NewsPage: React.FC = () => {
                           </span>
                         )}
                         {item.modelUsed && (
-                          <span className="font-mono text-[11px] text-muted">
-                            Model: {item.modelUsed} •{' '}
-                            {Math.round(item.confidence * 100)}% conf
+                          <span className="font-mono text-xs text-muted">
+                            AI: {item.modelUsed} •{' '}
+                            {Math.round(item.confidence * 100)}% sure
                           </span>
                         )}
                       </div>
@@ -781,9 +794,10 @@ export const NewsPage: React.FC = () => {
         </GlassVessel>
       )}
 
-      {/* Verified Multi-Source RSS & Filing Raw Feed */}
-      <NewsFeed
-        clusters={clusters}
+      {/* Verified Multi-Source RSS & Filing Raw Feed — only rendered under Verified Raw Feed */}
+      {catalystFilter === 'RAW_FEED' && (
+        <NewsFeed
+          clusters={clusters}
         activeSymbol={tickerFilter.trim() || undefined}
         pendingNewCount={pendingNewsCount}
         onLoadPendingNew={() => void loadRadarAndFeed()}
@@ -809,7 +823,8 @@ export const NewsPage: React.FC = () => {
           }
         }}
         isLoading={isLoading}
-      />
+        />
+      )}
     </div>
   );
 };

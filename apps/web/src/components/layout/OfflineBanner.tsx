@@ -42,14 +42,14 @@ export const OfflineBanner: React.FC<OfflineBannerProps> = ({
   }
 
   const label = !isOnline
-    ? 'Offline mode — showing last real cached SQLite snapshot.'
+    ? 'Offline mode — showing your last saved market update.'
     : apiStatus.isDegraded
-      ? `Live feed unreachable — showing real cached snapshot${
+      ? `Live updates paused — showing last saved prices${
           apiStatus.lastFallbackAt
             ? ` (${formatRelativeSeconds(apiStatus.lastFallbackAt)})`
             : ''
         }.`
-      : 'Market quotes are cached from last active session.';
+      : 'Showing recent saved market prices.';
 
   return (
     <div

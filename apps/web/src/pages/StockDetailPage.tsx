@@ -62,6 +62,7 @@ import {
 } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
+import { InlineError, showSnackbar } from '../design-system';
 import { apiGet, apiPut } from '../lib/api';
 import {
   formatCurrency,
@@ -131,6 +132,8 @@ export const StockDetailPage: React.FC = () => {
 
   const [loadingCore, setLoadingCore] = useState(true);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyReloadKey, setHistoryReloadKey] = useState(0);
   const [loadingSentiment, setLoadingSentiment] = useState(true);
   const [loadingNews, setLoadingNews] = useState(true);
   const [loadingSmartMoney, setLoadingSmartMoney] = useState(true);
@@ -257,6 +260,7 @@ export const StockDetailPage: React.FC = () => {
     let active = true;
     const controller = new AbortController();
     setLoadingHistory(true);
+    setHistoryError(null);
 
     apiGet<HistoryResponse>(
       `/api/market/tickers/${encodeURIComponent(symbol)}/history?range=${encodeURIComponent(range)}`,
@@ -265,7 +269,11 @@ export const StockDetailPage: React.FC = () => {
       .then((res) => {
         if (active) setHistory(res);
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (active && !(err instanceof Error && err.name === 'AbortError')) {
+          setHistoryError('Could not load chart prices right now.');
+        }
+      })
       .finally(() => {
         if (active) setLoadingHistory(false);
       });
@@ -274,7 +282,7 @@ export const StockDetailPage: React.FC = () => {
       active = false;
       controller.abort();
     };
-  }, [symbol, range]);
+  }, [symbol, range, historyReloadKey]);
 
   // Fetch compare overlay data
   useEffect(() => {
@@ -591,7 +599,7 @@ export const StockDetailPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Top Breadcrumb + Watchlist & Discord Alert Sensitivity Controls */}
+      {/* Top Breadcrumb + Watchlist & Alert Priority Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <GlassButton
           size="sm"
@@ -599,21 +607,22 @@ export const StockDetailPage: React.FC = () => {
           leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
           onClick={() => navigate('/')}
         >
-          Command Center
+          Back to Markets
         </GlassButton>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-medium text-secondary">
-              Discord Sentinel:
+            <span className="text-xs font-medium text-secondary">
+              Alert Priority:
             </span>
             <GlassSegmentedPill
               size="sm"
+              mode="segmented"
               ariaLabel="Per-stock Discord alert sensitivity"
               options={[
-                { value: 'siren', label: 'Siren' },
+                { value: 'siren', label: 'Urgent' },
                 { value: 'normal', label: 'Normal' },
-                { value: 'silent', label: 'Silent' },
+                { value: 'silent', label: 'Muted' },
               ]}
               value={currentSensitivity}
               onChange={handleChangeAlertSensitivity}
@@ -629,7 +638,17 @@ export const StockDetailPage: React.FC = () => {
                 aria-hidden="true"
               />
             }
-            onClick={() => toggleWatchlist(symbol)}
+            onClick={() => {
+              const wasWatched = watched;
+              toggleWatchlist(symbol);
+              if (wasWatched) {
+                showSnackbar({
+                  message: `Removed ${symbol} from your watchlist.`,
+                  actionLabel: 'Undo',
+                  onAction: () => toggleWatchlist(symbol),
+                });
+              }
+            }}
             aria-pressed={watched}
           >
             {watched ? 'Watching' : 'Watch'}
@@ -747,7 +766,7 @@ export const StockDetailPage: React.FC = () => {
           {/* Key Fundamentals Calm Reading Well */}
           <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[460px]">
             <div className="col-span-2 sm:col-span-1">
-              <div className="text-[11px] text-muted">Day Range</div>
+              <div className="text-xs text-muted">Today&apos;s Range</div>
               <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
                 {effectiveQuote && effectiveQuote.lowUsd > 0
                   ? `${formatCurrency(
@@ -768,7 +787,7 @@ export const StockDetailPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-muted">Market Cap</div>
+              <div className="text-xs text-muted">Company Size</div>
               <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
                 {displayProfile.marketCapBillions > 0
                   ? formatMarketCap(displayProfile.marketCapBillions)
@@ -776,7 +795,7 @@ export const StockDetailPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-muted">P/E Ratio</div>
+              <div className="text-xs text-muted">Price / Earnings</div>
               <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
                 {displayProfile.peRatio !== null
                   ? displayProfile.peRatio.toFixed(1)
@@ -784,7 +803,7 @@ export const StockDetailPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-muted">Volume</div>
+              <div className="text-xs text-muted">Shares Traded</div>
               <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
                 {effectiveQuote?.volume
                   ? formatVolume(effectiveQuote.volume)
@@ -792,7 +811,7 @@ export const StockDetailPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-muted">Div Yield</div>
+              <div className="text-xs text-muted">Dividend Yield</div>
               <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
                 {displayProfile.dividendYield > 0
                   ? `${displayProfile.dividendYield.toFixed(2)}%`
@@ -800,7 +819,7 @@ export const StockDetailPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-muted">Next Earnings</div>
+              <div className="text-xs text-muted">Next Earnings</div>
               <div className="mt-0.5 font-mono font-medium text-primary">
                 {displayProfile.nextEarningsDate
                   ? formatDateShort(displayProfile.nextEarningsDate)
@@ -810,7 +829,7 @@ export const StockDetailPage: React.FC = () => {
 
             {effective52High > effective52Low && (
               <div className="col-span-2 pt-1.5 sm:col-span-3">
-                <div className="tabular-nums flex justify-between gap-2 font-mono text-[10px] text-muted">
+                <div className="tabular-nums flex justify-between gap-2 font-mono text-xs text-muted">
                   <span>
                     52W Low{' '}
                     {formatCurrency(
@@ -832,7 +851,7 @@ export const StockDetailPage: React.FC = () => {
                 </div>
                 <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-[var(--border-subtle)]">
                   <div
-                    className="h-full rounded-full bg-accent transition-all"
+                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--motion-spatial-default)] motion-reduce:transition-none"
                     style={{ width: `${w52Pct}%` }}
                   />
                 </div>
@@ -848,84 +867,25 @@ export const StockDetailPage: React.FC = () => {
         )}
       </GlassVessel>
 
-      {/* Entity & Executive Knowledge Graph Watch Vessel */}
-      {totalEntitiesCount > 0 && (
-        <GlassVessel
-          padding="sm"
-          data-testid="entity-watch-vessel"
-          header={
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Network className="h-4 w-4 text-accent" aria-hidden="true" />
-                <span className="text-xs font-semibold text-primary">
-                  Entity &amp; Executive Sentinel Graph for {symbol}
-                </span>
-              </div>
-              <span className="text-[11px] text-secondary">
-                Breaking news mentioning these executives, suppliers, or
-                products routes directly to {symbol}
-              </span>
-            </div>
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            {entityMatches.executives.map((exec) => (
-              <GlassBadge
-                key={exec.name}
-                size="sm"
-                variant="entity"
-                icon={<UserCheck className="h-3 w-3" />}
-                value={`${exec.name} (${exec.role})`}
-              />
-            ))}
-            {entityMatches.supplyChain.map((sc) => (
-              <GlassBadge
-                key={sc.entity}
-                size="sm"
-                tone="warn"
-                icon={<Building2 className="h-3 w-3" />}
-              >
-                Supplier: {sc.entity} ({sc.category})
-              </GlassBadge>
-            ))}
-            {entityMatches.products.map((prod) => (
-              <GlassBadge
-                key={prod.name}
-                size="sm"
-                tone="gain"
-                icon={<Cpu className="h-3 w-3" />}
-              >
-                Product: {prod.name}
-              </GlassBadge>
-            ))}
-            {entityMatches.regulatoryMacro.slice(0, 4).map((reg) => (
-              <GlassBadge key={reg.phrase} size="xs" tone="neutral">
-                Macro/Reg: {reg.phrase}
-              </GlassBadge>
-            ))}
-          </div>
-        </GlassVessel>
-      )}
-
-      {/* Section Navigation Segmented Pill (Zero Projections, Zero Fake Analysts, Zero Congress!) */}
+      {/* Section Navigation Tabs — placed right below Hero so HistoricalChart sits above the fold */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <GlassSegmentedPill
           ariaLabel="Stock intelligence tabs"
           options={[
-            { value: 'overview', label: 'Catalyst Chart & Sentiment' },
+            { value: 'overview', label: 'Price Chart & Sentiment' },
             {
               value: 'news',
-              label: 'AI Triage & Verified News',
+              label: 'AI News & Headlines',
               count: triageRecords.length + newsClusters.length,
             },
             {
               value: 'sec-8k',
-              label: 'SEC 8-K Material Filings',
+              label: 'Major Filings (8-K)',
               count: sec8kEvents.length,
             },
             {
               value: 'smart-money',
-              label: 'Form 4 Insiders & 13F Funds',
+              label: 'Insiders & Big Funds',
               count: smartMoneyTotal,
             },
           ]}
@@ -990,9 +950,15 @@ export const StockDetailPage: React.FC = () => {
         </GlassVessel>
       )}
 
-      {/* TAB 1: Catalyst-Annotated HistoricalChart + PositionCalculator + Verified Sentiment */}
+      {/* TAB 1: Price Chart + Position Calculator + Major Events */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
+          {historyError && (
+            <InlineError
+              message={historyError}
+              onRetry={() => setHistoryReloadKey((k) => k + 1)}
+            />
+          )}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
             <div className="xl:col-span-2">
               <GlassVessel
@@ -1002,8 +968,7 @@ export const StockDetailPage: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-primary">
-                        Real 5-Year Yahoo Finance v8 Price &amp; Catalyst
-                        Timeline
+                        Price History &amp; Major Events
                       </span>
                       <GlassBadge
                         size="xs"
@@ -1013,15 +978,15 @@ export const StockDetailPage: React.FC = () => {
                     </div>
                     {catalystMarkers.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] text-secondary">
-                          Catalysts on timeline:
+                        <span className="text-xs text-secondary">
+                          Key events:
                         </span>
                         {catalystMarkers.slice(0, 4).map((m) => (
                           <button
                             key={m.id}
                             type="button"
                             onClick={() => setSelectedCatalyst(m)}
-                            className="rounded-full border border-[var(--glass-border-outer)] bg-[var(--glass-fill-elevated)] px-2 py-0.5 font-mono text-[10px] font-medium text-primary hover:border-accent"
+                            className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-medium text-primary hover:border-[var(--accent)]"
                           >
                             {m.date.slice(5)} · {m.kind.replace('_', ' ')}
                           </button>
@@ -1086,7 +1051,7 @@ export const StockDetailPage: React.FC = () => {
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCatalyst(cat)}
-                        className="lg-surface lg-surface-subtle block w-full rounded-[16px] p-2.5 text-left text-xs transition-colors hover:border-accent"
+                        className="block w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-2.5 text-left text-xs transition-colors hover:border-[var(--accent)]"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <GlassBadge
@@ -1094,7 +1059,7 @@ export const StockDetailPage: React.FC = () => {
                             variant="severity"
                             value={cat.severity}
                           />
-                          <span className="font-mono text-[10px] text-muted">
+                          <span className="font-mono text-xs text-muted">
                             {formatDateShort(cat.date)}
                           </span>
                         </div>
@@ -1130,11 +1095,11 @@ export const StockDetailPage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <Radar className="h-4 w-4 text-accent" />
                     <h2 className="text-sm font-semibold text-primary">
-                      Gemini Critical Intelligence Triage for {symbol}
+                      AI News Highlight for {symbol}
                     </h2>
                   </div>
                   <GlassBadge size="xs" tone="accent">
-                    {triageRecords.length} scored
+                    {triageRecords.length} analyzed
                   </GlassBadge>
                 </div>
               }
@@ -1143,7 +1108,7 @@ export const StockDetailPage: React.FC = () => {
                 {triageRecords.map((item) => (
                   <div
                     key={item.id}
-                    className="lg-surface lg-surface-subtle rounded-[20px] p-3.5"
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3.5"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       {item.analysisStatus === 'pending' ? (
@@ -1331,6 +1296,64 @@ export const StockDetailPage: React.FC = () => {
             isLoading={loadingSmartMoney}
           />
         </div>
+      )}
+      {/* Entity & Executive Watch Vessel (mounted below chart for quick news matching context) */}
+      {totalEntitiesCount > 0 && (
+        <GlassVessel
+          padding="sm"
+          data-testid="entity-watch-vessel"
+          header={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Network className="h-4 w-4 text-accent" aria-hidden="true" />
+                <span className="text-xs font-semibold text-primary">
+                  Key People, Partners &amp; Products for {symbol}
+                </span>
+              </div>
+              <span className="text-xs text-secondary">
+                News mentioning these leaders, suppliers, or products is linked
+                to {symbol}
+              </span>
+            </div>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {entityMatches.executives.map((exec) => (
+              <GlassBadge
+                key={exec.name}
+                size="sm"
+                variant="entity"
+                icon={<UserCheck className="h-3 w-3" />}
+                value={`${exec.name} (${exec.role})`}
+              />
+            ))}
+            {entityMatches.supplyChain.map((sc) => (
+              <GlassBadge
+                key={sc.entity}
+                size="sm"
+                tone="warn"
+                icon={<Building2 className="h-3 w-3" />}
+              >
+                Supplier: {sc.entity} ({sc.category})
+              </GlassBadge>
+            ))}
+            {entityMatches.products.map((prod) => (
+              <GlassBadge
+                key={prod.name}
+                size="sm"
+                tone="gain"
+                icon={<Cpu className="h-3 w-3" />}
+              >
+                Product: {prod.name}
+              </GlassBadge>
+            ))}
+            {entityMatches.regulatoryMacro.slice(0, 4).map((reg) => (
+              <GlassBadge key={reg.phrase} size="xs" tone="neutral">
+                Topic: {reg.phrase}
+              </GlassBadge>
+            ))}
+          </div>
+        </GlassVessel>
       )}
     </div>
   );

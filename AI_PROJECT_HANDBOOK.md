@@ -1,10 +1,11 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v0.7.0` → next release (auto-bumped by CI/CD on every push to `master`)
-> **Last Updated:** `2026-11-29`
-> **Handbook facts last verified against code:** `2026-11-29` (`v0.7.0` + Stage-2 Critical News Triage, waitlist auth & `/admin` console)
-> **Repository:** `https://github.com/sarcaxtic12/zeeshan-project.git` (Private, default branch: `master`)
-> **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 hyder@10.0.0.180`, LAN URL `http://10.0.0.180:4100`)
+> **Current App Version:** `v1.0.0` → next release (auto-bumped by CI/CD on every push to `master`)
+> **Last Updated:** `2026-12-01`
+> **Handbook facts last verified against code:** `2026-12-01` (`v1.0.0` + Pill-First Financial Workstation UI & Plain-English Overhaul Phases 0–5)
+> **Repository:** `https://github.com/<owner>/<repo>.git` (Private, default branch: `master`)
+> **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 <server-user>@<server-lan-ip>`, LAN URL `http://<server-lan-ip>:4100`)
+> **Local Private Reference (gitignored):** See [`LOCAL_SERVER_INFO.md`](./LOCAL_SERVER_INFO.md) on your local machine for the exact server IP, SSH user, deploy key names, local Windows path, and GitHub repo/runner names (never uploaded to GitHub).
 
 ## Table of Contents
 
@@ -20,7 +21,7 @@
 - [9. Production Home Server (`labserver`) Operations Guide](#9-production-home-server-labserver-operations-guide)
 - [10. Bug-Tracing & Debugging Playbook](#10-bug-tracing--debugging-playbook)
 - [11. Local Development, Testing & Verification Commands](#11-local-development-testing--verification-commands)
-- [12. GitHub CLI Quick Checks](#12-github-cli-quick-checks-windows-gh-already-authenticated-as-sarcaxtic12)
+- [12. GitHub CLI Quick Checks](#12-github-cli-quick-checks)
 - [13. Known Drift, Tech Debt & Open Questions](#13-known-drift-tech-debt--open-questions)
 - [14. Research Log](#14-research-log)
 - [15. Living Change Log](#15-living-change-log-every-ai-must-append-here-on-every-change)
@@ -30,7 +31,7 @@
 ## 0. AI Operating Protocol
 
 > [!WARNING]
-> **This handbook may not be accurate or up to date.** It (and `AGENTS.md`, `README.md`, `DECISIONS.md`, `DESIGN_GUIDE.md`, and the `PROJECT_PROMPT*.md` files) was written by earlier AI sessions and can drift from reality: files get renamed, counts change, versions bump, and server state moves. **Double-check everything against the actual code, config, git history, or live system before relying on it.** Use this document to know *where to look*, not as proof of *what is true*. When you find a mismatch, trust the code, fix the doc, and log it in §13 / §15.
+> **This handbook may not be accurate or up to date.** It (and `AGENTS.md`, `README.md`, and `DECISIONS.md`) was written by earlier AI sessions and can drift from reality: files get renamed, counts change, versions bump, and server state moves. **Double-check everything against the actual code, config, git history, or live system before relying on it.** Use this document to know *where to look*, not as proof of *what is true*. When you find a mismatch, trust the code, fix the doc, and log it in §13 / §15.
 
 Read these three mandatory rules and the operating sub-sections **before** touching a single file:
 
@@ -45,24 +46,24 @@ Read these three mandatory rules and the operating sub-sections **before** touch
    - **$0/month Operational Budget:** Free data feeds only (Yahoo Finance v8, Bank of Canada Valet FX, SEC EDGAR, Google News RSS, PR Newswire RSS) + Gemini API Free Tier only. Never add paid APIs or cloud databases.
    - **Strict Zero-Fake-Data Policy:** Zero synthetic OHLCV generators, zero mock quotes, zero fake news headlines, zero fake analysts, zero fake Congress trades. If a live feed fails, fall back strictly to real cached SQLite data marked `provenance: 'cached'` or honestly display `unavailable` / `—`.
    - **Local SQLite Auth & Remote Access Gate (Zero Auth-Provider Bloat):** Local username-only waitlist accounts stored in SQLite (`users` with `role`/`status`, `user_sessions`, `activity_logs`) with env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, DB-backed `HttpOnly` `meridian_session` cookies, per-user `user_id` scoping (`DEFAULT_USER_ID = 'default'` fallback for unauthenticated localhost/LAN API/Discord/smoke callers), and a remote-only `SERVER_ACCESS_TOKEN` passphrase gate for public Tailscale Funnel (bypassed on direct RFC-1918 LAN & direct loopback). Still $0/month, zero regular-user passwords, zero JWTs, and no Postgres/Redis/Docker-compose bloat — one SQLite WAL file (`./data/meridian.db`).
-   - **Flat 2D Pill UI (Zero Liquid Glass Bloat):** The old `engine/liquidGlass` (blur, specular rims, JS springs, droplet morphing, ambient mist canvas) was **intentionally deleted** because it caused stutter, overlap, and toggle glitches. Keep all UI primitives flat 2D, pill-shaped, fast, zero `backdrop-filter`, zero JS physics loops.
+   - **Two-Layer Pill UI (`DESIGN.md` — Zero Liquid Glass Bloat):** The old `engine/liquidGlass` (JS springs, droplet morphing, specular rims, ambient mist canvas) was **intentionally deleted**. Content layer (`[data-layer="content"]` — cards, tables, charts, reading wells, sheets, snackbars, gates) is 100% opaque Flat 2D with zero `backdrop-filter`; `.control-toolbar-surface` (`[data-layer="control"]`) uses subtle blur (`12px`) strictly on floating navigation docks with automatic opaque fallbacks (`prefers-reduced-transparency`, `[data-contrast="high"]`, `forced-colors`).
    - **Ubuntu Laptop Coexistence:** `labserver` runs other services (notably `pihole-FTL` on ports `53/80/443`, Docker, Samba). Keep Meridian strictly on port `4100` (never `80/443/4422`), capped at `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, `--max-old-space-size=256`.
    - **Never Commit Secrets:** Never write API keys, tokens, or passwords into `AI_PROJECT_HANDBOOK.md` or any tracked file. `.env` is gitignored.
 
 ### 0.1 First 5 Minutes (Read Order)
 1. Read **§0–§2** of this handbook to align on invariants, source-of-truth rules, and workspace layout.
 2. Check live git state in Windows PowerShell: `git status`, `git log --oneline -10`, and `git pull --ff-only origin master` (so local history includes the latest CI auto-bumped release commit).
-3. Read the handbook section covering the area you will touch (§3 Shared, §4 Backend, §5 Frontend, §8 CI/CD, or §9 `labserver`).
+3. Read the handbook section covering the area you will touch (§3 Shared, §4 Backend, §5 Frontend / `DESIGN.md`, §8 CI/CD, or §9 `labserver`).
 4. Read the actual source files you plan to reference or modify.
 5. Consult `DECISIONS.md` Part II (`ADR-V2-*`) only if you need the historical rationale behind an architectural decision.
 
 ### 0.2 Source-of-Truth Hierarchy
 When documents disagree, always trust the higher-ranked source — then fix the lower-ranked one or record the discrepancy in **§13 (Known Drift)**:
-1. **Actual code and config** (`packages/`, `apps/`, `scripts/`, `ops/`, `.github/workflows/ci.yml`, `package.json`) — always wins.
-2. **This handbook (`AI_PROJECT_HANDBOOK.md`)** — living operational reference.
+1. **Actual code and config** (`packages/`, `apps/`, `tokens/`, `scripts/`, `ops/`, `.github/workflows/ci.yml`, `package.json`) — always wins.
+2. **This handbook (`AI_PROJECT_HANDBOOK.md`) & [`DESIGN.md`](./DESIGN.md)** — living operational and UI design-system references.
 3. **`DECISIONS.md` Part II (`ADR-V2-*`)** — authoritative V2 architectural decision records.
-4. **`README.md`, `DESIGN_GUIDE.md`, `PROJECT_PROMPT_V2.md`** — **partially STALE** (still mention deleted Liquid Glass blur/springs/droplets and `127.0.0.1` binding); use them only for broad product intent, color palette, and typography, never for UI implementation or deployment host binding.
-5. **`PROJECT_PROMPT.md` and `DECISIONS.md` Part I** — historical V1 context only; ignore unless explicitly asked.
+4. **`README.md`** — product overview and quick start; verify exact implementation details against code.
+5. **`DECISIONS.md` Part I** — historical V1 context only; ignore unless explicitly asked.
 
 ### 0.3 Know → Verify → Research → Build Workflow
 1. **Know:** Use this handbook to locate modules, routes, hooks, tables, and operational constraints in seconds.
@@ -73,14 +74,14 @@ When documents disagree, always trust the higher-ranked source — then fix the 
 3. **Research (MANDATORY before building):** Before building any new feature, adding or upgrading a dependency, touching an external API, or changing security/CI/deploy:
    - Search online for current **official documentation**, **best practices**, **breaking changes**, **rate limits**, **terms of service**, and **security advisories** (see starting links in **§7**).
    - Prefer official vendor/library docs over blog posts, and **check publication/update dates** because AI model names, free-tier quotas, and SDK APIs change frequently.
-   - Verify every proposed solution still satisfies the `$0` budget, Zero-Fake-Data, Single-Owner, Flat 2D UI, and `labserver` coexistence invariants.
+   - Verify every proposed solution still satisfies the `$0` budget, Zero-Fake-Data, Single-Owner, Two-Layer Pill UI (`DESIGN.md`), and `labserver` coexistence invariants.
    - Record key external findings and decisions in **§14 (Research Log)**.
 4. **Build:** Make the smallest clean change that fits existing repo patterns, then complete the Definition of Done.
 
 ### 0.4 Definition of Done Checklist
 Before considering any code change complete:
 - Run the full verification pipeline from repo root (in PowerShell, check `$LASTEXITCODE` between steps):
-  `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run test` → `npm run smoke` — all green.
+  `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run lint:ui` → `npm run test` → `npm run smoke` → `npm run test:e2e` — all green.
 - Add or update unit/integration tests for any changed behavior.
 - Update affected sections of `AI_PROJECT_HANDBOOK.md` (including table/test counts if they changed) and prepend a concise entry to **§15 (Living Change Log)**.
 - Use **Conventional Commit** messages when committing, because `scripts/auto-version.mjs` (**§8.1**) parses commit history to bump the app version (`feat:` → `minor`, `fix:` / `chore:` / `docs:` → `patch`, `!:` / `BREAKING CHANGE` → `major`).
@@ -126,10 +127,11 @@ Root uses npm workspaces (`package.json`, Node `>= 22.0.0`, npm `>= 10.0.0`):
 |---|---|---|
 | `packages/shared/` | `@meridian/shared` | Shared TypeScript types, financial/portfolio/anomaly math, US market hours logic, curated static JSON reference data (`tickers.json`, `funds.json`, `entity-graph.json`, `macro-symbols.json`, `macro-calendar.json`), and auto-generated `src/version.ts`. |
 | `apps/backend/` | `@meridian/backend` | Express REST API, WebSocket/SSE hub, `node:sqlite` WAL storage, in-memory cache, free market/FX/RSS/SEC adapters, 3-stage Critical News Funnel, Gemini quota governor, optional Discord bot, backfill/backup CLI scripts. |
-| `apps/web/` | `@meridian/web` | React 18 + Vite 6 + Tailwind CSS + `vite-plugin-pwa` frontend. Flat 2D pill-shaped UI, dual USD/CAD pricing, interactive SVG charts, Bubble Market Map, Command Palette (`Ctrl/Cmd+K`). |
-| `scripts/` | — | `auto-version.mjs` (automatic semantic versioner for CI/CD), `smoke.mjs` (E2E backend smoke test), `quickstart.mjs`. |
+| `apps/web/` | `@meridian/web` | React 18 + Vite 6 + Tailwind CSS + `vite-plugin-pwa` frontend. Pill-First Financial Workstation UI (`DESIGN.md`), dual USD/CAD pricing, interactive SVG charts, Bubble Market Map, Command Palette (`Ctrl/Cmd+K`), and Playwright visual audit (`e2e/audit.spec.ts`). |
+| `tokens/` | — | W3C DTCG 2025.10 source tokens (`primitive`, `semantic.{light,dark,oled,high-contrast,cvd,density}`, `component.pill`). |
+| `scripts/` | — | `auto-version.mjs` (automatic semantic versioner), `build-tokens.mjs` (DTCG compiler), `check-contrast.mjs` (WCAG 2.2 AA + APCA Lc gate), `lint-ui-tokens.mjs` (UI token/boundary + Stylelint gate), `run-e2e.mjs` (Playwright E2E runner), `smoke.mjs`, `quickstart.mjs`. |
 | `ops/` | — | `deploy-ubuntu.sh` (idempotent Ubuntu build/backup/systemd reload script), `setup-tailscale-remote.sh` (idempotent Tailscale HTTPS setup — default private Serve `:8443` with Funnel OFF, or opt-in `--funnel` on `:8443`/`:10000` guarded by `SERVER_ACCESS_TOKEN` — plus UFW `tailscale0` & 24/7 laptop power-hardening), `meridian.service` (systemd unit with coexistence resource caps), `setup-github-runner.sh` (GitHub self-hosted runner + scoped sudoers bootstrap), `ecosystem.config.cjs`, `install-windows-task.ps1`. |
-| `.github/workflows/` | — | `ci.yml` — full 3-stage CI/CD pipeline (`ci` → `release` auto-version → `deploy` on `labserver`). |
+| `.github/workflows/` | — | `ci.yml` — 4-job CI/CD pipeline (`ci` → `visual-e2e` Playwright audit + `release` auto-version → `deploy` on `labserver`). |
 
 ---
 
@@ -225,7 +227,7 @@ Key storage methods to know when debugging:
   - Tracks daily Stage-2 triage & anomaly-search Gemini usage by Pacific Time (`America/Los_Angeles`) date in `gemini_quota_usage` (`bucket IN ('triage', 'anomaly_search')`) and enforces the daily triage cap (`GEMINI_DAILY_CAP_TRIAGE`) plus a sliding 60s RPM ceiling (`GEMINI_MAX_RPM`). When exhausted or cooling, Stage-2 Critical News Triage falls back cleanly to the deterministic heuristic safety net.
 
 ### 4.5 Complete Backend REST API Reference
-Base URL: same-origin in production (`http://10.0.0.180:4100`).
+Base URL: same-origin in production (`http://<server-lan-ip>:4100`).
 
 | Router File | Mount | Endpoints |
 |---|---|---|
@@ -260,22 +262,22 @@ When Discord commands or REST mutations modify owner state, `ownerStateService.t
 
 ## 5. Frontend Deep Dive (`apps/web`)
 
-### 5.1 Flat 2D Pill UI Design System (IMPORTANT!)
-- **Liquid Glass is GONE:** `apps/web/src/engine/liquidGlass/` was completely deleted. Do **NOT** reintroduce `backdrop-filter` / `backdrop-blur`, specular rim/sheen overlays, JS spring physics (`useLiquidSpring`), DOM-measured sliding droplets (`useDropletMorph`), or `AmbientMistCanvas`.
-- **Tokens (`apps/web/src/styles/tokens.css` & `apps/web/index.html`):**
-  - Clean solid 2D Light theme (`[data-theme='daylight']` / `.light`: `#f1f5f9` canvas, `#ffffff` surface, `#cbd5e1` border, `#0f172a` text, `#2563eb` accent) and Soft Dark theme (`[data-theme='twilight']` / `.dark`: `#141923` canvas, `#1c2331` surface, `#2d3748` border, `#e2e8f0` text, `#3b82f6` accent).
-  - Legacy `--glass-*` CSS variable names are kept purely as aliases to solid flat `--bg-*` / `--border-*` tokens so older utility references never break.
-  - Inline `<script>` in `apps/web/index.html` applies saved `meridian:theme` before React mounts to prevent light/dark flash on reload.
-- **Flat 2D Primitives (`apps/web/src/components/glass/*`):**
-  Component names were kept for import compatibility, but every component is a **lightweight, flat 2D pill primitive** with zero blur/physics:
-  - `GlassVessel.tsx`: Flat 2D card (`rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]`) with optional `readingWell` (`data-testid="calm-reading-well"`).
-  - `GlassButton.tsx`: Flat 2D pill button (`rounded-full`) with instant CSS hover/active feedback.
-  - `GlassSegmentedPill.tsx`: Flat 2D pill tab group (`role="tablist"` / `role="tab"`, Arrow key navigation). Active tab directly uses `bg-[var(--accent)] text-[var(--accent-fg)] font-semibold` (no sliding droplet DOM measurement).
-  - `GlassPillDock.tsx`: Responsive sticky desktop top pill bar (`justify-start lg:justify-center`, compact padding at `md`/`lg` so zero overlap at `1024px–1440px+`) + fixed mobile bottom safe-area thumb pill bar.
-  - `GlassOrb.tsx`: Flat 2D circular pill with optional SVG radial progress arc and loading spinner (`lg-orbital-spin`). Uses `text-[9px]` when `diameter <= 36` so `100%` fits cleanly inside the ring.
-  - `GlassSheet.tsx`: Flat 2D modal/drawer over solid semi-transparent scrim (`bg-[var(--glass-scrim)]`, zero blur), Escape/backdrop close.
-  - `GlassBadge.tsx`: Flat 2D semantic pill badges (`severity`, `impact`, `relevancy`, `surprise`, `provenance`, `entity`).
-  - `BubbleMarketMap.tsx`: Deterministic circle-packing solver (`computePackedBubbles`, zero D3, zero overlap) rendering flat 2D circles with `All` / `Watchlist` / `Sector` modes and hover inspection pill (no neighbor-repulsion jitter, no blur).
+### 5.1 Pill-First Financial Workstation Design System (`DESIGN.md`)
+- **Authoritative Spec:** See [`DESIGN.md`](./DESIGN.md). The old `apps/web/src/engine/liquidGlass/` (JS springs, droplet morphing, specular rims, ambient mist) remains deleted.
+- **Two-Layer Elevation Boundary:**
+  - **Content Layer (`[data-layer="content"]`):** `FlatDataCard`, tables, charts, `.lg-reading-well`, `AppSheet`, `AppSnackbarHost`, and auth/unlock gates are 100% opaque Flat 2D with **zero `backdrop-filter`**.
+  - **Control Layer (`[data-layer="control"]` / `.control-toolbar-surface`):** Strictly floating navigation docks (`AppFloatingToolbar` inside `GlassPillDock`) use subtle `backdrop-filter: blur(12px) saturate(140%)`, automatically falling back to 100% opaque `--surface-default` under `prefers-reduced-transparency`, `[data-contrast="high"]`, and `forced-colors`.
+- **3-Tier Geometry Hierarchy:** Tier 1 capsule controls (`rounded-full`, optical icon padding asymmetry), Tier 2 opaque cards (`rounded-2xl` 16px) / calm reading wells (`rounded-lg` 8px) / sheets (`rounded-3xl` 28px token), Tier 3 static status badges (`AppStatusBadge` defaults to `shape="rounded"` `4px` `--radius-badge` beside pills, `>= 12px` text floor).
+- **W3C DTCG 2025.10 Token Pipeline (`tokens/` → `scripts/build-tokens.mjs`):**
+  - Source files in `tokens/*.tokens.json` (`primitive`, `semantic.light`, `semantic.dark`, `semantic.oled`, `semantic.high-contrast`, `semantic.cvd`, `semantic.density`, `component.pill`) compile via `npm run tokens:build` to `apps/web/src/styles/tokens.generated.css` (OKLCH with `@supports` + sRGB hex fallback) and `apps/web/src/design-system/tokens.ts` (`THEME_META_COLORS`, `TOKEN_SURFACE_HEX`, `DESIGN_RADII_PX`).
+  - `npm run tokens:check` (`scripts/check-contrast.mjs`) validates WCAG 2.2 AA & APCA Lc pairs across all 7 modes (`light`, `dark`, `oled`, `light_hc`, `dark_hc`, `light_cvd`, `dark_cvd`).
+  - `apps/web/src/styles/tokens.css` imports `tokens.generated.css`, keeps `--bg-*` / `--glass-*` aliases, and enforces two-tone `:focus-visible`, `@media (forced-colors: active)`, touch-safe `@media (hover: hover) and (pointer: fine)`, `.coarse-hit-target` (`>= 48×48px` under `@media (any-pointer: coarse)`), `.meridian-select`, and `>= 16px` mobile input sizing (`text-base md:text-sm` / `md:text-xs`).
+  - Inline `<script>` in `apps/web/index.html` applies saved `meridian:theme`, `meridian:contrast`, `meridian:palette`, `meridian:density`, and `meridian:reducedMotion` pre-paint with `[data-booting="true"]` transition lock.
+- **Theme & Accessibility Modes:** Daylight Mist (`daylight`, default `#F7F8FA`), Twilight Slate (`twilight`, `#0F1115`), OLED Black (`oled`, `#000000`), System Match OS (`system`), High Contrast (`data-contrast="high"`), Colorblind-Safe Blue/Orange (`data-palette="blue_orange"`), and Spacing Density (`compact` / `comfortable` / `spacious`).
+- **Canonical Primitives (`apps/web/src/design-system/*`) & Compatibility Wrappers (`apps/web/src/components/glass/*`):**
+  - Canonical exports: `AppPillButton`, `AppStatusBadge` (`resolveStatusTone`), `AppPillSwitch`, `AppPillSegmentedControl`, `AppPillTabs`, `AppFloatingToolbar`, `FlatDataCard`, `AppSheet`, `AppSnackbarHost` + `useSnackbar` (`showSnackbar` 6s Undo snackbar pausing on hover/focus), `EmptyState`, `InlineError`.
+  - Compatibility wrappers (`GlassVessel` → `FlatDataCard`, `GlassButton` → `AppPillButton`, `GlassBadge` → `AppStatusBadge`, `GlassSegmentedPill` → `AppPillTabs`/`AppPillSegmentedControl`, `GlassPillDock` → `AppFloatingToolbar`, `GlassSheet` → `AppSheet`) preserve page imports, alongside `GlassOrb` and `BubbleMarketMap` (`computePackedBubbles`).
+- **Plain-English UX & Numeric Standards:** Beginner-friendly plain-English labels (no internal SQLite/WAL/backend jargon in UI copy), `.tabular-nums` / `.font-mono` (`slashed-zero`), `▲`/`▼` directional arrows alongside color, explicit `US$`/`CA$` `DualPrice` formatting, and 6-second Undo snackbars on destructive UI actions.
 
 ### 5.2 Frontend Routes (`apps/web/src/App.tsx`)
 `App.tsx` enforces a clean 4-stage Flat 2D gate before rendering the authenticated workspace shell:
@@ -295,19 +297,21 @@ Once unlocked and approved, `AppShell.tsx` (6-tab Flat 2D pill dock: `Overview`,
 | `/smart-money` | `SmartMoneyPage.tsx` | Tabs: `SEC 8-K` material filings, `Insiders` (Form 4 with `clusterOnly` toggle), `13F Funds` directory. |
 | `/funds/:fundId` & `/smart-money/funds/:fundId` | `FundProfilePage.tsx` | Individual 13F institutional fund holdings table & `FundPortfolioChart`. |
 | `/watchlist` | `WatchlistAlertsPage.tsx` | Drag-and-drop (`@dnd-kit`) sortable watchlist, add custom US/TSX tickers, per-stock Discord sensitivity pills (`Siren` / `Normal` / `Silent`), custom Watch Topics, price/catalyst alert rules & unread event inbox. |
-| `/settings` | `SettingsPage.tsx` | For admins (`user.role === 'admin'`), renders a Flat 2D `GlassSegmentedPill` switcher (`Settings` \| `Admin Portal`, synced with `?tab=admin`) embedding `<AdminPage embedded />` directly inside Settings; non-admins never see the `Admin Portal` option. `Account` card (`@username` + `Log Out` + self-service `Delete Account` with inline two-step confirmation for regular users only, hidden for admins), live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Light/Dark/System theme cards, Reduce motion toggle, Dual Currency & Chart Preferences, Discord Sentinel Profile & Category toggles + Quiet Hours + Test Alert, Noise Blocklist manager, Ubuntu Server Health & Gemini Quota orbs + Hot SQLite Backup, PWA Install guide, Backend URL override & offline cache clear. |
+| `/settings` | `SettingsPage.tsx` | For admins (`user.role === 'admin'`), renders a Flat 2D `GlassSegmentedPill` switcher (`Settings` \| `Admin Portal`, synced with `?tab=admin`) embedding `<AdminPage embedded />` directly inside Settings; non-admins never see the `Admin Portal` option. `Account` card (`@username` + `Log Out` + self-service `Delete Account` with inline two-step confirmation for regular users only, hidden for admins), live `v{APP_VERSION}` badge (`data-testid="app-version-badge"`), Appearance & Accessibility (`Daylight Mist`, `Twilight Slate`, `OLED Black`, `System Match OS`, `Spacing Density`, `High Contrast`, `Colorblind-Safe (Blue/Orange)`, `Reduce motion animations`), Dual Currency & Chart Preferences, Discord Alerts & Alert Sensitivity + Quiet Hours + Test Alert, Blocked Noise Sources, Server & Daily AI Status + Save Backup, PWA Install guide, Backend URL override & offline cache clear. |
 | `/admin` | Redirect | Legacy/deep-link redirect: sends admins (`user.role === 'admin'`) to `/settings?tab=admin` and non-admins to `/`. The embedded `AdminPage.tsx` provides summary stat pills (`Total Users`, `Pending X / maxPendingUsers`, `Approved`, `Active Sessions`), `Users` tab (status filters + `Approve`, `Suspend`, `Force Logout`, inline-confirm `Delete` with self-protection), and `Activity Logs` tab (event + username filters incl. `account_deleted`, retention badge `Max 5,000 rows · 30d`). |
 
 ### 5.3 Frontend State, Hooks & Formatting Architecture (CRITICAL FOR BUG TRACING!)
 - **`apps/web/src/hooks/useAuth.ts`**:
   - `useSyncExternalStore` singleton auth/gate store tracking `unlockStatus`, `isLocked`, `user`, `isApproved`, `isAdmin`, `isChecking` (`false` under `VITEST`), `isSubmitting`, `error`, `errorCode`. Checks `/api/unlock/status` then `/api/auth/me` on mount, exposes `unlock(passphrase)`, `login(username, adminSecret?)`, `register(username)`, `logout()`, and `refreshSession()`. On logout or global `401`/`403` auth errors (`LOCKED`/`AUTH_REQUIRED`/`ACCOUNT_PENDING`/`ACCOUNT_SUSPENDED`), runs `purgeClientCaches()` and resets per-user stores (`useTheme`, `useWatchlist`, `usePortfolio`, `useAlerts`). Exports `resetAuthForTests()`, `seedAuthForTests()` (defaulting `role: 'user', status: 'approved'`), and `seedUnlockStatusForTests()`.
 - **`apps/web/src/hooks/useTheme.ts`** *(Single Source of Truth for ALL App & Discord Settings)*:
-  - Module-level external store subscribed via `useSyncExternalStore`, persisted to `localStorage` (`meridian:theme`, `meridian:primaryCurrency`, `meridian:appSettings`) and synced with `/api/settings`.
+  - Module-level external store subscribed via `useSyncExternalStore`, persisted to `localStorage` (`meridian:theme`, `meridian:contrast`, `meridian:palette`, `meridian:density`, `meridian:reducedMotion`, `meridian:primaryCurrency`, `meridian:appSettings`) and synced with `/api/settings` (mapping local `oled` → backend `twilight` until Phase 6 backend persistence lands).
   - **CRITICAL DESIGN:**
     - `useTheme()` **MUST return a `useMemo`-wrapped object** so consumer hooks never re-trigger `useEffect` on every render.
     - `updateSettings(patch)` sends **ONLY the minimal `patch`** (not the full stale settings object) via `PUT /api/settings`, updates local state optimistically, and records `lastLocalMutationAt` to ignore stale in-flight `GET /api/settings` responses for 3 seconds (preventing toggle snap-backs!).
-    - `SettingsPage.tsx` MUST NOT duplicate settings into local `useState` — all toggles go directly through `useTheme().updateSettings(patch)`.
-    - Keeps `<meta name="theme-color">` at `#EDF2F7` (daylight) / `#191F2B` (twilight) (asserted by `core.test.tsx`).
+    - `SettingsPage.tsx` MUST NOT duplicate settings into local `useState` — all toggles go directly through `useTheme().updateSettings(patch)` or `useTheme()` setters (`setTheme`, `setContrastLevel`, `setColorblindPalette`, `setDensity`, `setPrimaryCurrency`).
+    - Syncs `data-theme`, `data-contrast`, `data-palette`, `data-density`, and `<meta name="theme-color">` (`#F7F8FA` daylight, `#0F1115` twilight, `#000000` oled via `THEME_META_COLORS` in `design-system/tokens.ts`).
+- **`apps/web/src/design-system/useSnackbar.ts`**:
+  - `useSyncExternalStore` singleton snackbar store (`showSnackbar`, `dismissSnackbar`, `pauseSnackbarTimer`, `resumeSnackbarTimer`, default `durationMs: 6000`) rendered by `AppSnackbarHost` in `AppShell.tsx` for 6-second Undo recovery on destructive UI removals.
 - **`apps/web/src/hooks/useOwnerSettings.ts`**:
   - Destructures stable `{ settings, syncFromServer, updateSettings }` from `useTheme()` (NEVER put the whole `themeHook` object into `useCallback`/`useEffect` deps or it causes infinite re-fetch loops!).
 - **`apps/web/src/hooks/useLiveQuotes.ts`**:
@@ -344,7 +348,7 @@ Follow these exact file sequences so shared contracts, realtime sync, tests, and
 4. **New Frontend Page / Route:**
    Create `apps/web/src/pages/*Page.tsx` using flat 2D primitives (`components/glass/*`, zero `backdrop-filter`/JS springs) → register route in `apps/web/src/App.tsx` → add navigation link in `GlassPillDock.tsx` / `AppShell.tsx` → update **§5.2**.
 5. **New Environment Variable:**
-   Add to `AppConfig` and `loadConfig()` in `apps/backend/src/config.ts` → document default/placeholder in `.env.example` → update **§4.2** → ask the user before adding to `labserver` (`/home/hyder/meridian/.env`).
+   Add to `AppConfig` and `loadConfig()` in `apps/backend/src/config.ts` → document default/placeholder in `.env.example` → update **§4.2** → ask the user before adding to `labserver` (`~/meridian/.env`).
 6. **New Ticker / Fund / Entity Reference Data:**
    Update `packages/shared/data/*.json` (`tickers.json`, `funds.json`, `entity-graph.json`, `macro-symbols.json`, `macro-calendar.json`) → `npm run build -w @meridian/shared`.
 7. **New Discord Slash Command:**
@@ -381,12 +385,14 @@ Before modifying integrations, adding packages, or upgrading versions, check the
 | `apps/web` | `react-router-dom` | `^6.28.0` |
 | `apps/web` | `vite` | `^6.0.0` |
 | `apps/web` | `tailwindcss` | `^3.4.17` |
+| `apps/web` | `class-variance-authority` / `tailwind-merge` | `^0.7.1` / `^3.7.2` |
 | `apps/web` | `@dnd-kit/core` | `^6.3.1` |
 | `apps/backend` | `express` | `^4.21.2` |
 | `apps/backend` | `ws` | `^8.18.0` |
 | `apps/backend` | `zod` | `^3.24.1` |
 | `apps/backend` | `discord.js` | `^14.28.1` |
 | `apps/backend` | `@google/genai` | `^0.14.1` |
+| Root devDependencies | `@playwright/test` / `stylelint` / `colorjs.io` | `^1.65.2` / `^18.1.0` / `^0.7.1` |
 | All workspaces | `typescript` / `vitest` | `^5.7.2` / `^3.0.4` |
 
 ---
@@ -415,19 +421,21 @@ Every push to `master`/`main` automatically calculates and bumps the version acr
 
 Supports CLI flags: `--dry-run`, `--level <major|minor|patch>`, `--set <x.y.z>`, `--github-output`.
 
-### 8.2 GitHub Actions 3-Stage Pipeline (`.github/workflows/ci.yml`)
+### 8.2 GitHub Actions 4-Job Pipeline (`.github/workflows/ci.yml`)
 Triggers on `push` to `master`/`main`, `pull_request`, and manual `workflow_dispatch` (with optional `bump_level` override and `skip_deploy` toggle).
-Uses `concurrency: group: meridian-${{ github.ref }}` (`cancel-in-progress: false` on `master` so deploys serialize cleanly).
+Uses `concurrency: group: meridian-${{ github.ref }}` (`cancel-in-progress: true` on PRs, `false` on `master` so deploys serialize cleanly).
 Skips commits containing `[skip ci]` or starting with `chore(release):` to prevent infinite release loops!
 
 1. **Job 1 — `ci` (`ubuntu-latest`, Node 24):**
    - Bypasses `npm/cli#4828` (Windows-generated lockfile omitting Linux optional native binaries like `@rollup/rollup-linux-x64-gnu` & `@resvg/resvg-js-linux-x64-gnu`) by running:
      `rm -f package-lock.json && npm install --no-package-lock --include=dev --no-audit --no-fund`
-   - Runs: `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run test` → `npm run smoke`.
-2. **Job 2 — `release` (`ubuntu-latest`, `needs: ci`, `permissions: contents: write`):**
+   - Runs: `npm run build -w @meridian/shared` → token drift & UI lint gates (`npm run tokens:build`, `git diff --exit-code apps/web/src/styles/tokens.generated.css apps/web/src/design-system/tokens.ts`, `npm run lint:ui`) → `npm run typecheck` → `npm run build` → `npm run test` → `npm run smoke`.
+2. **Job 2 — `visual-e2e` (`ubuntu-latest`, `needs: ci`):**
+   - Installs Playwright Chromium (`npx playwright install --with-deps chromium`), builds `@meridian/shared` + `@meridian/web`, runs `npm run test:e2e` (`scripts/run-e2e.mjs` + `apps/web/e2e/audit.spec.ts`), and uploads `apps/web/test-results/` and `apps/web/playwright-report/` as `playwright-visual-audit` artifacts (`retention-days: 14`, `if: always()`).
+3. **Job 3 — `release` (`ubuntu-latest`, `needs: ci`, `permissions: contents: write`):**
    - Full checkout (`fetch-depth: 0`), runs `node scripts/auto-version.mjs --github-output`.
    - Verifies `HEAD == origin/<branch>` (skipping cleanly if a newer push already superseded this run), commits the 5 version files as `github-actions[bot]` with `chore(release): vX.Y.Z (<bump>) [skip ci]`, pushes the branch commit **first**, then creates and pushes tag `vX.Y.Z` (preventing orphaned tags on non-fast-forward rejections), and creates a GitHub Release via `gh release create`.
-3. **Job 3 — `deploy` (`runs-on: [self-hosted, meridian-laptop]`, `needs: [ci, release]`):**
+4. **Job 4 — `deploy` (`runs-on: [self-hosted, meridian-laptop]`, `needs: [ci, release]`):**
    - Runs on `labserver` with `PATH="$HOME/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"`.
    - `cd ~/meridian` → `git fetch origin master --tags` → `git checkout master` → `git reset --hard origin/master` (pulls the newly version-bumped commit!).
    - Executes `./ops/deploy-ubuntu.sh --no-pull` (atomic SQLite backup → Linux dep install + `git checkout -- package-lock.json` → builds shared/backend/web → installs/restarts `meridian.service` → probes `http://0.0.0.0:4100/api/health`).
@@ -441,21 +449,23 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
 
 ## 9. Production Home Server (`labserver`) Operations Guide
 
+> **Local Reference:** Read [`./LOCAL_SERVER_INFO.md`](./LOCAL_SERVER_INFO.md) (gitignored) for the real `<server-lan-ip>`, `<server-user>`, `<owner>/<repo>`, and `<deploy-key>` values on your local machine.
+
 ### 9.1 Server Identity & Specs
 - **Hostname:** `labserver` (Ubuntu Linux `6.8.x` `x86_64`)
 - **Resources:** 7.7 GB RAM (~6.9 GB available), 8 GB swap, 137 GB root disk (~122 GB free)
-- **LAN IP:** `10.0.0.180` (`wlp2s0`, home subnet `10.0.0.0/24`)
+- **LAN IP:** `<server-lan-ip>` (`wlp2s0`, home subnet `10.0.0.0/24`)
 - **Coexisting Services on `labserver`:** `pihole-FTL` (ports `53`, `80`, `443`), `dockerd` (`~/projects/*`), `smbd`/`nmbd` (`139`, `445`), SSH on port `4422`. **Never touch ports 53/80/443/4422 or `~/projects/*`!**
 
 ### 9.2 How to Contact `labserver` from Windows
 - **SSH Config (`~/.ssh/config` on Windows):**
   ```sshconfig
   Host lab
-      HostName 10.0.0.180
-      User hyder
+      HostName <server-lan-ip>
+      User <server-user>
       Port 4422
   ```
-- **Passwordless SSH Key Auth:** Windows `~/.ssh/id_ed25519.pub` is already installed in `hyder@10.0.0.180:~/.ssh/authorized_keys`. You can run non-interactive commands immediately via `ssh -o BatchMode=yes lab "..."`.
+- **Passwordless SSH Key Auth:** Windows `~/.ssh/<deploy-key>.pub` is already installed in `<server-user>@<server-lan-ip>:~/.ssh/authorized_keys`. You can run non-interactive commands immediately via `ssh -o BatchMode=yes lab "..."`.
 - **CRITICAL WINDOWS POWERSHELL SSH TIP:**
   Windows PowerShell 5.1 mangles inner double-quotes and sends `\r\n` (CRLF) in heredocs! For any multi-line or quoted bash script sent over SSH from Windows, **ALWAYS base64-encode LF-normalized UTF-8**:
   ```powershell
@@ -465,36 +475,36 @@ Because GitHub Actions pushes a `chore(release): vX.Y.Z [skip ci]` commit back t
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s))
   ssh -o BatchMode=yes lab "echo $b64 | base64 -d | bash"
   ```
-- **Sudo on `labserver`:** General `sudo` requires `hyder`'s password (interactive `ssh -t lab "sudo ..."`). However, `/etc/sudoers.d/meridian-deploy` grants **scoped passwordless sudo** strictly for:
+- **Sudo on `labserver`:** General `sudo` requires `<server-user>`'s password (interactive `ssh -t lab "sudo ..."`). However, `/etc/sudoers.d/meridian-deploy` grants **scoped passwordless sudo** strictly for:
   - `/usr/bin/install -m 0644 * /etc/systemd/system/meridian.service`
   - `/usr/bin/systemctl` (and `/bin/systemctl`) `daemon-reload`, `enable meridian.service`, `restart meridian.service`
 
 ### 9.3 Key Paths & Runtimes on `labserver`
-- **Node.js 22 LTS:** `/home/hyder/.local/node/bin/node` (`v22.14.0`) & `npm` (`10.9.2`). **IMPORTANT:** `node` is NOT in `/usr/bin`! Non-interactive SSH shells must prepend `export PATH="$HOME/.local/node/bin:$PATH"`.
-- **Meridian Repo:** `/home/hyder/meridian` (cloned via SSH `git@github.com:sarcaxtic12/zeeshan-project.git` using read-only deploy key `~/.ssh/meridian_deploy_ed25519` configured in `~/.ssh/config`).
-- **Production `.env`:** `/home/hyder/meridian/.env` (`chmod 600`, `HOST=0.0.0.0`, `PORT=4100`, `NODE_ENV=production`, `SERVE_STATIC_WEB=true`, `SQLITE_PATH=./data/meridian.db`, `PUBLIC_BASE_URL` set to the private Tailscale Serve `:8443` HTTPS URL, plus `SEC_EDGAR_USER_AGENT` / Gemini vars).
-- **SQLite Database & Backups:** `/home/hyder/meridian/data/meridian.db` and `/home/hyder/meridian/data/backups/meridian-deploy-*.db` (auto-pruned to newest 7 backups by `deploy-ubuntu.sh`).
-- **GitHub Actions Self-Hosted Runner:** `/home/hyder/actions-runner` (v2.338.2, name `labserver-meridian`, labels `self-hosted,Linux,X64,meridian-laptop`).
+- **Node.js 22 LTS:** `~/.local/node/bin/node` (`v22.14.0`) & `npm` (`10.9.2`). **IMPORTANT:** `node` is NOT in `/usr/bin`! Non-interactive SSH shells must prepend `export PATH="$HOME/.local/node/bin:$PATH"`.
+- **Meridian Repo:** `~/meridian` (cloned via SSH `git@github.com:<owner>/<repo>.git` using read-only deploy key `~/.ssh/<deploy-key>` configured in `~/.ssh/config`).
+- **Production `.env`:** `~/meridian/.env` (`chmod 600`, `HOST=0.0.0.0`, `PORT=4100`, `NODE_ENV=production`, `SERVE_STATIC_WEB=true`, `SQLITE_PATH=./data/meridian.db`, `PUBLIC_BASE_URL` set to the private Tailscale Serve `:8443` HTTPS URL, plus `SEC_EDGAR_USER_AGENT` / Gemini vars).
+- **SQLite Database & Backups:** `~/meridian/data/meridian.db` and `~/meridian/data/backups/meridian-deploy-*.db` (auto-pruned to newest 7 backups by `deploy-ubuntu.sh`).
+- **GitHub Actions Self-Hosted Runner:** `~/actions-runner` (v2.338.2, name `labserver-meridian`, labels `self-hosted,Linux,X64,meridian-laptop`).
 
 ### 9.4 Systemd Services, Power-Loss Auto-Recovery & Networking
 - **Meridian Service:** `/etc/systemd/system/meridian.service` — `enabled`, `WantedBy=multi-user.target`, `After=network-online.target tailscaled.service`, `Restart=on-failure`, `RestartSec=5`, `MemoryHigh=300M`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`.
-- **GitHub Runner Service:** `/etc/systemd/system/actions.runner.sarcaxtic12-zeeshan-project.labserver-meridian.service` — `enabled`, runs as `hyder` (~1.5 MB idle RAM).
+- **GitHub Runner Service:** `/etc/systemd/system/actions.runner.<owner>-<repo>.labserver-meridian.service` — `enabled`, runs as `<server-user>` (~1.5 MB idle RAM).
 - **24/7 Laptop Reliability & Power-Loss Recovery (live & verified on `labserver` via `ops/setup-tailscale-remote.sh`):**
   - Once Ubuntu boots back up, `tailscaled.service`, `meridian.service`, and the GitHub runner auto-start without login, `tailscale serve` persists across reboots, and SQLite WAL mode protects `./data/meridian.db` from corruption. *(Hardware note: automatic power-on after full battery drain depends on BIOS "Power Management → AC Recovery → Power On".)*
   - Active 24/7 headless overrides on `labserver`: `/etc/systemd/logind.conf.d/99-meridian-24x7.conf` (`HandleLidSwitch=ignore`, `HandleLidSwitchExternalPower=ignore`, `HandleLidSwitchDocked=ignore`, `IdleAction=ignore`), masked `sleep.target`/`suspend.target`/`hibernate.target`/`hybrid-sleep.target`, and `/etc/modprobe.d/iwlwifi-24x7.conf` (`options iwlwifi power_save=0`, `options iwlmvm power_scheme=1`).
 - **Side-by-Side Access (Home LAN HTTP + Private Remote Tailscale HTTPS — live & verified):**
-  - **Home LAN HTTP:** `http://10.0.0.180:4100` (requires UFW LAN rule `sudo ufw allow from 10.0.0.0/24 to any port 4100 proto tcp`; `hsts: false` and dynamic `req.secure` cookie flags keep HTTP LAN working cleanly without breaking HTTPS).
+  - **Home LAN HTTP:** `http://<server-lan-ip>:4100` (requires UFW LAN rule `sudo ufw allow from 10.0.0.0/24 to any port 4100 proto tcp`; `hsts: false` and dynamic `req.secure` cookie flags keep HTTP LAN working cleanly without breaking HTTPS).
   - **Private Remote HTTPS ($0/month, personal tailnet devices only):**
     - Live via `ops/setup-tailscale-remote.sh` (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`, `tailnet only`, Funnel OFF). The script checks `tailscale serve status` before calling `tailscale funnel --https=8443 off` so it never hangs when Funnel is disabled on the tailnet.
     - Terminates automatic Let's Encrypt TLS on `:8443` (`https://<node>.<tailnet>.ts.net:8443`) without touching Pi-hole's `:443`/`:80`/`:53` or SSH `:4422`.
     - Proxies both HTTPS REST requests (`X-Forwarded-Proto: https` trusted via `trust proxy: 'loopback'` so `meridian_session` gets `; Secure`) and realtime WebSockets (`wss://.../ws`).
-    - `PUBLIC_BASE_URL` is configured in `/home/hyder/meridian/.env`, and UFW rules on `tailscale0` (`8443/tcp`, `4422/tcp`) + `41641/udp` are active without modifying Pi-hole, Samba, LAN `4100`, or Docker rules.
+    - `PUBLIC_BASE_URL` is configured in `~/meridian/.env`, and UFW rules on `tailscale0` (`8443/tcp`, `4422/tcp`) + `41641/udp` are active without modifying Pi-hole, Samba, LAN `4100`, or Docker rules.
     - **Tailscale Admin Console state:** **MagicDNS** & **HTTPS Certificates** enabled (`login.tailscale.com/admin/dns`), **Key Expiry disabled** on `labserver` (`login.tailscale.com/admin/machines`), and Funnel OFF.
   - **Optional Public VPN-Less Remote HTTPS via Tailscale Funnel (`--funnel` opt-in, $0/month):**
     - Run `sudo bash ops/setup-tailscale-remote.sh --funnel --https-port 8443` (allows ONLY `8443` or `10000`, never Pi-hole's `443`).
-    - **Built-in safety guard:** Aborts immediately if `SERVER_ACCESS_TOKEN` is missing or blank in `/home/hyder/meridian/.env`, and warns if `ADMIN_USERNAME` or `ADMIN_SECRET` is unset.
+    - **Built-in safety guard:** Aborts immediately if `SERVER_ACCESS_TOKEN` is missing or blank in `~/meridian/.env`, and warns if `ADMIN_USERNAME` or `ADMIN_SECRET` is unset.
     - Requires tailnet ACL policy `nodeAttrs` granting `"attr": ["funnel"]` (`https://login.tailscale.com/admin/acls/file`) plus MagicDNS + HTTPS Certificates (`https://login.tailscale.com/admin/dns`). If `tailscale funnel --bg` fails due to missing ACLs, the script prints the exact `nodeAttrs` JSON snippet.
-    - Traffic enters via `tailscaled` over loopback (`127.0.0.1:4100`) with `Tailscale-Funnel-Request: ?1` and `X-Forwarded-Proto: https` (no public inbound TCP UFW port opened). Express classifies proxied loopback requests as `remote` (enforcing `SERVER_ACCESS_TOKEN` unlock + approved session on REST & `/ws`), while direct RFC-1918 LAN clients (`http://10.0.0.180:4100`) remain seamlessly unlocked.
+    - Traffic enters via `tailscaled` over loopback (`127.0.0.1:4100`) with `Tailscale-Funnel-Request: ?1` and `X-Forwarded-Proto: https` (no public inbound TCP UFW port opened). Express classifies proxied loopback requests as `remote` (enforcing `SERVER_ACCESS_TOKEN` unlock + approved session on REST & `/ws`), while direct RFC-1918 LAN clients (`http://<server-lan-ip>:4100`) remain seamlessly unlocked.
     - Revert to private tailnet-only Serve at any time by re-running `sudo bash ops/setup-tailscale-remote.sh --https-port 8443` (without `--funnel`).
   - **PWA Install:** Open the remote HTTPS URL (or LAN URL on Android) → browser menu → **Install app** / **Add to Home screen**.
 
@@ -513,7 +523,7 @@ systemctl status meridian.service --no-pager
 journalctl -u meridian.service -n 80 --no-pager
 
 # GitHub runner status
-systemctl status actions.runner.sarcaxtic12-zeeshan-project.labserver-meridian.service --no-pager
+systemctl status actions.runner.<owner>-<repo>.labserver-meridian.service --no-pager
 
 # Manual in-place redeploy on labserver (without triggering GitHub)
 cd ~/meridian && ./ops/deploy-ubuntu.sh
@@ -527,9 +537,9 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 |---|---|---|
 | **A toggle/setting in UI glitches or snaps back after clicking** | Duplicate local `useState`, double-PUT race, or non-memoized hook dependency loop | `apps/web/src/hooks/useTheme.ts` (`updateSettings`, `lastLocalMutationAt`, `useMemo`), `apps/web/src/hooks/useOwnerSettings.ts`, `apps/web/src/pages/SettingsPage.tsx`, `apps/backend/src/routes/owner.ts` (`PUT /settings`) |
 | **Desktop header items overlap or clip at 1024–1280px** | Unbounded flex slot or missing responsive hide classes | `apps/web/src/components/glass/GlassPillDock.tsx`, `apps/web/src/components/layout/AppShell.tsx` |
-| **New AI reintroduced `backdrop-filter` / blur / glass styling** | Followed stale `DESIGN_GUIDE.md` / `README.md` / `PROJECT_PROMPT_V2.md` instead of handbook | See source-of-truth hierarchy in **§0.2**, **§5.1**, and `apps/web/src/__tests__/liquidGlass.test.tsx` |
+| **New AI reintroduced unapproved `backdrop-filter` / blur on content layer or hardcoded `#hex`** | Reintroduced banned Liquid Glass patterns instead of following `DESIGN.md` | See **§0.2**, **§5.1**, [`DESIGN.md`](./DESIGN.md), `scripts/lint-ui-tokens.mjs`, and `apps/web/src/__tests__/liquidGlass.test.tsx` |
 | **Browser still shows old UI/CSS after a successful deploy** | Vite PWA Service Worker (`dist/sw.js`) cached old `index.html`/assets on first visit | Hard reload (`Ctrl+Shift+R`) or unregister SW in DevTools → Application → Service Workers |
-| **Windows/Android gets connection timeout on `http://10.0.0.180:4100`** | UFW firewall on `labserver` blocking port `4100`, or `HOST=127.0.0.1` instead of `0.0.0.0` | Check `ss -tln \| grep 4100`, `~/meridian/.env` (`HOST=0.0.0.0`), and `sudo ufw status` |
+| **Windows/Android gets connection timeout on `http://<server-lan-ip>:4100`** | UFW firewall on `labserver` blocking port `4100`, or `HOST=127.0.0.1` instead of `0.0.0.0` | Check `ss -tln \| grep 4100`, `~/meridian/.env` (`HOST=0.0.0.0`), and `sudo ufw status` |
 | **Phone/remote device times out on `https://<node>.<tailnet>.ts.net:8443`** | UFW blocking `tailscale0:8443`, MagicDNS/HTTPS Certificates not enabled in Tailscale Admin, or phone Exit Node misconfigured | Check `sudo ufw status` (`8443` on `tailscale0`), `tailscale serve status`, Tailscale Admin DNS settings (MagicDNS + HTTPS Certs ON), and phone Tailscale Exit Node = `None` |
 | **CI or `labserver` fails with `Cannot find module @rollup/rollup-linux-x64-gnu` (or `@resvg/resvg-js-*`)** | `npm/cli#4828` Windows-generated `package-lock.json` missing Linux optional deps | Ensure `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh` run `rm -f package-lock.json && npm install --no-package-lock --include=dev` |
 | **Quotes, charts, or FX show `—` or `Cached`** | Upstream Yahoo v8 or Bank of Canada timeout/rate-limit (zero fake data fallback by design) | `apps/backend/src/adapters/market/yahoo.ts`, `apps/backend/src/adapters/fx/bankOfCanada.ts`, `apps/backend/src/pipelines/market/service.ts`, `GET /api/server/health` (`feeds`) |
@@ -543,19 +553,25 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 
 ## 11. Local Development, Testing & Verification Commands
 
-**Windows PowerShell 5.1 (workspace root `d:\Documents\Projects\zeeshan project`):**
+**Windows PowerShell 5.1 (workspace root `<repo-root>`):**
 ```powershell
 # Always pull latest auto-bumped release commit first
 git pull --ff-only origin master
 
-# Build shared contracts first, then typecheck, build, and run all 109 tests
+# Build shared contracts first, then typecheck, build, lint UI, and run all 119 Vitest tests
 npm run build -w @meridian/shared
 npm run typecheck
 npm run build
+npm run lint:ui
 npm run test
 
-# Run E2E smoke test
+# Design tokens & contrast verification
+npm run tokens:build
+npm run tokens:check
+
+# Run backend E2E smoke test & Playwright visual/accessibility audit
 npm run smoke
+npm run test:e2e
 
 # Preview what next automatic version bump would be (no file writes)
 node scripts/auto-version.mjs --dry-run
@@ -573,31 +589,39 @@ npm run start:server
 Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
 ```
 
-**Test Suites (109 total passing):**
+**Test Suites (123 Vitest unit/integration tests passing + Playwright E2E):**
 - `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (52 tests): `adminGate.test.ts` (6), `auth.test.ts` (7), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `v2Core.test.ts` (7)
-- `@meridian/web` (37 tests): `auth.test.tsx` (7), `admin.test.tsx` (3), `core.test.tsx` (13), `charts.test.tsx` (10), `liquidGlass.test.tsx` (4 — tests flat 2D pill primitives & asserts zero blur/droplet/specular classes)
+- `@meridian/backend` (55 tests): `adminGate.test.ts` (7), `auth.test.ts` (9), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `v2Core.test.ts` (7)
+- `@meridian/web` (48 tests): `admin.test.tsx` (3), `auth.test.tsx` (8), `charts.test.tsx` (10), `core.test.tsx` (14), `designSystem.test.tsx` (9 — covers canonical Pill-First primitives, Two-Layer boundary, focus trap, 6s Undo snackbar, `EmptyState`, `InlineError`), `liquidGlass.test.tsx` (4 — tests compatibility wrappers & asserts zero blur/droplet/specular classes)
+- **Playwright Visual & Accessibility E2E (`npm run test:e2e` → `scripts/run-e2e.mjs`, `apps/web/e2e/audit.spec.ts`):** Runs across `desktop-1440`, `desktop-1024`, and `mobile-390` viewports (8 core route overflow checks in `daylight` & `twilight`, 200% font-scale zoom check, and chaos-data stress check).
 
 ---
 
-## 12. GitHub CLI Quick Checks (Windows `gh` already authenticated as `sarcaxtic12`)
+## 12. GitHub CLI Quick Checks
+
+> **Local Reference:** Read [`./LOCAL_SERVER_INFO.md`](./LOCAL_SERVER_INFO.md) (gitignored) for ready-to-paste `gh` commands with your real `<owner>/<repo>`.
 
 ```powershell
-gh run list -R sarcaxtic12/zeeshan-project --limit 5
-gh release list -R sarcaxtic12/zeeshan-project --limit 5
-gh api repos/sarcaxtic12/zeeshan-project/actions/runners --jq '.runners[] | {name, status, labels: [.labels[].name]}'
+gh run list -R <owner>/<repo> --limit 5
+gh release list -R <owner>/<repo> --limit 5
+gh api repos/<owner>/<repo>/actions/runners --jq '.runners[] | {name, status, labels: [.labels[].name]}'
 ```
 
 ---
 
 ## 13. Known Drift, Tech Debt & Open Questions
 
-- **Stale Liquid Glass references in legacy docs & root manifest:** `DESIGN_GUIDE.md`, `README.md`, `PROJECT_PROMPT_V2.md` §7, and the root `package.json` `"description"` still describe the removed Liquid Glass engine (blur, springs, `engine/liquidGlass/`). The flat 2D pill UI (`apps/web/src/components/glass/*`, `tokens.css`) is authoritative.
-- **Stale host binding in `README.md`:** `README.md` still states `127.0.0.1:4100`; production on `labserver` binds `HOST=0.0.0.0`, `PORT=4100`, while local Windows `.env` uses `PORT=4000`.
-- **Legacy naming kept for import compatibility:** `apps/web/src/__tests__/liquidGlass.test.tsx` and the `apps/web/src/components/glass/Glass*` component names (plus `--glass-*` CSS token aliases) are kept purely to avoid churn; they are flat 2D primitives.
+- **Legacy naming kept for import compatibility:** `apps/web/src/__tests__/liquidGlass.test.tsx` and the `apps/web/src/components/glass/Glass*` wrappers (plus `--glass-*` CSS token aliases) are kept to avoid import churn; they delegate to `apps/web/src/design-system/*`.
+- **Deferred Phase 6 Logic, API & Persistence Follow-ups (out of scope of Phases 0–5 UI overhaul):**
+  1. **Backend/SQLite preference persistence (`@meridian/shared` & `apps/backend/src/routes/owner.ts`):** `oled` theme, `contrastLevel` (`standard` | `high`), `colorblindPalette` (`default` | `blue_orange`), and `density` (`compact` | `comfortable` | `spacious`) currently persist in `localStorage` only (`useTheme.ts` maps `oled` → `twilight` on `PUT /api/settings`). Extend `ThemeMode`/`AppSettings` and SQLite `app_settings` to sync across devices.
+  2. **`WatchlistAlertsPage.tsx` `notifyDiscord` & custom alert tickers:** `notifyDiscord` toggle state is local UI-only and not yet passed to `createRule()`, and the `#alert-symbol` dropdown iterates static `TICKERS` rather than merging custom watchlist symbols.
+  3. **`BubbleMarketMap.tsx` empty-watchlist state:** In `watchlist` mode, when `matches.length === 0`, `filteredItems` silently falls back to `items` instead of showing an `EmptyState` prompting the user to pin stocks.
+  4. **`StockDetailPage.tsx` sensitivity auto-add:** Changing per-stock Discord alert sensitivity on an unwatched ticker silently appends it to `watchlistItems` (`PUT /api/watchlist`) instead of separating or confirming watch state.
+  5. **`SettingsPage.tsx` admin-gating:** `Server & Daily AI Status` (health orbs + `Save Backup`) and `Send Test Discord Alert` are currently rendered for all authenticated users rather than gated behind `isAdmin`.
+  6. **CAD default alignment:** `DEFAULT_APP_SETTINGS.primaryCurrency` in `packages/shared/src/index.ts` is `'CAD'`, whereas `useTheme.ts` falls back to `'USD'` when `meridian:primaryCurrency` is unset in `localStorage`.
 - **Gemini models & SDK version:** Default model strings (`gemini-2.5-flash-lite` triage primary, `gemini-2.5-flash` triage fallback) and `@google/genai` `^0.14.1` may become outdated or deprecated over time — always verify current model availability and SDK docs online (**§7.1**) before changing AI logic.
 - **Node.js version skew across environments:** `DECISIONS.md` Part I mentions Node `v26` on Windows, CI runs on Node `24`, and `labserver` production runs Node `22.14.0` (`>=22.0.0` in `package.json`). Keep all code compatible with Node 22 LTS.
-- **Live `labserver` `.env` & Funnel activation:** Code and `ops/setup-tailscale-remote.sh --funnel` support VPN-less Tailscale Funnel + passphrase gate + admin approval, while live `labserver` remains in private Tailscale Serve mode (`Funnel OFF`) until the owner sets `SERVER_ACCESS_TOKEN`, `ADMIN_USERNAME`, and `ADMIN_SECRET` in `/home/hyder/meridian/.env`, adds `"nodeAttrs": [{"target":["autogroup:member"],"attr":["funnel"]}]` in Tailscale Admin ACLs, and runs `sudo bash ops/setup-tailscale-remote.sh --funnel`.
+- **Live `labserver` `.env` & Funnel activation:** Code and `ops/setup-tailscale-remote.sh --funnel` support VPN-less Tailscale Funnel + passphrase gate + admin approval, while live `labserver` remains in private Tailscale Serve mode (`Funnel OFF`) until the owner sets `SERVER_ACCESS_TOKEN`, `ADMIN_USERNAME`, and `ADMIN_SECRET` in `~/meridian/.env`, adds `"nodeAttrs": [{"target":["autogroup:member"],"attr":["funnel"]}]` in Tailscale Admin ACLs, and runs `sudo bash ops/setup-tailscale-remote.sh --funnel`.
 
 ---
 
@@ -617,6 +641,19 @@ Record notable external documentation checks, API limit verifications, or best-p
 ---
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
+
+- **`2026-12-01` (`v1.0.0` → next release, Repo cleanup, privacy scrub, unused dep/file removal & login/auth hardening):**
+  - Removed temporary/generated clutter (`prompt.md`, `debug.log`, `apps/web/debug.log`, `test-results/`, `apps/web/test-results/`, `apps/web/playwright-report/`) and superseded docs (`PROJECT_PROMPT.md`, `PROJECT_PROMPT_V2.md`, `DESIGN_GUIDE.md`).
+  - Removed unused `AppPillChip.tsx`, `AppPillInput.tsx`, and `AppPillSelect.tsx` primitives (plus exports/tests in `apps/web/src/design-system/index.ts` and `designSystem.test.tsx`), removed unused `@base-ui/react` from `apps/web/package.json` + regenerated `package-lock.json`, and updated `DESIGN.md`, `README.md`, `AGENTS.md`, and `package.json` description to Pill-First wording.
+  - Scrubbed personal/private paths, IPs, usernames, repo slugs, SSH key names, and HTTP-response `.env`/`DISCORD_BOT_TOKEN` mentions across tracked docs, ops, backend responses, UI, and tests (moving real local/server reference details into gitignored `LOCAL_SERVER_INFO.md` linked from §9 and §12), and updated `scripts/lint-ui-tokens.mjs` to invoke `stylelint.mjs` directly via `process.execPath` (eliminating Node `DEP0190`).
+  - Hardened backend & frontend auth/access gates: rejected revoked/expired session cookies on LAN instead of falling back to `DEFAULT_USER_ID`, blocked passwordless login for stale `role = 'admin'` rows, disconnected active WS/SSE streams via `disconnectUser()` on logout/force-logout/suspend/delete, added self force-logout guard (`400 CANNOT_MODIFY_SELF`), normalized trailing slashes on `/api/unlock*`, fixed `parseErrorResponse()` single body read, kept `AccessStatusPage` mounted during Check Status (`silent` refresh), guarded double-submits + empty admin key, cleared `meridian:theme`/`meridian:primaryCurrency` and reset `/` path on logout, added SSE `{ withCredentials: true }`, and added backend/frontend regression tests (**123 Vitest tests passing**: `@meridian/shared` 20, `@meridian/backend` 55, `@meridian/web` 48; `npm run smoke` + `npm run test:e2e` green).
+
+- **`2026-12-01` (`v1.0.0` → next release, Pill-First Financial Workstation UI & Plain-English Overhaul Phases 0–5):**
+  - Implemented W3C DTCG 2025.10 token architecture (`tokens/*.tokens.json` → `scripts/build-tokens.mjs` → `apps/web/src/styles/tokens.generated.css` & `apps/web/src/design-system/tokens.ts`) plus dual WCAG 2.2 AA / APCA Lc verification (`scripts/check-contrast.mjs`).
+  - Built canonical Pill-First design-system primitives (`apps/web/src/design-system/*`: `AppPillButton`, `AppPillChip`, `AppStatusBadge`, `AppPillSwitch`, `AppPillSegmentedControl`, `AppPillTabs`, `AppPillInput`, `AppPillSelect`, `AppFloatingToolbar`, `FlatDataCard`, `AppSheet`, `AppSnackbarHost`/`useSnackbar` 6s Undo, `EmptyState`, `InlineError`) and updated `apps/web/src/components/glass/*` as thin compatibility wrappers enforcing the Two-Layer Elevation Boundary (`[data-layer="content"]` 100% opaque zero-blur vs `.control-toolbar-surface` navigation docks with opaque fallbacks).
+  - Added theme & accessibility modes in `apps/web/src/hooks/useTheme.ts`, `apps/web/index.html`, `tokens.css`, and `SettingsPage.tsx`: `OLED Black` (`oled`), `High Contrast` (`data-contrast="high"`), `Colorblind-Safe (Blue/Orange)` (`data-palette="blue_orange"`), `Spacing Density` (`compact | comfortable | spacious`), two-tone `:focus-visible`, `@media (forced-colors: active)`, `.coarse-hit-target` (`>=48px` coarse touch), `>=16px` mobile inputs, `▲`/`▼` directional cues, `US$`/`CA$` explicit dual pricing, and beginner-friendly plain-English labels across pages.
+  - Added automated UI/visual quality gates (`scripts/lint-ui-tokens.mjs` via `npm run lint:ui`, `stylelint.config.mjs`, `scripts/run-e2e.mjs` + `apps/web/e2e/audit.spec.ts` via `npm run test:e2e`, and CI `ci` token/lint checks + `visual-e2e` artifact job in `.github/workflows/ci.yml`) and `apps/web/src/__tests__/designSystem.test.tsx` (11 tests; **121 Vitest tests total** across `@meridian/shared` 20, `@meridian/backend` 52, `@meridian/web` 49).
+  - Created [`DESIGN.md`](./DESIGN.md), updated `AGENTS.md` (Triggers #1 & #2 — Two-Layer Pill UI invariant & `npm run lint:ui` / `npm run test:e2e` in Definition of Done, 33 lines), and synced `AI_PROJECT_HANDBOOK.md` (header `v1.0.0`, §0, §2, §5, §7.2, §8.2, §10, §11, §13 with deferred Phase 6 follow-ups, §15).
 
 - **`2026-11-29` (`v0.7.0` → next release, Research AI Chat removal; Stage-2 Critical News Triage preserved):**
   - Removed the Research AI Chat feature across `@meridian/shared` (`types/chat.ts`, `ChatWidgetProps`, `chat_request`, `chat*` quota status fields), `@meridian/backend` (`routes/chat.ts`, `ai/{service,tools,prompt,gemini}.ts`, `chat.test.ts`, chat config/env vars), `@meridian/web` (`ChatWidget.tsx`, `contextBus.tsx`, `streamChat`, Workbox `/api/chat/stream` rule, `chat.test.tsx`, `Ask Meridian` / `Open AI` triggers), `.env.example`, and `scripts/quickstart.mjs`.
@@ -657,14 +694,14 @@ Record notable external documentation checks, API limit verifications, or best-p
 - **`2026-11-28` (`v0.2.2`, docs-only):**
   - Restructured `AI_PROJECT_HANDBOOK.md` into an AI operating manual: added Table of Contents, §0.1–§0.6 (First 5 Minutes, Source-of-Truth Hierarchy, Know → Verify → Research → Build workflow, Definition of Done, Stop/Ask boundaries, Maintenance rules), **§6 Recipes**, **§7 External Services & Official Docs**, **§13 Known Drift**, **§14 Research Log**, new bug-tracing rows in **§10**, and PowerShell count-verification commands in **§11**.
   - Verified exact `apps/backend/src/routes/owner.ts` routes (corrected `POST /alerts/:id/read`), documented `LiveSocialSentimentAdapter` (`adapters/news/social.ts`) wiring in `NewsService`, added missing frontend hooks/lib entries (`useWatchlist.ts`, `usePortfolio.ts`, `useAlerts.ts`, `usePwaInstall.ts`, `lib/format.ts`), and corrected `discord.js` version reference to `^14.28.1`.
-  - Created root `AGENTS.md` pointing agents to `AI_PROJECT_HANDBOOK.md` and prepended stale-doc warning banners to `DESIGN_GUIDE.md`, `PROJECT_PROMPT_V2.md`, and `README.md`.
+  - Created root `AGENTS.md` pointing agents to `AI_PROJECT_HANDBOOK.md` and prepended stale-doc warning banners to `README.md` and legacy docs.
 - **`2026-11-28` (`v0.2.2`):**
-  - Updated `apps/backend/src/app.ts`: allowed RFC-1918 private LAN IPs (`10.x.x.x`, `192.168.x.x`, `172.16-31.x.x`) and `.local`/`.lan`/`.home` origins in `isOriginAllowed()`, and disabled `hsts` and `crossOriginOpenerPolicy` in `helmet()` so mobile browsers accessing `http://10.0.0.180:4100` over home LAN are never forced onto HTTPS or blocked by CORS on `PUT`/`POST` mutations.
+  - Updated `apps/backend/src/app.ts`: allowed RFC-1918 private LAN IPs (`10.x.x.x`, `192.168.x.x`, `172.16-31.x.x`) and `.local`/`.lan`/`.home` origins in `isOriginAllowed()`, and disabled `hsts` and `crossOriginOpenerPolicy` in `helmet()` so mobile browsers accessing `http://<server-lan-ip>:4100` over home LAN are never forced onto HTTPS or blocked by CORS on `PUT`/`POST` mutations.
   - Hardened `.github/workflows/ci.yml` and `scripts/auto-version.mjs` against rapid back-to-back pushes: release job now verifies `HEAD == origin/<branch>` before committing and pushes branch commit BEFORE creating/pushing the git tag (preventing orphaned tags on non-fast-forward rejections); `auto-version.mjs` excludes `*.md` docs from code diff line counts and always bumps strictly above the highest existing `v*` tag.
 - **`2026-11-28` (`v0.2.1`):**
   - Deleted entire `apps/web/src/engine/liquidGlass/` (11 files) and converted all UI tokens, primitives (`components/glass/*`), charts (`HistoricalChart.tsx`), and all 8 pages to a fast, flat 2D pill-shaped UI with zero `backdrop-filter`, zero JS springs, and zero sliding droplets.
   - Fixed `SettingsPage.tsx` duplicate state & double-PUT races, memoized `useTheme.ts` with minimal `PUT /api/settings` patches, fixed `useOwnerSettings.ts` re-fetch loop, and fixed desktop top header spacing/overlap (`1024px–1440px`) + `gemini-quota-orb` sizing (`34px`).
   - Added automatic semantic versioning (`scripts/auto-version.mjs`, `packages/shared/src/version.ts`, `autoVersion.test.ts`), exposed `version`/`buildSha`/`releasedAt` on `/api/health` and `/api/server/health`, and added live version badge to `SettingsPage.tsx`.
   - Replaced local stubbed `discord.js` & `@resvg/resvg-js` packages with real npm packages (`discord.js@^14.28.1`, `@resvg/resvg-js@2.6.2`) and added Linux `npm/cli#4828` workaround in `.github/workflows/ci.yml` and `ops/deploy-ubuntu.sh`.
-  - Provisioned `labserver` (`hyder@10.0.0.180:4422`): installed Node `v22.14.0` in `~/.local/node`, registered read-only GitHub deploy key, cloned to `~/meridian`, configured production `.env` (`HOST=0.0.0.0`, `PORT=4100`), installed & started GitHub Actions self-hosted runner (`v2.338.2`, `labserver-meridian`) + scoped `/etc/sudoers.d/meridian-deploy`, and verified first end-to-end CI → Auto-Version (`v0.2.1`) → Live Laptop Deploy.
+  - Provisioned `labserver` (`<server-user>@<server-lan-ip>:4422`): installed Node `v22.14.0` in `~/.local/node`, registered read-only GitHub deploy key, cloned to `~/meridian`, configured production `.env` (`HOST=0.0.0.0`, `PORT=4100`), installed & started GitHub Actions self-hosted runner (`v2.338.2`, `labserver-meridian`) + scoped `/etc/sudoers.d/meridian-deploy`, and verified first end-to-end CI → Auto-Version (`v0.2.1`) → Live Laptop Deploy.
   - Created this living `AI_PROJECT_HANDBOOK.md`.

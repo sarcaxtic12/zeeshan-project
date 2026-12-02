@@ -33,6 +33,7 @@ declare global {
     interface Request {
       user?: UserAccount | null;
       sessionTokenHash?: string | null;
+      invalidSessionToken?: boolean;
     }
   }
 }
@@ -113,6 +114,7 @@ export function createSessionMiddleware(storage: StorageAdapter) {
       if (!rawToken) {
         req.user = null;
         req.sessionTokenHash = null;
+        req.invalidSessionToken = false;
         next();
         return;
       }
@@ -122,9 +124,11 @@ export function createSessionMiddleware(storage: StorageAdapter) {
       if (user) {
         req.user = user;
         req.sessionTokenHash = tokenHash;
+        req.invalidSessionToken = false;
       } else {
         req.user = null;
         req.sessionTokenHash = null;
+        req.invalidSessionToken = true;
       }
       next();
     },
@@ -160,6 +164,23 @@ export function createApprovalGateMiddleware(
       return;
     }
 
+    const origin = classifyRequestOrigin(req);
+    if (req.invalidSessionToken) {
+      clearSessionCookie(req, res);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      recordAuthActivitySafe(storage, req, 'access_blocked', 401, {
+        userId: null,
+        username: null,
+        metadata: { reason: 'AUTH_REQUIRED', accessContext: origin.accessContext },
+      });
+      res.status(401).json({
+        error: 'Your session expired. Please sign in again.',
+        code: 'AUTH_REQUIRED',
+      });
+      return;
+    }
+
     if (req.user && req.user.status !== 'approved') {
       const code =
         req.user.status === 'suspended'
@@ -184,7 +205,6 @@ export function createApprovalGateMiddleware(
       return;
     }
 
-    const origin = classifyRequestOrigin(req);
     if (origin.accessContext === 'remote' && !req.user) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
@@ -207,11 +227,12 @@ export function createApprovalGateMiddleware(
 export interface AuthRouterDeps {
   storage: StorageAdapter;
   config?: AppConfig;
+  realtimeHub?: { disconnectUser(userId: string): number };
 }
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
-  const { storage } = deps;
+  const { storage, realtimeHub } = deps;
   const config = deps.config ?? defaultConfig;
 
   const authRateLimiter = rateLimit({
@@ -276,6 +297,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
       const deletedUser = req.user;
       await storage.deleteUserAndData(deletedUser.id);
+      realtimeHub?.disconnectUser(deletedUser.id);
       clearSessionCookie(req, res);
 
       await storage
@@ -481,7 +503,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       }
 
       const existing = await storage.getUserByUsername(username);
-      if (!existing || hasAdminSecret) {
+      if (!existing || hasAdminSecret || existing.role === 'admin') {
         recordAuthActivitySafe(storage, req, 'login_rejected', 401, {
           userId: existing?.id ?? null,
           username,
@@ -538,6 +560,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         }
       }
 
+      if (priorUser?.id) {
+        realtimeHub?.disconnectUser(priorUser.id);
+      }
       clearSessionCookie(req, res);
       recordAuthActivitySafe(storage, req, 'logout', 200, {
         userId: priorUser?.id ?? null,

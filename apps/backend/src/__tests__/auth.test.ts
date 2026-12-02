@@ -207,11 +207,11 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const reg = await dispatchExpress<AuthSessionResponse>(created.app, {
       method: 'POST',
       path: '/api/auth/register',
-      body: { username: 'Zeeshan' },
+      body: { username: 'Alex' },
     });
     expect(reg.status).toBe(201);
     expect(reg.body.authenticated).toBe(true);
-    expect(reg.body.user?.username).toBe('Zeeshan');
+    expect(reg.body.user?.username).toBe('Alex');
     expect(reg.body.user?.role).toBe('user');
     expect(reg.body.user?.status).toBe('pending');
     expect(reg.body.user?.id).toMatch(/^usr_/);
@@ -261,7 +261,7 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
       {
         method: 'POST',
         path: '/api/auth/register',
-        body: { username: 'zeeshan' },
+        body: { username: 'alex' },
       },
     );
     expect(dup.status).toBe(409);
@@ -288,11 +288,11 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(missing.status).toBe(401);
     expect(missing.body.code).toBe('INVALID_CREDENTIALS');
 
-    // Register Zeeshan
+    // Register Alex
     const reg = await dispatchExpress<AuthSessionResponse>(created.app, {
       method: 'POST',
       path: '/api/auth/register',
-      body: { username: 'Zeeshan' },
+      body: { username: 'Alex' },
     });
     expect(reg.status).toBe(201);
 
@@ -300,11 +300,11 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const login = await dispatchExpress<AuthSessionResponse>(created.app, {
       method: 'POST',
       path: '/api/auth/login',
-      body: { username: '  zeeshan  ' },
+      body: { username: '  alex  ' },
     });
     expect(login.status).toBe(200);
     expect(login.body.authenticated).toBe(true);
-    expect(login.body.user?.username).toBe('Zeeshan');
+    expect(login.body.user?.username).toBe('Alex');
 
     const { cookiePair, rawToken } = extractSessionCookiePair(login.headers);
     expect(rawToken.length).toBeGreaterThan(10);
@@ -317,7 +317,7 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     });
     expect(meAuth.status).toBe(200);
     expect(meAuth.body.authenticated).toBe(true);
-    expect(meAuth.body.user?.username).toBe('Zeeshan');
+    expect(meAuth.body.user?.username).toBe('Alex');
 
     // Session exists in SQLite
     const tokenHash = hashSessionToken(rawToken);
@@ -770,21 +770,21 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
 
   it('validates CORS and WebSocket origins strictly without prefix bypasses', () => {
     const allowed = ['http://127.0.0.1:4100', 'http://localhost:4100'];
-    const publicBaseUrl = 'https://labserver.tail1234.ts.net:8443';
+    const publicBaseUrl = 'https://meridian-host.tail1234.ts.net:8443';
 
     expect(
-      isOriginAllowed('http://10.0.0.180:4100', allowed, publicBaseUrl),
+      isOriginAllowed('http://10.0.0.50:4100', allowed, publicBaseUrl),
     ).toBe(true);
     expect(
       isOriginAllowed(
-        'https://labserver.tail1234.ts.net:8443',
+        'https://meridian-host.tail1234.ts.net:8443',
         allowed,
         publicBaseUrl,
       ),
     ).toBe(true);
     expect(
       isOriginAllowed(
-        'https://labserver.tail1234.ts.net',
+        'https://meridian-host.tail1234.ts.net',
         allowed,
         publicBaseUrl,
       ),
@@ -793,21 +793,21 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     // Rejects prefix bypass, non-HTTPS ts.net, and arbitrary origins
     expect(
       isOriginAllowed(
-        'https://labserver.tail1234.ts.net:8443.evil.com',
+        'https://meridian-host.tail1234.ts.net:8443.evil.com',
         allowed,
         publicBaseUrl,
       ),
     ).toBe(false);
     expect(
       isOriginAllowed(
-        'https://labserver.tail1234.ts.net.evil.com',
+        'https://meridian-host.tail1234.ts.net.evil.com',
         allowed,
         publicBaseUrl,
       ),
     ).toBe(false);
     expect(
       isOriginAllowed(
-        'http://labserver.tail1234.ts.net:8443',
+        'http://meridian-host.tail1234.ts.net:8443',
         allowed,
         publicBaseUrl,
       ),
@@ -815,5 +815,134 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     expect(isOriginAllowed('https://evil.com', allowed, publicBaseUrl)).toBe(
       false,
     );
+  });
+
+  it('rejects revoked or invalid session cookies on LAN with 401 AUTH_REQUIRED while allowing unauthenticated LAN requests', async () => {
+    const created = await createApp({
+      config: makeTestConfig(),
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+    cleanups.push(() => created.close());
+
+    const reg = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/register',
+      remoteAddress: '10.0.0.55',
+      body: { username: 'lan_revoked_user' },
+    });
+    expect(reg.status).toBe(201);
+    await created.services.storage.updateUserStatus(
+      reg.body.user!.id,
+      'approved',
+    );
+    const cookiePair = extractSessionCookiePair(reg.headers).cookiePair;
+
+    // Valid cookie succeeds on LAN
+    const okRes = await dispatchExpress<AppSettings>(created.app, {
+      method: 'GET',
+      path: '/api/settings',
+      remoteAddress: '10.0.0.55',
+      headers: { Cookie: cookiePair },
+    });
+    expect(okRes.status).toBe(200);
+
+    // Revoke session in storage -> same LAN cookie must fail with 401 AUTH_REQUIRED (never fall back to DEFAULT_USER_ID)
+    await created.services.storage.deleteUserSessions(reg.body.user!.id);
+
+    const revokedRes = await dispatchExpress<{ error: string; code: string }>(
+      created.app,
+      {
+        method: 'GET',
+        path: '/api/settings',
+        remoteAddress: '10.0.0.55',
+        headers: { Cookie: cookiePair },
+      },
+    );
+    expect(revokedRes.status).toBe(401);
+    expect(revokedRes.body).toEqual({
+      error: 'Your session expired. Please sign in again.',
+      code: 'AUTH_REQUIRED',
+    });
+    expect(revokedRes.headers['cache-control']).toBe('no-store');
+    expect(revokedRes.headers['pragma']).toBe('no-cache');
+    expect(getSetCookieHeader(revokedRes.headers)).toContain('Max-Age=0');
+
+    // Arbitrary expired/bogus session cookie on LAN also fails with 401 AUTH_REQUIRED
+    const bogusRes = await dispatchExpress<{ error: string; code: string }>(
+      created.app,
+      {
+        method: 'GET',
+        path: '/api/watchlist',
+        remoteAddress: '10.0.0.55',
+        headers: { Cookie: `${SESSION_COOKIE_NAME}=expired_or_bogus_token` },
+      },
+    );
+    expect(bogusRes.status).toBe(401);
+    expect(bogusRes.body.code).toBe('AUTH_REQUIRED');
+    expect(getSetCookieHeader(bogusRes.headers)).toContain('Max-Age=0');
+
+    // /api/auth/me stays exempt and returns unauthenticated: false
+    const meWithRevoked = await dispatchExpress<AuthSessionResponse>(
+      created.app,
+      {
+        method: 'GET',
+        path: '/api/auth/me',
+        remoteAddress: '10.0.0.55',
+        headers: { Cookie: cookiePair },
+      },
+    );
+    expect(meWithRevoked.status).toBe(200);
+    expect(meWithRevoked.body).toEqual({ authenticated: false, user: null });
+
+    // Unauthenticated LAN request (NO session cookie/header) still passes through cleanly
+    const unauthLan = await dispatchExpress<AppSettings>(created.app, {
+      method: 'GET',
+      path: '/api/settings',
+      remoteAddress: '10.0.0.55',
+    });
+    expect(unauthLan.status).toBe(200);
+  });
+
+  it('blocks stale role=admin rows from passwordless login after ADMIN_USERNAME is rotated', async () => {
+    const created = await createApp({
+      config: makeTestConfig({
+        adminUsername: 'current_admin',
+        adminSecret: 'super-secret-admin-key-999',
+      }),
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+    cleanups.push(() => created.close());
+
+    // Simulate a legacy/rotated admin account still marked role='admin' in SQLite
+    const staleAdmin =
+      await created.services.storage.upsertAdminUser('rotated_old_admin');
+    expect(staleAdmin.role).toBe('admin');
+
+    const noSecretLogin = await dispatchExpress<{
+      error: string;
+      code: string;
+    }>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'rotated_old_admin' },
+    });
+    expect(noSecretLogin.status).toBe(401);
+    expect(noSecretLogin.body.code).toBe('INVALID_CREDENTIALS');
+
+    const withSecretLogin = await dispatchExpress<{
+      error: string;
+      code: string;
+    }>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: {
+        username: 'rotated_old_admin',
+        adminSecret: 'super-secret-admin-key-999',
+      },
+    });
+    expect(withSecretLogin.status).toBe(401);
+    expect(withSecretLogin.body.code).toBe('INVALID_CREDENTIALS');
   });
 });

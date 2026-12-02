@@ -27,6 +27,7 @@ import {
 } from '../../lib/format';
 import { CommandPalette } from './CommandPalette';
 import { OfflineBanner } from './OfflineBanner';
+import { AppSnackbarHost } from '../../design-system';
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -92,8 +93,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       },
       {
         id: 'news',
-        label: 'Radar',
-        shortLabel: 'Radar',
+        label: 'News',
+        shortLabel: 'News',
         href: '/news',
         icon: <Radio className="h-4 w-4" aria-hidden="true" />,
         badgeCount: pendingNewsCount,
@@ -109,7 +110,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {
         id: 'smart-money',
         label: 'Smart Money',
-        shortLabel: 'Filings',
+        shortLabel: 'Funds',
         href: '/smart-money',
         icon: <Landmark className="h-4 w-4" aria-hidden="true" />,
       },
@@ -198,11 +199,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         type="button"
         onClick={() => setPaletteOpen(true)}
         aria-label="Open global search (Ctrl+K)"
-        className="lg-surface lg-surface-subtle inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+        className="coarse-hit-target inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
       >
         <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
         <span className="hidden truncate 2xl:inline">Search…</span>
-        <kbd className="hidden rounded-full bg-[var(--glass-fill)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] xl:inline">
+        <kbd className="hidden rounded-full bg-[var(--surface-default)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-muted)] xl:inline">
           ⌘K
         </kbd>
       </button>
@@ -217,7 +218,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         title={`${marketStatus.label} · ${marketStatus.nextTransitionLabel} in ${formatCountdown(
           marketStatus.countdownSec,
         )} (${nextTransitionLocal})`}
-        className="lg-surface lg-surface-subtle hidden items-center gap-1.5 whitespace-nowrap rounded-full py-0.5 pl-1 pr-2.5 text-xs 2xl:inline-flex"
+        className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] py-0.5 ps-1 pe-2.5 text-xs 2xl:inline-flex"
       >
         <GlassOrb
           size="xs"
@@ -230,7 +231,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <span className="font-medium text-[var(--text-primary)]">
           {marketStatus.label}
         </span>
-        <span className="tabular-nums font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
+        <span className="tabular-nums font-mono text-xs font-semibold text-[var(--text-secondary)]">
           {formatCountdown(marketStatus.countdownSec)}
         </span>
       </div>
@@ -246,7 +247,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         aria-label={`Primary currency ${primaryCurrency}. 1 USD equals ${fx.rate.toFixed(
           4,
         )} CAD. Click to switch.`}
-        className="lg-surface lg-surface-subtle hidden h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 font-mono text-[11px] tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)] lg:inline-flex"
+        className="coarse-hit-target hidden h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)] lg:inline-flex"
       >
         <span className="hidden font-bold text-[var(--accent)] xl:inline">
           {primaryCurrency}
@@ -255,7 +256,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <span className="font-semibold">{fx.rate.toFixed(4)} CAD</span>
       </button>
 
-      {/* Gemini Free-Tier Quota Circular Orb */}
+      {/* Daily AI Quota Circular Orb */}
       <GlassOrb
         size="xs"
         sizePx={34}
@@ -265,34 +266,34 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onClick={() => navigate('/settings')}
         ariaLabel={
           quotaRemainingPct !== null
-            ? `Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining`
-            : 'Gemini Free-Tier Quota: unavailable'
+            ? `Daily AI usage quota: ${quotaRemainingPct}% remaining`
+            : 'Daily AI usage quota: unavailable'
         }
         title={
           quotaRemainingPct !== null
-            ? `Gemini Free-Tier Quota: ${quotaRemainingPct}% remaining until midnight PT`
-            : 'Gemini Free-Tier Quota status unavailable'
+            ? `Daily AI quota: ${quotaRemainingPct}% left today`
+            : 'Daily AI quota status unavailable'
         }
         data-testid="gemini-quota-orb"
       />
 
-      {/* Broken-Laptop Server Health & Discord Pulse Orb */}
+      {/* Server & Alerts Health Orb */}
       <GlassOrb
         size="xs"
-        sizePx={28}
+        sizePx={32}
         tone={serverHealthy ? 'gain' : 'warn'}
         pulseBead={serverHealthy ? 'gain' : 'warn'}
         onClick={() => navigate('/settings')}
-        ariaLabel="Ubuntu Server & Discord Sentinel Health"
+        ariaLabel="Live Server and Alert Status"
         title={
           serverHealthy
-            ? 'Server & realtime stream healthy'
-            : 'Feed or connection degraded — view diagnostics'
+            ? 'Live prices & alerts connected'
+            : 'Connection issue — tap to check status'
         }
         className="hidden lg:inline-flex"
         data-testid="server-pulse-orb"
       >
-        <span className="font-mono text-[9px] font-semibold text-[var(--text-secondary)]">
+        <span className="font-mono text-xs font-semibold text-[var(--text-secondary)]">
           SRV
         </span>
       </GlassOrb>
@@ -376,7 +377,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             onClick={() =>
               setPrimaryCurrency(primaryCurrency === 'CAD' ? 'USD' : 'CAD')
             }
-            className="lg-surface rounded-full px-2.5 py-1.5 font-mono text-[11px] font-semibold tabular-nums"
+            className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums"
           >
             {primaryCurrency} · {fx.rate.toFixed(3)}
           </button>
@@ -451,6 +452,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onClose={() => setPaletteOpen(false)}
         quotesBySymbol={quotesBySymbol}
       />
+
+      <AppSnackbarHost />
     </div>
   );
 };

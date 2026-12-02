@@ -33,3 +33,12 @@ Thumbs.db
 *.db
 *.db-wal
 *.db-shm
+
+# Playwright reports & screenshots
+playwright-report/
+test-results/
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Local-only private server reference (never push to GitHub)
+LOCAL_SERVER_INFO.md

@@ -10,12 +10,14 @@ const REALTIME_PUBSUB_CHANNEL = 'meridian:realtime';
 
 interface WsClientMeta {
   ws: WebSocket;
+  userId: string | null;
   subscriptions: Set<string>;
   isAlive: boolean;
 }
 
 interface SseClientMeta {
   id: string;
+  userId: string | null;
   res: Response;
   subscriptions: Set<string>;
 }
@@ -28,6 +30,7 @@ interface PubSubEnvelope {
 
 export interface RealtimeHubController extends RealtimeHub {
   handleSse(req: Request, res: Response): void;
+  disconnectUser(userId: string): number;
   close(): Promise<void>;
 }
 
@@ -172,8 +175,14 @@ export function createRealtimeHub(
       }
     }
 
+    const userId = req
+      ? ((req as IncomingMessage & { meridianUserId?: string | null })
+          .meridianUserId ?? null)
+      : null;
+
     const meta: WsClientMeta = {
       ws,
+      userId,
       subscriptions: initialSymbols,
       isAlive: true,
     };
@@ -322,6 +331,7 @@ export function createRealtimeHub(
 
       const meta: SseClientMeta = {
         id,
+        userId: req.user?.id ?? null,
         res,
         subscriptions: parseSymbolsList(rawSymbols),
       };
@@ -336,6 +346,37 @@ export function createRealtimeHub(
       req.on('close', () => {
         sseClients.delete(id);
       });
+    },
+
+    disconnectUser(userId: string): number {
+      if (!userId) return 0;
+      let disconnected = 0;
+
+      for (const [ws, meta] of wsClients.entries()) {
+        if (meta.userId !== userId) continue;
+        wsClients.delete(ws);
+        disconnected += 1;
+        try {
+          ws.close(4001, 'Session revoked');
+        } catch {
+          // Ignore close errors on already-closed sockets
+        }
+      }
+
+      for (const [id, sse] of sseClients.entries()) {
+        if (sse.userId !== userId) continue;
+        sseClients.delete(id);
+        disconnected += 1;
+        try {
+          if (!sse.res.writableEnded) {
+            sse.res.end();
+          }
+        } catch {
+          // Ignore end errors on already-closed streams
+        }
+      }
+
+      return disconnected;
     },
 
     async close(): Promise<void> {

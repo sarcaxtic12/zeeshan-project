@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'Meridian',
         description:
           'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and installable PWA.',
-        theme_color: '#F6F8FB',
-        background_color: '#F6F8FB',
+        theme_color: '#F7F8FA',
+        background_color: '#F7F8FA',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',

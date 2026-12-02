@@ -234,7 +234,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               aria-label="Filter by news source"
               value={localSource}
               onChange={(e) => emitFilters({ source: e.target.value })}
-              className="meridian-select text-xs"
+              className="meridian-select h-9 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
             >
               <option value="all">All Sources</option>
               {availableSources.map((src) => (
@@ -250,7 +250,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               onChange={(e) =>
                 emitFilters({ impactTag: e.target.value as ImpactTag | 'all' })
               }
-              className="meridian-select text-xs"
+              className="meridian-select h-9 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
             >
               <option value="all">All Categories</option>
               {IMPACT_TAGS.map((tag) => (
@@ -264,7 +264,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               aria-label="Filter by time window"
               value={localTimeWindow}
               onChange={(e) => emitFilters({ timeWindow: e.target.value })}
-              className="meridian-select text-xs"
+              className="meridian-select h-9 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
             >
               {TIME_WINDOWS.map((tw) => (
                 <option key={tw.value} value={tw.value}>
@@ -302,7 +302,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="skeleton-shimmer h-32 rounded-[28px] p-4"
+              className="skeleton-shimmer h-32 rounded-2xl p-4"
             />
           ))}
         </div>
@@ -432,7 +432,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               </div>
             )}
 
-            <div className="lg-reading-well rounded-[18px] p-3.5">
+            <div className="lg-reading-well rounded-2xl p-3.5">
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                 Credited Sources (
                 {Math.max(

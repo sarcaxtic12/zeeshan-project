@@ -1,7 +1,8 @@
-import http from 'node:http';
-import type { Socket } from 'node:net';
+import http, { type IncomingMessage } from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
 import { PassThrough } from 'node:stream';
 import type express from 'express';
+import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   AdminActivityLogsResponse,
@@ -193,7 +194,7 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
         'X-Forwarded-For': '198.51.100.9',
         'X-Forwarded-Proto': 'https',
         'Tailscale-Funnel-Request': '?1',
-        Host: 'labserver.tail1234.ts.net:8443',
+        Host: 'meridian-host.tail1234.ts.net:8443',
       },
     });
     expect(classifyRequestOrigin(spoofedLanReq)).toMatchObject({
@@ -221,7 +222,7 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
         'Tailscale-Funnel-Request': '?1',
         'X-Forwarded-For': '203.0.113.10',
         'X-Forwarded-Proto': 'https',
-        Host: 'labserver.tail1234.ts.net:8443',
+        Host: 'meridian-host.tail1234.ts.net:8443',
       },
     });
     expect(classifyRequestOrigin(funnelReq)).toMatchObject({
@@ -232,7 +233,7 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
 
     const hostOnlyRemote = makeFakeIncomingMessage({
       remoteAddress: '::1',
-      headers: { Host: 'labserver.tail1234.ts.net:8443' },
+      headers: { Host: 'meridian-host.tail1234.ts.net:8443' },
     });
     expect(classifyRequestOrigin(hostOnlyRemote)).toMatchObject({
       kind: 'funnel-or-proxied',
@@ -291,6 +292,28 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     });
     expect(funnelStatus.status).toBe(200);
     expect(funnelStatus.body).toEqual({
+      gateEnabled: true,
+      unlocked: false,
+      bypassedOnLan: false,
+      accessContext: 'remote',
+    });
+
+    // Trailing slash on /api/unlock/status/ stays exempt from remote gate
+    const funnelStatusTrailing = await dispatchExpress<UnlockStatus>(
+      created.app,
+      {
+        method: 'GET',
+        path: '/api/unlock/status/',
+        remoteAddress: '127.0.0.1',
+        headers: {
+          'Tailscale-Funnel-Request': '?1',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-For': '203.0.113.50',
+        },
+      },
+    );
+    expect(funnelStatusTrailing.status).toBe(200);
+    expect(funnelStatusTrailing.body).toEqual({
       gateEnabled: true,
       unlocked: false,
       bypassedOnLan: false,
@@ -774,7 +797,7 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
       code: 'ACCOUNT_SUSPENDED',
     });
 
-    // Self-protection: admin cannot suspend or delete self
+    // Self-protection: admin cannot suspend, force-logout, or delete self
     const selfSuspend = await dispatchExpress<{ code: string }>(created.app, {
       method: 'POST',
       path: `/api/admin/users/${adminId}/suspend`,
@@ -782,6 +805,17 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     });
     expect(selfSuspend.status).toBe(400);
     expect(selfSuspend.body.code).toBe('CANNOT_MODIFY_SELF');
+
+    const selfForceLogout = await dispatchExpress<{ code: string }>(
+      created.app,
+      {
+        method: 'POST',
+        path: `/api/admin/users/${adminId}/force-logout`,
+        headers: { Cookie: adminCookie },
+      },
+    );
+    expect(selfForceLogout.status).toBe(400);
+    expect(selfForceLogout.body.code).toBe('CANNOT_MODIFY_SELF');
 
     const selfDelete = await dispatchExpress<{ code: string }>(created.app, {
       method: 'DELETE',
@@ -1089,5 +1123,246 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     expect(deletedUsernames).toContain('approved_self_del');
     expect(logsRes.body.logs.every((l) => l.route === '/api/auth/me')).toBe(true);
     expect(logsRes.body.logs.every((l) => l.statusCode === 200)).toBe(true);
+  });
+
+  it('disconnects active WS and SSE connections on force-logout, suspend, logout, and delete', async () => {
+    const cfg = makeTestConfig();
+    const created = await createApp({
+      config: cfg,
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+
+    const server = http.createServer(created.app);
+    server.on('upgrade', (req, socket, head) => {
+      void (async () => {
+        try {
+          const auth = await authorizeWebSocketUpgrade(
+            req,
+            cfg,
+            created.services.storage,
+          );
+          if (!auth.allowed) {
+            socket.destroy();
+            return;
+          }
+          created.wss.handleUpgrade(req, socket, head, (ws) => {
+            (
+              req as IncomingMessage & { meridianUserId?: string | null }
+            ).meridianUserId = auth.user?.id ?? null;
+            created.wss.emit('connection', ws, req);
+          });
+        } catch {
+          socket.destroy();
+        }
+      })();
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const port = (server.address() as AddressInfo).port;
+
+    const openSockets: WebSocket[] = [];
+    const openSseReqs: http.ClientRequest[] = [];
+
+    cleanups.push(async () => {
+      for (const ws of openSockets) {
+        try {
+          ws.terminate();
+        } catch {
+          // ignore
+        }
+      }
+      for (const req of openSseReqs) {
+        try {
+          req.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      await created.close();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    });
+
+    const openWs = (cookie?: string): Promise<WebSocket> =>
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(
+          `ws://127.0.0.1:${port}/ws`,
+          cookie ? { headers: { Cookie: cookie } } : undefined,
+        );
+        openSockets.push(ws);
+        ws.once('open', () => resolve(ws));
+        ws.once('error', reject);
+      });
+
+    const waitWsClose = (
+      ws: WebSocket,
+    ): Promise<{ code: number; reason: string }> =>
+      new Promise((resolve) => {
+        ws.once('close', (code, reason) => {
+          resolve({ code, reason: reason.toString('utf8') });
+        });
+      });
+
+    const openSse = (
+      cookie: string,
+    ): Promise<{ res: http.IncomingMessage; ended: Promise<void> }> =>
+      new Promise((resolve, reject) => {
+        const req = http.get(
+          `http://127.0.0.1:${port}/api/stream`,
+          { headers: { Cookie: cookie } },
+          (res) => {
+            const ended = new Promise<void>((resEnd) => {
+              res.once('end', () => resEnd());
+              res.once('close', () => resEnd());
+            });
+            res.resume();
+            resolve({ res, ended });
+          },
+        );
+        openSseReqs.push(req);
+        req.once('error', reject);
+      });
+
+    // Sign in as admin + register & approve regular user
+    const adminLogin = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: {
+        username: 'owner_admin',
+        adminSecret: 'super-secret-admin-key-999',
+      },
+    });
+    const adminCookie = extractCookiePair(
+      adminLogin.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    const reg = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/register',
+      body: { username: 'realtime_user' },
+    });
+    const userId = reg.body.user!.id;
+    let userCookie = extractCookiePair(
+      reg.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    await dispatchExpress(created.app, {
+      method: 'POST',
+      path: `/api/admin/users/${userId}/approve`,
+      headers: { Cookie: adminCookie },
+    });
+
+    // Unauthenticated LAN WS stays untouched when user connections are revoked
+    const anonWs = await openWs();
+    const userWs1 = await openWs(userCookie);
+    const userSse1 = await openSse(userCookie);
+    expect(created.realtime.getClientCount()).toBe(3);
+
+    // 1. Admin force-logout disconnects user WS (4001) + SSE, leaves anon WS open
+    const ws1Closed = waitWsClose(userWs1);
+    const forceRes = await dispatchExpress(created.app, {
+      method: 'POST',
+      path: `/api/admin/users/${userId}/force-logout`,
+      headers: { Cookie: adminCookie },
+    });
+    expect(forceRes.status).toBe(200);
+    await expect(ws1Closed).resolves.toEqual({
+      code: 4001,
+      reason: 'Session revoked',
+    });
+    await userSse1.ended;
+    expect(created.realtime.getClientCount()).toBe(1);
+    expect(anonWs.readyState).toBe(WebSocket.OPEN);
+
+    // 2. User self-logout disconnects user's active WS & SSE
+    const relogin = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'realtime_user' },
+    });
+    userCookie = extractCookiePair(
+      relogin.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    const userWs2 = await openWs(userCookie);
+    const userSse2 = await openSse(userCookie);
+    expect(created.realtime.getClientCount()).toBe(3);
+
+    const ws2Closed = waitWsClose(userWs2);
+    const logoutRes = await dispatchExpress(created.app, {
+      method: 'POST',
+      path: '/api/auth/logout',
+      headers: { Cookie: userCookie },
+    });
+    expect(logoutRes.status).toBe(200);
+    await expect(ws2Closed).resolves.toEqual({
+      code: 4001,
+      reason: 'Session revoked',
+    });
+    await userSse2.ended;
+    expect(created.realtime.getClientCount()).toBe(1);
+
+    // 3. Admin suspend disconnects user's active WS
+    const relogin2 = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'realtime_user' },
+    });
+    userCookie = extractCookiePair(
+      relogin2.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    const userWs3 = await openWs(userCookie);
+    const ws3Closed = waitWsClose(userWs3);
+    const suspendRes = await dispatchExpress(created.app, {
+      method: 'POST',
+      path: `/api/admin/users/${userId}/suspend`,
+      headers: { Cookie: adminCookie },
+    });
+    expect(suspendRes.status).toBe(200);
+    await expect(ws3Closed).resolves.toEqual({
+      code: 4001,
+      reason: 'Session revoked',
+    });
+    expect(created.realtime.getClientCount()).toBe(1);
+
+    // 4. User self-delete disconnects active WS
+    await dispatchExpress(created.app, {
+      method: 'POST',
+      path: `/api/admin/users/${userId}/approve`,
+      headers: { Cookie: adminCookie },
+    });
+    const relogin3 = await dispatchExpress<AuthSessionResponse>(created.app, {
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'realtime_user' },
+    });
+    userCookie = extractCookiePair(
+      relogin3.headers,
+      SESSION_COOKIE_NAME,
+    ).cookiePair;
+
+    const userWs4 = await openWs(userCookie);
+    const ws4Closed = waitWsClose(userWs4);
+    const delSelfRes = await dispatchExpress(created.app, {
+      method: 'DELETE',
+      path: '/api/auth/me',
+      headers: { Cookie: userCookie },
+    });
+    expect(delSelfRes.status).toBe(200);
+    await expect(ws4Closed).resolves.toEqual({
+      code: 4001,
+      reason: 'Session revoked',
+    });
+    expect(created.realtime.getClientCount()).toBe(1);
+    expect(anonWs.readyState).toBe(WebSocket.OPEN);
   });
 });

@@ -1,0 +1,89 @@
+import React, { useId } from 'react';
+import { cn } from './cn';
+
+export interface AppPillSwitchProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: React.ReactNode;
+  description?: React.ReactNode;
+  disabled?: boolean;
+  id?: string;
+  className?: string;
+  'data-testid'?: string;
+}
+
+export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled = false,
+  id,
+  className,
+  'data-testid': dataTestId,
+}) => {
+  const autoId = useId();
+  const controlId = id ?? `switch-${autoId}`;
+  const labelId = `${controlId}-label`;
+  const descId = description ? `${controlId}-desc` : undefined;
+
+  return (
+    <div
+      className={cn(
+        'flex items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5',
+        disabled && 'opacity-55',
+        className
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <label
+          id={labelId}
+          htmlFor={controlId}
+          className={cn(
+            'block text-sm font-medium text-[var(--text-primary)]',
+            !disabled && 'cursor-pointer'
+          )}
+        >
+          {label}
+        </label>
+        {description && (
+          <p id={descId} className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {description}
+          </p>
+        )}
+      </div>
+
+      <button
+        id={controlId}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-labelledby={labelId}
+        aria-describedby={descId}
+        disabled={disabled}
+        data-testid={dataTestId}
+        onClick={() => {
+          if (!disabled) onChange(!checked);
+        }}
+        className={cn(
+          'coarse-hit-target relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-[var(--motion-effects-fast)] motion-reduce:transition-none',
+          checked
+            ? 'border-transparent bg-[var(--accent)]'
+            : 'border-[var(--border-outline)] bg-[var(--surface-highest)]',
+          !disabled && 'cursor-pointer',
+          'disabled:cursor-not-allowed'
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none inline-block h-5 w-5 rounded-full bg-[var(--surface-lowest)] shadow-sm transition-transform duration-[var(--motion-spatial-fast)] motion-reduce:transition-none',
+            checked ? 'translate-x-5' : 'translate-x-0'
+          )}
+        />
+      </button>
+    </div>
+  );
+};
+
+AppPillSwitch.displayName = 'AppPillSwitch';

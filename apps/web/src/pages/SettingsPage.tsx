@@ -49,6 +49,12 @@ import { useAuth } from '../hooks/useAuth';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTheme } from '../hooks/useTheme';
 import {
+  AppPillSegmentedControl,
+  AppPillSwitch,
+  EmptyState,
+  showSnackbar,
+} from '../design-system';
+import {
   apiDelete,
   apiGet,
   apiPost,
@@ -145,6 +151,12 @@ export const SettingsPage: React.FC = () => {
     theme,
     resolvedTheme,
     setTheme,
+    contrastLevel,
+    setContrastLevel,
+    colorblindPalette,
+    setColorblindPalette,
+    density,
+    setDensity,
     primaryCurrency,
     setPrimaryCurrency,
     defaultChartRange,
@@ -244,13 +256,13 @@ export const SettingsPage: React.FC = () => {
       setDiscordTestNotice(
         err instanceof Error
           ? `Discord test notice: ${err.message}`
-          : 'Unable to send test Discord alert (verify DISCORD_BOT_TOKEN).',
+          : 'Unable to send test alert — check that Discord alerts are set up on the server.',
       );
     }
   };
 
   const handleTriggerBackup = async () => {
-    setBackupNotice('Running atomic SQLite VACUUM INTO hot backup…');
+    setBackupNotice('Creating database backup…');
     try {
       const res = await apiPost<{
         filename?: string;
@@ -258,7 +270,7 @@ export const SettingsPage: React.FC = () => {
         sizeBytes?: number;
       }>('/api/server/backup');
       const name = res?.filename ?? res?.file ?? 'meridian-backup.db';
-      setBackupNotice(`Hot backup created: ${name}`);
+      setBackupNotice(`Backup saved: ${name}`);
       void loadDiagnosticsAndSettings();
     } catch (err) {
       setBackupNotice(
@@ -305,11 +317,30 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleDeleteBlocklistEntry = async (id: string) => {
+    const removed = blocklist.find((b) => b.id === id);
     setBlocklist((prev) => prev.filter((b) => b.id !== id));
+    if (removed) {
+      showSnackbar({
+        message: `Removed "${removed.pattern}" from blocklist.`,
+        actionLabel: 'Undo',
+        onAction: async () => {
+          setBlocklist((prev) => [removed, ...prev]);
+          try {
+            await apiPost('/api/noise-blocklist', {
+              kind: removed.kind,
+              pattern: removed.pattern,
+              reason: removed.reason,
+            });
+          } catch {
+            // optimistic restore kept locally
+          }
+        },
+      });
+    }
     try {
       await apiDelete(`/api/noise-blocklist/${encodeURIComponent(id)}`);
     } catch {
-      // ignore
+      // keep optimistic update
     }
   };
 
@@ -359,15 +390,15 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Header (Strictly Single-Owner — Zero Account Login/Register!) */}
+      {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-            Settings, Discord Sentinel &amp; Server Diagnostics
+            Settings &amp; Preferences
           </h1>
           <p className="mt-0.5 text-xs text-secondary">
-            Single-Owner Home Server • Daylight Mist &amp; Twilight Slate • Custom
-            Discord Alert Sensitivity • Ubuntu Coexistence Telemetry
+            Theme, display currency, chart options, alert filters &amp; server
+            status
           </p>
         </div>
         <GlassBadge
@@ -435,9 +466,9 @@ export const SettingsPage: React.FC = () => {
                 <div className="text-xs font-semibold text-primary">
                   {user ? `@${user.username}` : 'Not signed in'}
                 </div>
-                <div className="text-[11px] text-secondary">
+                <div className="text-xs text-secondary">
                   {user
-                    ? 'Watchlist, portfolio, alerts, and theme preferences are scoped to this account.'
+                    ? 'Your watchlist, portfolio, alerts, and display settings are saved to this account.'
                     : 'No active user session in this view.'}
                 </div>
               </div>
@@ -493,9 +524,9 @@ export const SettingsPage: React.FC = () => {
               )}
             </div>
             {confirmDeleteAccount && user && user.role !== 'admin' && (
-              <p className="mt-2.5 text-[11px] font-medium text-[var(--loss-text)]">
+              <p className="mt-2.5 text-xs font-medium text-[var(--loss-text)]">
                 This permanently deletes @{user.username} and all saved
-                watchlist, portfolio, alert, and theme data.
+                watchlist, portfolio, alert, and display data.
               </p>
             )}
             {authError && (
@@ -508,20 +539,20 @@ export const SettingsPage: React.FC = () => {
             )}
           </GlassVessel>
 
-      {/* 1. Appearance & Theme */}
+      {/* 1. Appearance, Accessibility & Density */}
       <GlassVessel
         padding="md"
         header={
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-accent" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Appearance &amp; Theme
+              Appearance &amp; Accessibility
             </h2>
           </div>
         }
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {/* Light Daylight Mist (Default) */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Daylight Mist (Default Light) */}
           <button
             type="button"
             onClick={() => {
@@ -530,24 +561,24 @@ export const SettingsPage: React.FC = () => {
             aria-pressed={
               String(theme) === 'light' || String(theme) === 'daylight'
             }
-            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-colors ${
+            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
               String(theme) === 'light' || String(theme) === 'daylight'
-                ? 'border-accent ring-2 ring-[var(--accent)]/30'
-                : 'hover:border-strong'
+                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
+                : 'border-[var(--border-subtle)] hover:border-strong'
             }`}
           >
             <Sun className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <div>
               <div className="text-xs font-semibold text-primary">
-                Light Daylight Mist
+                Daylight Mist
               </div>
-              <div className="text-[11px] text-secondary">
-                Clean Light &amp; Cool Slate
+              <div className="text-xs text-secondary">
+                Clean light display
               </div>
             </div>
           </button>
 
-          {/* Soft Dark Twilight Slate */}
+          {/* Twilight Slate (Soft Dark) */}
           <button
             type="button"
             onClick={() => {
@@ -556,19 +587,43 @@ export const SettingsPage: React.FC = () => {
             aria-pressed={
               String(theme) === 'dark' || String(theme) === 'twilight'
             }
-            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-colors ${
+            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
               String(theme) === 'dark' || String(theme) === 'twilight'
-                ? 'border-accent ring-2 ring-[var(--accent)]/30'
-                : 'hover:border-strong'
+                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
+                : 'border-[var(--border-subtle)] hover:border-strong'
             }`}
           >
             <Moon className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <div>
               <div className="text-xs font-semibold text-primary">
-                Dark Institutional Twilight Slate
+                Twilight Slate
               </div>
-              <div className="text-[11px] text-secondary">
-                Deep Slate &amp; Crisp Alabaster
+              <div className="text-xs text-secondary">
+                Soft dark slate
+              </div>
+            </div>
+          </button>
+
+          {/* OLED Black (True Black Dark) */}
+          <button
+            type="button"
+            onClick={() => {
+              setTheme('oled');
+            }}
+            aria-pressed={theme === 'oled'}
+            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
+              theme === 'oled'
+                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
+                : 'border-[var(--border-subtle)] hover:border-strong'
+            }`}
+          >
+            <Moon className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <div>
+              <div className="text-xs font-semibold text-primary">
+                OLED Black
+              </div>
+              <div className="text-xs text-secondary">
+                Pure black for OLED screens
               </div>
             </div>
           </button>
@@ -580,10 +635,10 @@ export const SettingsPage: React.FC = () => {
               setTheme('system');
             }}
             aria-pressed={theme === 'system'}
-            className={`lg-surface flex min-h-[60px] items-center gap-3 rounded-[20px] p-3.5 text-left transition-colors ${
+            className={`coarse-hit-target flex min-h-[60px] items-center gap-3 rounded-2xl border bg-[var(--surface-low)] p-3.5 text-start transition-colors ${
               theme === 'system'
-                ? 'border-accent ring-2 ring-[var(--accent)]/30'
-                : 'hover:border-strong'
+                ? 'border-accent bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
+                : 'border-[var(--border-subtle)] hover:border-strong'
             }`}
           >
             <Monitor
@@ -594,39 +649,67 @@ export const SettingsPage: React.FC = () => {
               <div className="text-xs font-semibold text-primary">
                 System Match OS
               </div>
-              <div className="text-[11px] text-secondary">
-                Auto Daylight / Twilight
+              <div className="text-xs text-secondary">
+                Matches device mode
               </div>
             </div>
           </button>
         </div>
 
-        <p className="mt-2.5 text-[11px] text-muted">
-          Active theme: <span className="font-mono">{theme}</span> (resolved{' '}
+        <p className="mt-2.5 text-xs text-muted">
+          Active theme: <span className="font-mono">{theme}</span> (showing{' '}
           <span className="font-mono">{resolvedTheme}</span>)
         </p>
 
-        <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
-          <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-3">
+        <div className="mt-4 space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5">
             <div>
-              <div className="text-xs font-medium text-primary">
-                Reduce motion animations
+              <div className="text-sm font-medium text-primary">
+                Spacing Density
               </div>
-              <div className="text-[11px] text-secondary">
-                Disables UI transitions and motion effects across the workspace
+              <div className="text-xs text-muted">
+                Adjust how compact cards and tables appear
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={reducedMotionOverride}
-              onChange={(e) => {
-                updateSettings({
-                  reducedMotionOverride: e.target.checked,
-                });
-              }}
-              className="h-5 w-5 accent-accent"
+            <AppPillSegmentedControl
+              size="sm"
+              ariaLabel="Layout density"
+              value={density}
+              onChange={setDensity}
+              options={[
+                { value: 'compact', label: 'Compact' },
+                { value: 'comfortable', label: 'Comfortable' },
+                { value: 'spacious', label: 'Spacious' },
+              ]}
             />
-          </label>
+          </div>
+
+          <AppPillSwitch
+            checked={contrastLevel === 'high'}
+            onChange={(checked) =>
+              setContrastLevel(checked ? 'high' : 'standard')
+            }
+            label="High Contrast"
+            description="Sharpens borders and increases text contrast across all views"
+          />
+
+          <AppPillSwitch
+            checked={colorblindPalette === 'blue_orange'}
+            onChange={(checked) =>
+              setColorblindPalette(checked ? 'blue_orange' : 'default')
+            }
+            label="Colorblind-Safe (Blue/Orange)"
+            description="Uses blue and orange accents instead of green and red in charts"
+          />
+
+          <AppPillSwitch
+            checked={reducedMotionOverride}
+            onChange={(checked) => {
+              updateSettings({ reducedMotionOverride: checked });
+            }}
+            label="Reduce motion animations"
+            description="Turns off transitions and motion effects across the app"
+          />
         </div>
       </GlassVessel>
 
@@ -635,7 +718,7 @@ export const SettingsPage: React.FC = () => {
         padding="md"
         header={
           <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-            Dual Currency &amp; Chart Preferences
+            Currency &amp; Chart Preferences
           </h2>
         }
       >
@@ -646,6 +729,7 @@ export const SettingsPage: React.FC = () => {
             </div>
             <GlassSegmentedPill
               size="sm"
+              mode="segmented"
               ariaLabel="Primary currency display"
               options={[
                 { value: 'CAD', label: 'CAD Primary' },
@@ -656,9 +740,9 @@ export const SettingsPage: React.FC = () => {
                 setPrimaryCurrency(code);
               }}
             />
-            <p className="mt-1.5 text-[11px] text-muted">
-              Both CAD and USD always remain visible side-by-side via live Bank
-              of Canada FX.
+            <p className="mt-1.5 text-xs text-muted">
+              Both CAD and USD prices always appear side-by-side using live
+              exchange rates.
             </p>
           </div>
 
@@ -667,7 +751,7 @@ export const SettingsPage: React.FC = () => {
               htmlFor="default-chart-range"
               className="mb-1.5 block text-xs font-medium text-primary"
             >
-              Default Historical Range
+              Default Chart Timeframe
             </label>
             <select
               id="default-chart-range"
@@ -677,7 +761,7 @@ export const SettingsPage: React.FC = () => {
                   defaultChartRange: e.target.value as ChartRange,
                 });
               }}
-              className="meridian-select h-10 w-full font-mono text-xs"
+              className="meridian-select h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 font-mono text-base md:text-xs"
             >
               {CHART_RANGES.map((r) => (
                 <option key={r} value={r}>
@@ -688,46 +772,34 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-3">
-          <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-primary">
-            <input
-              type="checkbox"
-              checked={showMovingAverages}
-              onChange={(e) => {
-                updateSettings({ showMovingAverages: e.target.checked });
-              }}
-              className="h-4 w-4 accent-accent"
-            />
-            <span>Show SMA 50 &amp; 200 overlays</span>
-          </label>
+        <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-3">
+          <AppPillSwitch
+            checked={showMovingAverages}
+            onChange={(checked) => {
+              updateSettings({ showMovingAverages: checked });
+            }}
+            label="50 & 200-Day Averages"
+          />
 
-          <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-primary">
-            <input
-              type="checkbox"
-              checked={showDrawdowns}
-              onChange={(e) => {
-                updateSettings({ showDrawdowns: e.target.checked });
-              }}
-              className="h-4 w-4 accent-accent"
-            />
-            <span>Highlight peak-to-trough drawdowns</span>
-          </label>
+          <AppPillSwitch
+            checked={showDrawdowns}
+            onChange={(checked) => {
+              updateSettings({ showDrawdowns: checked });
+            }}
+            label="Highlight Big Price Drops"
+          />
 
-          <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-primary">
-            <input
-              type="checkbox"
-              checked={showCatalystMarkers}
-              onChange={(e) => {
-                updateSettings({ showCatalystMarkers: e.target.checked });
-              }}
-              className="h-4 w-4 accent-accent"
-            />
-            <span>Show Catalyst Event Bubbles on charts</span>
-          </label>
+          <AppPillSwitch
+            checked={showCatalystMarkers}
+            onChange={(checked) => {
+              updateSettings({ showCatalystMarkers: checked });
+            }}
+            label="Show Event Markers"
+          />
         </div>
       </GlassVessel>
 
-      {/* 3. Customizable Discord Sentinel & Alert Sensitivity Controls */}
+      {/* 3. Discord Alerts & Alert Sensitivity */}
       <GlassVessel
         padding="md"
         readingWell
@@ -736,7 +808,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-accent" />
               <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Discord Sentinel Bot &amp; Customizable Alert Sensitivity
+                Discord Alerts &amp; Alert Sensitivity
               </h2>
             </div>
 
@@ -758,9 +830,9 @@ export const SettingsPage: React.FC = () => {
               <div className="text-xs font-semibold text-primary">
                 Discord Alert Sensitivity Profile
               </div>
-              <div className="text-[11px] text-secondary">
-                Controls which Gemini-triaged severity levels &amp; categories
-                ping your phone
+              <div className="text-xs text-secondary">
+                Controls which AI-analyzed severity levels &amp; categories ping
+                your phone
               </div>
             </div>
 
@@ -769,7 +841,7 @@ export const SettingsPage: React.FC = () => {
               ariaLabel="Discord Alert Profile"
               options={
                 [
-                  { value: 'critical_only', label: 'Critical Siren Only' },
+                  { value: 'critical_only', label: 'Urgent Only' },
                   { value: 'high_signal', label: 'High-Signal (Default)' },
                   { value: 'broad_pulse', label: 'Broad Pulse' },
                   { value: 'custom', label: 'Custom' },
@@ -794,66 +866,43 @@ export const SettingsPage: React.FC = () => {
           {/* Category Toggles */}
           <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
             {CATEGORY_LABELS.map(({ key, label, desc }) => (
-              <label
+              <AppPillSwitch
                 key={key}
-                className="lg-surface lg-surface-subtle flex cursor-pointer items-start justify-between gap-3 rounded-[18px] p-3 text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-primary">{label}</div>
-                  <div className="mt-0.5 text-[11px] text-secondary">
-                    {desc}
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.discordCategories[key]}
-                  onChange={() => handleToggleDiscordCategory(key)}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
-                />
-              </label>
+                checked={settings.discordCategories[key]}
+                onChange={() => handleToggleDiscordCategory(key)}
+                label={label}
+                description={desc}
+              />
             ))}
           </div>
 
           {/* Quiet Hours & Anomaly Thresholds */}
           <div className="grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-primary">
-                <input
-                  type="checkbox"
-                  checked={settings.quietHoursEnabled}
-                  onChange={(e) => {
-                    updateSettings({ quietHoursEnabled: e.target.checked });
-                  }}
-                  className="h-4 w-4 accent-accent"
-                />
-                <span>
-                  Enable Quiet Hours ({settings.quietHoursStartEt} –{' '}
-                  {settings.quietHoursEndEt} ET)
-                </span>
-              </label>
+            <div className="space-y-2.5">
+              <AppPillSwitch
+                checked={settings.quietHoursEnabled}
+                onChange={(checked) => {
+                  updateSettings({ quietHoursEnabled: checked });
+                }}
+                label={`Enable Quiet Hours (${settings.quietHoursStartEt} – ${settings.quietHoursEndEt} ET)`}
+              />
 
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-secondary">
-                <input
-                  type="checkbox"
-                  checked={settings.quietHoursAllowCritical}
-                  onChange={(e) => {
-                    updateSettings({
-                      quietHoursAllowCritical: e.target.checked,
-                    });
-                  }}
-                  className="h-4 w-4 accent-accent"
-                />
-                <span>
-                  Always allow CRITICAL alerts to break through Quiet Hours
-                </span>
-              </label>
+              <AppPillSwitch
+                checked={settings.quietHoursAllowCritical}
+                onChange={(checked) => {
+                  updateSettings({
+                    quietHoursAllowCritical: checked,
+                  });
+                }}
+                label="Always allow CRITICAL alerts during Quiet Hours"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label
                   htmlFor="anomaly-pct-input"
-                  className="mb-1 block text-[11px] font-medium text-secondary"
+                  className="mb-1 block text-xs font-medium text-secondary"
                 >
                   15m Price Move Trigger (%)
                 </label>
@@ -869,14 +918,14 @@ export const SettingsPage: React.FC = () => {
                         Number.parseFloat(e.target.value) || 2.5,
                     });
                   }}
-                  className="tabular-nums h-9 w-full rounded-full border border-strong bg-input px-3 font-mono text-xs text-primary"
+                  className="tabular-nums h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 font-mono text-base md:text-xs text-primary"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="anomaly-vol-input"
-                  className="mb-1 block text-[11px] font-medium text-secondary"
+                  className="mb-1 block text-xs font-medium text-secondary"
                 >
                   Relative Volume Trigger (x)
                 </label>
@@ -892,20 +941,17 @@ export const SettingsPage: React.FC = () => {
                         Number.parseFloat(e.target.value) || 3.0,
                     });
                   }}
-                  className="tabular-nums h-9 w-full rounded-full border border-strong bg-input px-3 font-mono text-xs text-primary"
+                  className="tabular-nums h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 font-mono text-base md:text-xs text-primary"
                 />
               </div>
             </div>
           </div>
 
-          {/* Self-Training Clickbait & Noise Blocklist Editor */}
+          {/* Blocked Noise Sources Editor */}
           <div className="border-t border-[var(--border-subtle)] pt-4">
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-primary">
               <ShieldAlert className="h-4 w-4 text-warn-text" />
-              <span>
-                Self-Training Clickbait &amp; Noise Blocklist ({blocklist.length}
-                )
-              </span>
+              <span>Blocked Noise Sources ({blocklist.length})</span>
             </div>
 
             <form
@@ -918,7 +964,7 @@ export const SettingsPage: React.FC = () => {
                   setNewBlockKind(e.target.value as NoiseBlocklistKind)
                 }
                 aria-label="Noise blocklist rule kind"
-                className="meridian-select h-9 text-xs"
+                className="meridian-select h-10 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
               >
                 <option value="domain">Domain</option>
                 <option value="title_regex">Title Pattern</option>
@@ -931,7 +977,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setNewBlockPattern(e.target.value)}
                 placeholder="e.g. fool.com or /should you buy/i"
                 aria-label="Noise blocklist pattern"
-                className="h-9 min-w-[200px] flex-1 rounded-full border border-strong bg-input px-3.5 font-mono text-xs text-primary"
+                className="h-10 min-w-[200px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary"
               />
 
               <GlassButton
@@ -944,12 +990,19 @@ export const SettingsPage: React.FC = () => {
               </GlassButton>
             </form>
 
-            {blocklist.length > 0 && (
+            {blocklist.length === 0 ? (
+              <EmptyState
+                icon={<ShieldAlert className="h-5 w-5" />}
+                title="No blocked sources yet"
+                description="Add a domain, title pattern, or outlet above to filter out noisy headlines."
+                className="py-6"
+              />
+            ) : (
               <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
                 {blocklist.map((entry) => (
                   <div
                     key={entry.id}
-                    className="lg-surface lg-surface-subtle inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 text-xs"
                   >
                     <GlassBadge size="xs" tone="neutral">
                       {entry.kind}
@@ -958,7 +1011,7 @@ export const SettingsPage: React.FC = () => {
                       {entry.pattern}
                     </span>
                     {entry.hitCount > 0 && (
-                      <span className="font-mono text-[10px] text-muted">
+                      <span className="font-mono text-xs text-muted">
                         ({entry.hitCount} blocked)
                       </span>
                     )}
@@ -966,9 +1019,9 @@ export const SettingsPage: React.FC = () => {
                       type="button"
                       aria-label={`Remove blocklist rule ${entry.pattern}`}
                       onClick={() => void handleDeleteBlocklistEntry(entry.id)}
-                      className="text-muted hover:text-loss-text"
+                      className="coarse-hit-target inline-flex items-center justify-center rounded-full p-1 text-muted hover:text-loss-text"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 ))}
@@ -978,7 +1031,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       </GlassVessel>
 
-      {/* 4. Broken-Laptop Ubuntu Server Health & Gemini Free-Tier Quota Orbs */}
+      {/* 4. Server & Daily AI Status */}
       <GlassVessel
         padding="md"
         readingWell
@@ -987,7 +1040,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Cpu className="h-4 w-4 text-accent" />
               <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Broken-Laptop Ubuntu Coexistence &amp; Gemini Free-Tier Quota
+                Server &amp; Daily AI Status
               </h2>
             </div>
 
@@ -998,7 +1051,7 @@ export const SettingsPage: React.FC = () => {
                 leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
                 onClick={() => void loadDiagnosticsAndSettings()}
               >
-                Refresh Telemetry
+                Refresh Status
               </GlassButton>
               <GlassButton
                 size="xs"
@@ -1006,7 +1059,7 @@ export const SettingsPage: React.FC = () => {
                 leftIcon={<HardDrive className="h-3.5 w-3.5" />}
                 onClick={() => void handleTriggerBackup()}
               >
-                Create Hot SQLite Backup
+                Save Backup
               </GlassButton>
             </div>
           </div>
@@ -1035,15 +1088,15 @@ export const SettingsPage: React.FC = () => {
               label={
                 triageRemainingPct !== null ? `${triageRemainingPct}%` : '—'
               }
-              sublabel="Triage Free"
+              sublabel="Left Today"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
-              Gemini News Triage
+              Daily AI Usage
             </div>
-            <div className="tabular-nums font-mono text-[11px] text-secondary">
+            <div className="tabular-nums font-mono text-xs text-secondary">
               {activeQuota
                 ? `${activeQuota.triageUsedToday} / ${activeQuota.triageCapDaily} calls`
-                : 'gemini-2.5-flash-lite'}
+                : 'Daily AI summary quota'}
             </div>
           </div>
 
@@ -1062,10 +1115,10 @@ export const SettingsPage: React.FC = () => {
               sublabel="/ 350MB Cap"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
-              Node Process RSS RAM
+              App Memory
             </div>
-            <div className="font-mono text-[11px] text-secondary">
-              CPUQuota=40% · Nice=10
+            <div className="font-mono text-xs text-secondary">
+              Lightweight Server Mode
             </div>
           </div>
 
@@ -1084,18 +1137,18 @@ export const SettingsPage: React.FC = () => {
                 serverHealth?.discordConnected ? 'gain' : 'neutral'
               }
               label={dbSizeMb !== null ? `${dbSizeMb}MB` : '—'}
-              sublabel="node:sqlite"
+              sublabel="Database"
             />
             <div className="mt-2 text-xs font-semibold text-primary">
-              SQLite WAL &amp; Discord Bot
+              Database &amp; Alert Bot
             </div>
-            <div className="font-mono text-[11px] text-secondary">
+            <div className="font-mono text-xs text-secondary">
               {serverHealth?.discordConnected
                 ? serverHealth.discordLatencyMs !== null &&
                   serverHealth.discordLatencyMs !== undefined
                   ? `Discord Online (${serverHealth.discordLatencyMs}ms)`
                   : 'Discord Online'
-                : 'Single-File WAL Active'}
+                : 'Local Database Active'}
             </div>
           </div>
         </div>
@@ -1109,7 +1162,7 @@ export const SettingsPage: React.FC = () => {
         {/* Feed Freshness Map */}
         {serverHealth?.feeds && serverHealth.feeds.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-            <span className="text-[11px] font-semibold text-secondary">
+            <span className="text-xs font-semibold text-secondary">
               Data Feed Freshness:
             </span>
             {serverHealth.feeds.map((feed) => (
@@ -1147,16 +1200,15 @@ export const SettingsPage: React.FC = () => {
             </div>
             {isStandalone && (
               <GlassBadge size="xs" tone="gain">
-                Installed (Standalone PWA)
+                Installed
               </GlassBadge>
             )}
           </div>
         }
       >
         <p className="text-xs text-secondary">
-          Add Meridian V2 to your phone Home Screen over private Tailscale Serve
-          HTTPS (<code className="font-mono">:8443</code>) for zero-login mobile
-          access with offline cached fallback.
+          Add Meridian to your phone Home Screen for quick app-like access even
+          when offline.
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -1164,28 +1216,28 @@ export const SettingsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void promptInstall()}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-accent px-4 text-xs font-semibold text-accent-fg hover:bg-accent-hover"
+              className="coarse-hit-target inline-flex min-h-[42px] items-center gap-2 rounded-full bg-accent px-4 text-xs font-semibold text-accent-fg hover:bg-accent-hover"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               Install Meridian
             </button>
           ) : (
             <div className="grid w-full grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-              <div className="lg-reading-well p-3">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3">
                 <div className="font-semibold text-primary">
                   Chrome / Edge (Phone &amp; Desktop)
                 </div>
-                <p className="mt-1 text-[11px] text-secondary">
+                <p className="mt-1 text-xs text-secondary">
                   Open the browser menu and select{' '}
                   <strong className="text-primary">Add to Home screen</strong>{' '}
                   or <strong className="text-primary">Install app</strong>.
                 </p>
               </div>
-              <div className="lg-reading-well p-3">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3">
                 <div className="font-semibold text-primary">
-                  Safari (iPhone / iPad via Tailscale HTTPS)
+                  Safari (iPhone / iPad)
                 </div>
-                <p className="mt-1 text-[11px] text-secondary">
+                <p className="mt-1 text-xs text-secondary">
                   Tap <strong className="text-primary">Share</strong> and choose{' '}
                   <strong className="text-primary">Add to Home Screen</strong>.
                 </p>
@@ -1208,7 +1260,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Server className="h-4 w-4 text-accent" aria-hidden="true" />
               <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Backend Endpoint (Tailscale / Custom)
+                Custom Server Address
               </h2>
             </div>
           }
@@ -1220,7 +1272,7 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => setApiUrlInput(e.target.value)}
               placeholder="http://127.0.0.1:4100"
               aria-label="Custom backend API base URL"
-              className="h-10 w-full rounded-full border border-strong bg-input px-3.5 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+              className="h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
             />
             <div className="flex flex-wrap gap-2">
               <GlassButton type="submit" size="sm" variant="primary">
@@ -1249,7 +1301,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </form>
 
-          <div className="mt-3 space-y-1 font-mono text-[11px] text-muted">
+          <div className="mt-3 space-y-1 font-mono text-xs text-muted">
             <div>API: {getApiBaseUrl() || '(same-origin :4100)'}</div>
             <div>WS: {getWsUrl()}</div>
             {healthStatus && <div className="text-accent">{healthStatus}</div>}
@@ -1268,10 +1320,9 @@ export const SettingsPage: React.FC = () => {
           }
         >
           <p className="text-xs text-secondary">
-            Meridian caches your latest real SQLite snapshots locally with
-            explicit <code className="font-mono">provenance: cached</code>{' '}
-            stamps so screens stay legible during network drops without ever
-            fabricating synthetic prices.
+            Meridian saves recent real market prices on your device so pages
+            stay readable if your connection drops — it never invents fake
+            prices.
           </p>
           <div className="mt-4">
             <GlassButton

@@ -399,21 +399,28 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
   let code: string | undefined;
   let details: unknown;
   try {
-    const body = (await res.json()) as {
-      error?: string;
-      message?: string;
-      code?: string;
-    };
-    message = body.error || body.message || message;
-    code = body.code;
-    details = body;
-  } catch {
-    try {
-      const text = await res.text();
-      if (text) message = text;
-    } catch {
-      // ignore
+    const rawText = await res.text();
+    const trimmed = rawText.trim();
+    if (trimmed) {
+      try {
+        const body = JSON.parse(rawText) as {
+          error?: string;
+          message?: string;
+          code?: string;
+        };
+        if (body && typeof body === 'object') {
+          message = body.error || body.message || message;
+          code = body.code;
+          details = body;
+        }
+      } catch {
+        if (!trimmed.startsWith('<')) {
+          message = trimmed;
+        }
+      }
     }
+  } catch {
+    // ignore
   }
   return new ApiError(message, res.status, code, details);
 }

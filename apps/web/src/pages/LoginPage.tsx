@@ -16,6 +16,7 @@ export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [showAdminKey, setShowAdminKey] = useState(false);
   const [adminSecret, setAdminSecret] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
 
   const handleModeChange = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -23,12 +24,19 @@ export const LoginPage: React.FC = () => {
       setShowAdminKey(false);
       setAdminSecret('');
     }
+    setLocalError(null);
     clearError();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setLocalError(null);
     if (mode === 'login') {
+      if (showAdminKey && !adminSecret.trim()) {
+        setLocalError('Please enter the admin key.');
+        return;
+      }
       await login(username, showAdminKey ? adminSecret : undefined);
     } else {
       await register(username);
@@ -36,9 +44,12 @@ export const LoginPage: React.FC = () => {
   };
 
   const resolvedErrorText = (() => {
+    if (localError) return localError;
     if (!error) return null;
     if (errorCode === 'INVALID_CREDENTIALS') {
-      return 'Invalid credentials. Check your username or admin access key and try again.';
+      return showAdminKey
+        ? 'Wrong username or admin key. Check both and try again.'
+        : "We couldn't find that username. Check the spelling or create an account.";
     }
     if (errorCode === 'WAITLIST_FULL') {
       return 'The waitlist is currently full. Please check back later once pending requests are reviewed.';
@@ -64,7 +75,7 @@ export const LoginPage: React.FC = () => {
               MERIDIAN
             </h1>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Real-Time Institutional Market Intelligence &amp; AI Sentinel
+              Live Stock Tracker &amp; Market Alerts
             </p>
           </div>
 
@@ -99,9 +110,10 @@ export const LoginPage: React.FC = () => {
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value);
+                  if (localError) setLocalError(null);
                   if (error) clearError();
                 }}
-                className="h-11 w-full rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
 
@@ -116,15 +128,16 @@ export const LoginPage: React.FC = () => {
                         if (prev) setAdminSecret('');
                         return !prev;
                       });
+                      if (localError) setLocalError(null);
                       if (error) clearError();
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                    className={`coarse-hit-target inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                       showAdminKey
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-outline)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    <Shield className="h-3 w-3" aria-hidden="true" />
+                    <Shield className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Admin Sign In</span>
                   </button>
                 </div>
@@ -146,9 +159,10 @@ export const LoginPage: React.FC = () => {
                       value={adminSecret}
                       onChange={(e) => {
                         setAdminSecret(e.target.value);
+                        if (localError) setLocalError(null);
                         if (error) clearError();
                       }}
-                      className="h-11 w-full rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                      className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                     />
                   </div>
                 )}
@@ -156,7 +170,7 @@ export const LoginPage: React.FC = () => {
             )}
 
             {mode === 'register' && (
-              <p className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              <p className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                 New accounts join the Meridian waitlist pending admin approval.
                 No password required.
               </p>
@@ -168,24 +182,29 @@ export const LoginPage: React.FC = () => {
                 className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-3.5 py-2.5 text-xs text-[var(--loss-text)]"
               >
                 <p className="font-medium">{resolvedErrorText}</p>
-                {errorCode === 'USERNAME_TAKEN' && mode === 'register' && (
-                  <button
-                    type="button"
-                    onClick={() => handleModeChange('login')}
-                    className="mt-1.5 inline-flex items-center rounded-full border border-[var(--loss-border)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-                  >
-                    Switch to Log In
-                  </button>
-                )}
-                {errorCode === 'USER_NOT_FOUND' && mode === 'login' && (
-                  <button
-                    type="button"
-                    onClick={() => handleModeChange('register')}
-                    className="mt-1.5 inline-flex items-center rounded-full border border-[var(--loss-border)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-                  >
-                    Create Account instead
-                  </button>
-                )}
+                {!localError &&
+                  errorCode === 'USERNAME_TAKEN' &&
+                  mode === 'register' && (
+                    <button
+                      type="button"
+                      onClick={() => handleModeChange('login')}
+                      className="coarse-hit-target mt-1.5 inline-flex items-center rounded-full border border-[var(--loss-border)] bg-[var(--surface-default)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-outline)]"
+                    >
+                      Switch to Log In
+                    </button>
+                  )}
+                {!localError &&
+                  errorCode === 'INVALID_CREDENTIALS' &&
+                  mode === 'login' &&
+                  !showAdminKey && (
+                    <button
+                      type="button"
+                      onClick={() => handleModeChange('register')}
+                      className="coarse-hit-target mt-1.5 inline-flex items-center rounded-full border border-[var(--loss-border)] bg-[var(--surface-default)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-outline)]"
+                    >
+                      Create Account instead
+                    </button>
+                  )}
               </div>
             )}
 

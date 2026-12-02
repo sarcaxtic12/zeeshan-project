@@ -74,11 +74,11 @@ export class ErrorBoundary extends React.Component<
               View Rendering Interrupted
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Meridian isolated an unexpected component failure so your session
-              and market stream remain intact.
+              We isolated this view error so your session and live prices keep
+              working normally.
             </p>
             {this.state.errorMessage && (
-              <pre className="lg-reading-well mt-3 overflow-x-auto rounded-[16px] px-3.5 py-2.5 font-mono text-[11px] text-[var(--loss-text)]">
+              <pre className="lg-reading-well mt-3 overflow-x-auto rounded-lg px-3.5 py-2.5 font-mono text-xs text-[var(--loss-text)]">
                 {this.state.errorMessage}
               </pre>
             )}

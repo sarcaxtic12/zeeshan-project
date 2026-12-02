@@ -1,0 +1,15 @@
+{
+  "$description": "Semantic surface overrides for opt-in OLED Black Mode.",
+  "surface": {
+    "lowest": { "$type": "color", "$value": "{color.oled.surfaceLowest}" },
+    "canvas": { "$type": "color", "$value": "{color.oled.surfaceCanvas}" },
+    "low": { "$type": "color", "$value": "{color.oled.surfaceLow}" },
+    "default": { "$type": "color", "$value": "{color.oled.surfaceDefault}" },
+    "elevated": { "$type": "color", "$value": "{color.oled.surfaceHigh}" },
+    "high": { "$type": "color", "$value": "{color.oled.surfaceHigh}" },
+    "highest": { "$type": "color", "$value": "{color.oled.surfaceHighest}" },
+    "hover": { "$type": "color", "$value": "{color.oled.surfaceHighest}" },
+    "input": { "$type": "color", "$value": "{color.oled.surfaceLow}" },
+    "readingWell": { "$type": "color", "$value": "{color.oled.surfaceLow}" }
+  }
+}

@@ -78,7 +78,7 @@ describe('Meridian V2 Frontend Core', () => {
       meta.setAttribute('name', 'theme-color');
       document.head.appendChild(meta);
     }
-    meta.setAttribute('content', '#EDF2F7');
+    meta.setAttribute('content', '#F7F8FA');
     resetPreferencesForTests();
   });
 
@@ -187,7 +187,7 @@ describe('Meridian V2 Frontend Core', () => {
       document
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute('content'),
-    ).toBe('#EDF2F7');
+    ).toBe('#F7F8FA');
 
     // SettingsPage stays clean without Sign In / Create Account buttons
     expect(screen.queryByRole('button', { name: /Sign In/i })).toBeNull();
@@ -205,7 +205,7 @@ describe('Meridian V2 Frontend Core', () => {
       document
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute('content'),
-    ).toBe('#191F2B');
+    ).toBe('#0F1115');
 
     // Switch to System (OS prefers light -> resolves daylight)
     fireEvent.click(screen.getByRole('button', { name: /System Match OS/i }));
@@ -407,6 +407,70 @@ describe('Meridian V2 Frontend Core', () => {
       'twilight',
     );
     expect(localStorage.getItem('meridian:primaryCurrency')).toBe('CAD');
+  });
+
+  it('applies local-first OLED, high-contrast, CVD Blue/Orange, and density attributes via useTheme without polluting backend PUT', async () => {
+    const putBodies: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/settings') && init?.method === 'PUT') {
+        putBodies.push(String(init.body ?? ''));
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const { useTheme } = await import('../hooks/useTheme');
+    const Probe: React.FC = () => {
+      const {
+        setTheme,
+        setContrastLevel,
+        setColorblindPalette,
+        setDensity,
+      } = useTheme();
+      return (
+        <div>
+          <button type="button" onClick={() => setTheme('oled')}>
+            Set OLED
+          </button>
+          <button type="button" onClick={() => setContrastLevel('high')}>
+            Set High Contrast
+          </button>
+          <button
+            type="button"
+            onClick={() => setColorblindPalette('blue_orange')}
+          >
+            Set CVD
+          </button>
+          <button type="button" onClick={() => setDensity('compact')}>
+            Set Compact
+          </button>
+        </div>
+      );
+    };
+
+    render(<Probe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set OLED' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set High Contrast' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set CVD' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set Compact' }));
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('oled');
+    expect(
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.getAttribute('content'),
+    ).toBe('#000000');
+    expect(document.documentElement.getAttribute('data-contrast')).toBe('high');
+    expect(document.documentElement.getAttribute('data-palette')).toBe(
+      'blue_orange',
+    );
+    expect(document.documentElement.getAttribute('data-density')).toBe(
+      'compact',
+    );
+    expect(localStorage.getItem('meridian:theme')).toBe('oled');
+    // Legacy backend PUT receives safe 'twilight' fallback for OLED and zero unschema'd fields
+    expect(putBodies.length).toBeGreaterThanOrEqual(1);
+    expect(JSON.parse(putBodies[0]).theme).toBe('twilight');
   });
 
   it('formats dual currency, volume, market cap, provenance, bytes, and countdowns cleanly', () => {

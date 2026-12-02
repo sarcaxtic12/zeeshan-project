@@ -27,6 +27,7 @@ import {
 } from '../components/glass';
 import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
+import { InlineError, showSnackbar } from '../design-system';
 import { apiDelete, apiGet, apiPut } from '../lib/api';
 import {
   formatCurrency,
@@ -58,9 +59,11 @@ export const PortfolioPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [offlineWarning, setOfflineWarning] = useState<string | null>(null);
 
   // Add / Edit Position Sheet state
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [editingSymbol, setEditingSymbol] = useState('');
   const [sharesInput, setSharesInput] = useState('10');
   const [avgCostInput, setAvgCostInput] = useState('125.00');
@@ -124,6 +127,7 @@ export const PortfolioPage: React.FC = () => {
     setAvgCostInput('100.00');
     setCostCurrency(presetSymbol.endsWith('.TO') ? 'CAD' : primaryCurrency);
     setNotesInput('');
+    setModalError(null);
     setSheetOpen(true);
   };
 
@@ -133,28 +137,30 @@ export const PortfolioPage: React.FC = () => {
     setAvgCostInput(String(pos.avgCost));
     setCostCurrency(pos.costCurrency);
     setNotesInput(pos.notes ?? '');
+    setModalError(null);
     setSheetOpen(true);
   };
 
   const handleSavePosition = async (event: React.FormEvent) => {
     event.preventDefault();
     setFeedbackMsg(null);
-    setErrorMsg(null);
+    setOfflineWarning(null);
+    setModalError(null);
 
     const canonicalSymbol = normalizeTickerSymbol(editingSymbol);
     const shares = Number.parseFloat(sharesInput);
     const avgCost = Number.parseFloat(avgCostInput);
 
     if (!canonicalSymbol) {
-      setErrorMsg('Please enter a valid US, TSX (.TO), or ETF ticker symbol.');
+      setModalError('Please enter a valid stock or ETF symbol (like NVDA or XEQT.TO).');
       return;
     }
     if (!Number.isFinite(shares) || shares <= 0) {
-      setErrorMsg('Shares must be a positive number.');
+      setModalError('Shares must be a positive number.');
       return;
     }
     if (!Number.isFinite(avgCost) || avgCost <= 0) {
-      setErrorMsg('Average cost must be a positive number.');
+      setModalError('Average cost must be a positive number.');
       return;
     }
 
@@ -197,7 +203,9 @@ export const PortfolioPage: React.FC = () => {
         );
         return [...filtered, optimisticPos];
       });
-      setFeedbackMsg(`Saved ${canonicalSymbol} locally.`);
+      setOfflineWarning(
+        `Saved ${canonicalSymbol} on this device, but could not sync with the server yet.`,
+      );
       setSheetOpen(false);
     } finally {
       setSaving(false);
@@ -206,15 +214,40 @@ export const PortfolioPage: React.FC = () => {
 
   const handleDeletePosition = async (symbol: string) => {
     const canonical = normalizeTickerSymbol(symbol);
+    const removed = positions.find(
+      (p) => normalizeTickerSymbol(p.symbol) === canonical,
+    );
     setPositions((prev) =>
       prev.filter((p) => normalizeTickerSymbol(p.symbol) !== canonical),
     );
-    setFeedbackMsg(`Removed ${canonical} from portfolio.`);
+    if (removed) {
+      showSnackbar({
+        message: `Removed ${canonical} from your portfolio.`,
+        actionLabel: 'Undo',
+        onAction: async () => {
+          setPositions((prev) => [
+            ...prev.filter((p) => normalizeTickerSymbol(p.symbol) !== canonical),
+            removed,
+          ]);
+          try {
+            await apiPut(`/api/portfolio/${encodeURIComponent(canonical)}`, {
+              symbol: canonical,
+              shares: removed.shares,
+              avgCost: removed.avgCost,
+              costCurrency: removed.costCurrency,
+              notes: removed.notes,
+            });
+          } catch {
+            // optimistic restore kept locally
+          }
+        },
+      });
+    }
     try {
       await apiDelete(`/api/portfolio/${encodeURIComponent(canonical)}`);
       void loadPortfolio();
     } catch {
-      // already removed optimistically
+      setOfflineWarning(`Removed ${canonical} locally — server sync failed.`);
     }
   };
 
@@ -260,7 +293,7 @@ export const PortfolioPage: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-              Personal Portfolio &amp; Cost-Basis Tracker
+              My Portfolio
             </h1>
             <GlassBadge
               variant="provenance"
@@ -268,8 +301,8 @@ export const PortfolioPage: React.FC = () => {
             />
           </div>
           <p className="mt-0.5 text-xs text-secondary">
-            Dual-currency CAD &amp; USD valuation • Boosts owned tickers +35 pts
-            in AI News Triage &amp; embeds live dollar impact in Discord alerts
+            Live CAD &amp; USD profit tracking • Stocks you own appear first in
+            News &amp; Alerts
           </p>
         </div>
 
@@ -308,19 +341,26 @@ export const PortfolioPage: React.FC = () => {
       {feedbackMsg && (
         <div
           role="status"
-          className="lg-surface rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
+          className="rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
         >
           {feedbackMsg}
         </div>
       )}
 
-      {errorMsg && (
+      {offlineWarning && (
         <div
-          role="alert"
-          className="lg-surface rounded-full border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-2 text-xs font-medium text-loss-text"
+          role="status"
+          className="rounded-full border border-[var(--warn-border)] bg-[var(--warn-soft)] px-4 py-2 text-xs font-medium text-warn-text"
         >
-          {errorMsg}
+          {offlineWarning}
         </div>
+      )}
+
+      {errorMsg && (
+        <InlineError
+          message={errorMsg}
+          onRetry={() => void loadPortfolio()}
+        />
       )}
 
       {/* Centerpiece Portfolio Allocation Orb & Dual-Currency Summary Vessel */}
@@ -427,15 +467,15 @@ export const PortfolioPage: React.FC = () => {
             <div className="lg-reading-well flex flex-col justify-between p-4">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                 <ShieldCheck className="h-4 w-4 text-gain-text" />
-                <span>Discord Sentinel Portfolio Priority Active</span>
+                <span>Holdings Mix &amp; Concentration</span>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-secondary">
-                Owned positions automatically receive a{' '}
-                <strong>+35 Stage-1 triage boost</strong> and display live
-                15-minute dollar impact inside Discord critical embeds.
+              <p className="mt-1 text-xs leading-relaxed text-secondary">
+                {liveSummary.positions.length > 0
+                  ? `${liveSummary.positions.length} active holdings · Largest position is ${topHoldingWeight.toFixed(1)}% of your portfolio.`
+                  : 'Add shares below to track your CAD/USD value and prioritize news for stocks you own.'}
               </p>
-              <div className="mt-2 font-mono text-[10px] text-muted">
-                As of {formatRelativeSeconds(liveSummary.asOf)}
+              <div className="mt-2 font-mono text-xs text-muted">
+                Updated {formatRelativeSeconds(liveSummary.asOf)}
               </div>
             </div>
           </div>
@@ -455,13 +495,13 @@ export const PortfolioPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-muted">Quick add:</span>
+              <span className="text-xs text-muted">Quick add:</span>
               {QUICK_TICKER_SUGGESTIONS.map((sym) => (
                 <button
                   key={sym}
                   type="button"
                   onClick={() => openAddModal(sym)}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-secondary hover:border-accent hover:text-primary"
+                  className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-medium text-secondary hover:border-accent hover:text-primary"
                 >
                   +{sym}
                 </button>
@@ -578,21 +618,21 @@ export const PortfolioPage: React.FC = () => {
 
                   {/* Live Valuation & P&L */}
                   <div className="flex flex-wrap items-center gap-5">
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase text-muted">
+                    <div className="text-end">
+                      <div className="text-xs uppercase text-muted">
                         Market Value
                       </div>
                       <div className="tabular-nums font-mono text-sm font-bold text-primary">
                         {formatCurrency(marketValPrimary, primaryCurrency)}
                       </div>
-                      <div className="tabular-nums font-mono text-[11px] text-secondary">
+                      <div className="tabular-nums font-mono text-xs text-secondary">
                         {formatCurrency(marketValSecondary, secondaryCode)}
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase text-muted">
-                        Today P&amp;L
+                    <div className="text-end">
+                      <div className="text-xs uppercase text-muted">
+                        Today&apos;s Change
                       </div>
                       <div
                         className={`tabular-nums font-mono text-xs font-semibold ${
@@ -603,14 +643,16 @@ export const PortfolioPage: React.FC = () => {
                       >
                         {formatSignedDollar(dayDeltaPrimary, primaryCurrency)}
                       </div>
-                      <div className="tabular-nums font-mono text-[11px] text-secondary">
-                        {formatSignedPercent(item.dayChangePct)}
+                      <div className="tabular-nums font-mono text-xs text-secondary">
+                        {formatSignedPercent(item.dayChangePct, {
+                          withArrow: true,
+                        })}
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase text-muted">
-                        Total Unrealized
+                    <div className="text-end">
+                      <div className="text-xs uppercase text-muted">
+                        Total Profit / Loss
                       </div>
                       <div
                         className={`tabular-nums font-mono text-xs font-semibold ${
@@ -621,7 +663,7 @@ export const PortfolioPage: React.FC = () => {
                       >
                         {formatSignedDollar(unrealizedPrimary, primaryCurrency)}
                       </div>
-                      <div className="tabular-nums font-mono text-[11px] text-secondary">
+                      <div className="tabular-nums font-mono text-xs text-secondary">
                         {formatSignedPercent(item.unrealizedGainPct, {
                           withArrow: true,
                         })}
@@ -662,16 +704,25 @@ export const PortfolioPage: React.FC = () => {
       <GlassSheet
         isOpen={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        title="Add or Update Portfolio Position"
-        subtitle="Supports US equities (NVDA, AAPL), Canadian TSX stocks/ETFs (XEQT.TO, VFV.TO, SHOP.TO), and US ETFs (SPY, QQQ)"
+        title="Add or Update Holding"
+        subtitle="Enter any US stock (NVDA, AAPL), Canadian TSX stock/ETF (XEQT.TO, VFV.TO), or US ETF (SPY, QQQ)"
       >
         <form onSubmit={handleSavePosition} className="space-y-4">
+          {modalError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-3.5 py-2.5 text-xs font-medium text-loss-text"
+            >
+              {modalError}
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="portfolio-symbol-input"
               className="mb-1 block text-xs font-medium text-primary"
             >
-              Ticker Symbol
+              Stock or ETF Symbol
             </label>
             <input
               id="portfolio-symbol-input"
@@ -680,7 +731,7 @@ export const PortfolioPage: React.FC = () => {
               value={editingSymbol}
               onChange={(e) => setEditingSymbol(e.target.value.toUpperCase())}
               placeholder="e.g. NVDA, XEQT.TO, VFV.TO, SPY"
-              className="h-11 w-full rounded-full border border-strong bg-input px-4 font-mono text-sm uppercase text-primary focus:border-accent focus:outline-none"
+              className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm uppercase text-primary focus:border-accent focus:outline-none"
             />
           </div>
 
@@ -700,7 +751,7 @@ export const PortfolioPage: React.FC = () => {
                 step="any"
                 value={sharesInput}
                 onChange={(e) => setSharesInput(e.target.value)}
-                className="tabular-nums h-11 w-full rounded-full border border-strong bg-input px-4 font-mono text-sm text-primary focus:border-accent focus:outline-none"
+                className="tabular-nums h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none"
               />
             </div>
 
@@ -719,16 +770,17 @@ export const PortfolioPage: React.FC = () => {
                 step="any"
                 value={avgCostInput}
                 onChange={(e) => setAvgCostInput(e.target.value)}
-                className="tabular-nums h-11 w-full rounded-full border border-strong bg-input px-4 font-mono text-sm text-primary focus:border-accent focus:outline-none"
+                className="tabular-nums h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-primary">
-                Cost Basis Currency
+                Currency Paid
               </label>
               <GlassSegmentedPill
                 fullWidth
+                mode="segmented"
                 ariaLabel="Cost Basis Currency"
                 options={[
                   { value: 'CAD', label: 'CAD' },
@@ -752,8 +804,8 @@ export const PortfolioPage: React.FC = () => {
               type="text"
               value={notesInput}
               onChange={(e) => setNotesInput(e.target.value)}
-              placeholder="e.g. TFSA core holding / AI semiconductor thesis"
-              className="h-11 w-full rounded-full border border-strong bg-input px-4 text-xs text-primary focus:border-accent focus:outline-none"
+              placeholder="e.g. TFSA core holding"
+              className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 text-base md:text-xs text-primary focus:border-accent focus:outline-none"
             />
           </div>
 

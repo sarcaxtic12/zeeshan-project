@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { CurrencyCode } from '@meridian/shared';
 import { formatCurrency, formatDateShort } from '../../lib/format';
 
@@ -31,9 +31,17 @@ export function useContainerWidth(
   fallbackWidth = 760,
 ): number {
   const [width, setWidth] = useState<number>(fallbackWidth);
+  const observedElRef = useRef<HTMLElement | null>(null);
+  const observerRef = useRef<ResizeObserver | null>(null);
 
   useEffect(() => {
     const el = ref.current;
+    if (el === observedElRef.current) return;
+
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    observedElRef.current = el;
+
     if (!el) return;
 
     const measure = () => {
@@ -59,8 +67,16 @@ export function useContainerWidth(
     });
 
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref]);
+    observerRef.current = observer;
+  });
+
+  useEffect(() => {
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      observedElRef.current = null;
+    };
+  }, []);
 
   return width;
 }
@@ -407,7 +423,8 @@ export function ChartSkeleton({
   return React.createElement(
     'div',
     {
-      className: 'lg-surface rounded-[28px] p-5',
+      className:
+        'rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-5',
       role: 'status',
       'aria-label': label,
     },
@@ -422,7 +439,7 @@ export function ChartSkeleton({
       }),
     ),
     React.createElement('div', {
-      className: 'w-full skeleton-shimmer rounded-[18px]',
+      className: 'w-full skeleton-shimmer rounded-xl',
       style: {
         height,
       },

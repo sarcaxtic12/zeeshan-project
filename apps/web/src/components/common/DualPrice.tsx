@@ -82,11 +82,12 @@ export const DualPrice: React.FC<DualPriceProps> = ({
         ? 'tick-down'
         : '';
 
+  const prevPrice = priceUsd - (changeUsd ?? 0);
   const effectiveChange =
     changePct !== undefined
       ? changePct
-      : changeUsd !== undefined && priceUsd > 0
-        ? (changeUsd / (priceUsd - changeUsd)) * 100
+      : changeUsd !== undefined && priceUsd > 0 && Math.abs(prevPrice) > 1e-9
+        ? (changeUsd / prevPrice) * 100
         : undefined;
 
   const isUp = effectiveChange !== undefined && effectiveChange > 0.0001;

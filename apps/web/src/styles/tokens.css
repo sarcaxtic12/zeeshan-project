@@ -1,78 +1,42 @@
+@import './tokens.generated.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /* ==========================================================================
-   MERIDIAN — FLAT 2D DESIGN TOKENS (Light & Dark Themes)
+   MERIDIAN — PILL-FIRST TOKEN LAYER & COMPATIBILITY ALIASES
    ========================================================================== */
 
 :root,
 [data-theme='daylight'],
-[data-theme='light'] {
-  color-scheme: light;
-
-  /* Flat 2D Solid Surfaces */
-  --bg-canvas: #f1f5f9;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f8fafc;
-  --bg-hover: #e2e8f0;
-  --bg-input: #ffffff;
-  --bg-reading-well: #f8fafc;
+[data-theme='light'],
+[data-theme='twilight'],
+[data-theme='dark'],
+[data-theme='oled'] {
+  /* Legacy Surface & Border Aliases mapped cleanly to DTCG semantic tokens */
+  --bg-canvas: var(--surface-canvas);
+  --bg-surface: var(--surface-default);
+  --bg-elevated: var(--surface-elevated);
+  --bg-hover: var(--surface-hover);
+  --bg-input: var(--surface-input);
+  --bg-reading-well: var(--surface-reading-well);
   --bg-reading-well-border: var(--border-subtle);
 
-  /* Crisp Solid Borders */
-  --border-subtle: #cbd5e1;
-  --border-strong: #94a3b8;
-
-  /* Compatibility Aliases (Solid 2D) */
-  --glass-fill: var(--bg-surface);
-  --glass-fill-elevated: var(--bg-elevated);
-  --glass-fill-subtle: var(--bg-elevated);
-  --glass-fill-solid: var(--bg-surface);
+  --glass-fill: var(--surface-default);
+  --glass-fill-elevated: var(--surface-elevated);
+  --glass-fill-subtle: var(--surface-low);
+  --glass-fill-solid: var(--surface-default);
   --glass-border: var(--border-subtle);
-  --glass-border-outer: var(--border-subtle);
-  --glass-scrim: rgba(15, 23, 42, 0.45);
+  --glass-border-outer: var(--hairline-border);
+  --glass-scrim: var(--scrim-bg);
 
-  /* Typography Ink */
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  --gain-glass: var(--gain-soft);
+  --loss-glass: var(--loss-soft);
+  --warn-glass: var(--warn-soft);
 
-  /* Financial Semantic Accents */
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: #dbeafe;
-  --accent-fg: #ffffff;
+  --radius-vessel: var(--radius-card);
 
-  --gain: #15803d;
-  --gain-text: #166534;
-  --gain-soft: #dcfce7;
-  --gain-glass: #dcfce7;
-  --gain-border: #86efac;
-
-  --loss: #dc2626;
-  --loss-text: #b91c1c;
-  --loss-soft: #fee2e2;
-  --loss-glass: #fee2e2;
-  --loss-border: #fca5a5;
-
-  --warn: #d97706;
-  --warn-text: #b45309;
-  --warn-soft: #fef3c7;
-  --warn-glass: #fef3c7;
-  --warn-border: #fcd34d;
-
-  /* Pill & Rounded Radii */
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-well: 14px;
-  --radius-lg: 16px;
-  --radius-vessel: 16px;
-  --radius-xl: 20px;
-  --radius-sheet: 16px;
-  --radius-pill: 9999px;
-
-  /* Minimal Flat Shadows */
   --shadow-card: none;
   --shadow-vessel: none;
   --shadow-orb: none;
@@ -88,65 +52,18 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* ==========================================================================
-   DARK THEME (Twilight / Dark)
-   ========================================================================== */
-
 [data-theme='twilight'],
-[data-theme='dark'] {
-  color-scheme: dark;
-
-  --bg-canvas: #141923;
-  --bg-surface: #1c2331;
-  --bg-elevated: #242d3f;
-  --bg-hover: #2d384e;
-  --bg-input: #141923;
-  --bg-reading-well: #161c28;
-  --bg-reading-well-border: var(--border-subtle);
-
-  --border-subtle: #2d3748;
-  --border-strong: #475569;
-
-  --glass-fill: var(--bg-surface);
-  --glass-fill-elevated: var(--bg-elevated);
-  --glass-fill-subtle: var(--bg-elevated);
-  --glass-fill-solid: var(--bg-surface);
-  --glass-border: var(--border-subtle);
-  --glass-border-outer: var(--border-subtle);
-  --glass-scrim: rgba(0, 0, 0, 0.55);
-
-  --text-primary: #e2e8f0;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-soft: #1e3a5f;
-  --accent-fg: #ffffff;
-
-  --gain: #22c55e;
-  --gain-text: #4ade80;
-  --gain-soft: #143524;
-  --gain-glass: #143524;
-  --gain-border: #166534;
-
-  --loss: #ef4444;
-  --loss-text: #f87171;
-  --loss-soft: #3b181c;
-  --loss-glass: #3b181c;
-  --loss-border: #991b1b;
-
-  --warn: #f59e0b;
-  --warn-text: #fbbf24;
-  --warn-soft: #3b2a14;
-  --warn-glass: #3b2a14;
-  --warn-border: #92400e;
-
-  --shadow-card: none;
-  --shadow-vessel: none;
-  --shadow-orb: none;
+[data-theme='dark'],
+[data-theme='oled'] {
   --shadow-dock: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-overlay: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Pre-paint boot lock: eliminates transition flicker on cold start */
+[data-booting='true'] *,
+[data-booting='true'] *::before,
+[data-booting='true'] *::after {
+  transition: none !important;
 }
 
 /* ==========================================================================
@@ -157,7 +74,7 @@
   html,
   body {
     min-height: 100%;
-    background-color: var(--bg-canvas);
+    background-color: var(--surface-canvas);
     color: var(--text-primary);
     font-family:
       'Plus Jakarta Sans',
@@ -170,6 +87,8 @@
       sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   h1,
@@ -196,9 +115,19 @@
     border-color: var(--border-subtle);
   }
 
+  /* Two-tone dual-contrast focus ring (WCAG 2.2 SC 2.4.13 AAA standard) */
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--surface-canvas);
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
   }
 }
 
@@ -208,70 +137,116 @@
 }
 
 .font-mono {
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: 'tnum' 1, 'lnum' 1;
+  font-variant-numeric: tabular-nums lining-nums slashed-zero;
+  font-feature-settings: 'tnum' 1, 'lnum' 1, 'zero' 1;
 }
 
 /* ==========================================================================
-   FLAT 2D SURFACE UTILITIES
+   TWO-LAYER ELEVATION & INTERACTION PRIMITIVES
    ========================================================================== */
 
+/* Content Layer: 100% opaque flat 2D tonal surfaces (zero backdrop-filter) */
 .lg-surface {
   position: relative;
-  background-color: var(--bg-surface);
+  background-color: var(--surface-default);
   border: 1px solid var(--border-subtle);
 }
 
 .lg-surface-elevated {
-  background-color: var(--bg-elevated);
+  background-color: var(--surface-elevated);
   border: 1px solid var(--border-subtle);
 }
 
 .lg-surface-subtle {
-  background-color: var(--bg-elevated);
+  background-color: var(--surface-low);
   border: 1px solid var(--border-subtle);
 }
 
+/* Concentric inner reading well inside 16px card */
 .lg-reading-well {
   position: relative;
   border-radius: var(--radius-well);
-  background-color: var(--bg-reading-well);
+  background-color: var(--surface-reading-well);
   border: 1px solid var(--border-subtle);
 }
 
 .theme-surface {
-  background-color: var(--bg-surface);
+  background-color: var(--surface-default);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+}
+
+/* Scoped Control-Layer Toolbar Translucency (strictly floating docks/toolbars) */
+.control-toolbar-surface {
+  background-color: var(--control-toolbar-bg);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(var(--control-toolbar-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--control-toolbar-blur)) saturate(140%);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .control-toolbar-surface {
+    background-color: var(--surface-default);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+[data-contrast='high'] .control-toolbar-surface {
+  background-color: var(--surface-default);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Touch-safe hover gating: prevents sticky lit hover on touch devices */
+@media (hover: hover) and (pointer: fine) {
+  .pill-hover-surface:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+  .pill-hover-accent:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+  }
+}
+
+/* Coarse-pointer 48x48px invisible hit expansion without bloating compact desktop layout */
+.coarse-hit-target {
+  position: relative;
+}
+
+@media (any-pointer: coarse) {
+  .coarse-hit-target::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    min-width: 48px;
+    min-height: 48px;
+    width: 100%;
+    height: 100%;
+    transform: translate(-50%, -50%);
+  }
 }
 
 .meridian-select {
-  height: 2.5rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   max-width: 100%;
   padding: 0 2rem 0 0.875rem;
+  font-size: 1rem;
   line-height: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background-color: var(--bg-input);
+  background-color: var(--surface-input);
   color: var(--text-primary);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-outline);
   border-radius: var(--radius-pill);
 }
 
 @media (min-width: 768px) {
   .meridian-select {
-    height: 2.25rem;
-    min-height: 2.25rem;
-    line-height: normal;
+    min-height: 2.5rem;
+    font-size: 0.875rem;
   }
-}
-
-html,
-body {
-  overflow-x: clip;
-  max-width: 100%;
 }
 
 .no-scrollbar {
@@ -289,7 +264,7 @@ body {
 }
 
 /* ==========================================================================
-   SUBTLE STATE FEEDBACK & LOADING SPINNER
+   MINIMAL COMPOSITOR FEEDBACK & LOADING SKELETONS
    ========================================================================== */
 
 @keyframes tickFlashUp {
@@ -311,13 +286,13 @@ body {
 }
 
 .tick-up {
-  animation: tickFlashUp 500ms ease-out;
-  border-radius: var(--radius-sm);
+  animation: tickFlashUp 450ms ease-out;
+  border-radius: var(--radius-xs);
 }
 
 .tick-down {
-  animation: tickFlashDown 500ms ease-out;
-  border-radius: var(--radius-sm);
+  animation: tickFlashDown 450ms ease-out;
+  border-radius: var(--radius-xs);
 }
 
 @keyframes lgOrbitalSpin {
@@ -337,16 +312,14 @@ body {
   0%,
   100% {
     opacity: 0.55;
-    background-color: var(--bg-elevated);
   }
   50% {
     opacity: 0.9;
-    background-color: var(--bg-hover);
   }
 }
 
 .skeleton-shimmer {
-  background-color: var(--bg-elevated);
+  background-color: var(--surface-high);
   animation: skeletonPulse 1.5s ease-in-out infinite;
   border-radius: var(--radius-md);
 }

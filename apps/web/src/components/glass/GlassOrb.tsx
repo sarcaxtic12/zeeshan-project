@@ -174,18 +174,14 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         {label !== undefined && (
           <span
             className={`tabular-nums font-semibold text-[var(--text-primary)] ${
-              diameter >= 96
-                ? 'text-xs md:text-sm'
-                : diameter <= 36
-                  ? 'text-[9px]'
-                  : 'text-[11px] md:text-xs'
+              diameter >= 96 ? 'text-xs md:text-sm' : 'text-xs'
             }`}
           >
             {label}
           </span>
         )}
         {sublabel !== undefined && (
-          <span className="tabular-nums max-w-full truncate text-[9px] font-medium text-[var(--text-secondary)]">
+          <span className="tabular-nums max-w-full truncate text-xs font-medium text-[var(--text-secondary)]">
             {sublabel}
           </span>
         )}

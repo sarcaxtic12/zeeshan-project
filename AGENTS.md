@@ -8,12 +8,12 @@ This repository's single source of truth for AI agents is [`AI_PROJECT_HANDBOOK.
 - **$0/month budget:** Free feeds + Gemini API Free Tier only; never add paid APIs or cloud databases.
 - **Zero fake data:** Never synthesize OHLCV bars, quotes, news, analyst targets, or trades; fall back only to real cached SQLite data (`provenance: 'cached'`) or `unavailable` / `—`.
 - **Local SQLite auth & access gate:** One SQLite WAL file (`./data/meridian.db`) with username-only waitlist accounts, env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, DB-backed `HttpOnly` sessions, and remote-only `SERVER_ACCESS_TOKEN` gate for Tailscale Funnel; no regular-user passwords, JWTs, Postgres, Redis, or Docker Compose.
-- **Flat 2D Pill UI:** Zero `backdrop-filter`, zero JS spring physics, zero sliding droplets (`DESIGN_GUIDE.md` / `README.md` / `PROJECT_PROMPT_V2.md` contain stale Liquid Glass text).
+- **Two-Layer Pill UI (`DESIGN.md`):** Content layer (`[data-layer="content"]`) is 100% opaque Flat 2D with zero `backdrop-filter`; `.control-toolbar-surface` uses subtle blur strictly on navigation docks with opaque fallbacks (`reduced-transparency`/`high-contrast`/`forced-colors`); zero JS physics/droplets.
 - **`labserver` coexistence & secrets:** Port `4100` only (never touch `53/80/443/4422`), `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`; never commit secrets.
 
 ## Workflow & Rules
 - Follow **Know → Verify → Research → Build** (`AI_PROJECT_HANDBOOK.md` §0.3): verify real source files in the repo, and research current official docs/best practices online before adding/upgrading deps, touching external APIs, or building new features.
-- **Definition of Done:** `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run test` → `npm run smoke` (all green).
+- **Definition of Done:** `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run lint:ui` → `npm run test` → `npm run smoke` → `npm run test:e2e` (all green).
 - **On every change:** Update affected sections + Section 15 (Living Change Log) of `AI_PROJECT_HANDBOOK.md`.
 - **Never commit/push without explicit user approval:** Pushing to `master` auto-versions and deploys live to `labserver`.
 

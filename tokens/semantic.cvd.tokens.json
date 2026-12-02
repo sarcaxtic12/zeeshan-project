@@ -1,0 +1,23 @@
+{
+  "$description": "Semantic overrides for Colorblind-Safe Financial Palette (Blue Gain / Orange Loss).",
+  "light": {
+    "gain": { "$type": "color", "$value": "{color.light.cvdGain}" },
+    "gainText": { "$type": "color", "$value": "{color.light.cvdGain}" },
+    "gainSoft": { "$type": "color", "$value": "{color.light.cvdGainSoft}" },
+    "gainBorder": { "$type": "color", "$value": "{color.light.cvdGainBorder}" },
+    "loss": { "$type": "color", "$value": "{color.light.cvdLoss}" },
+    "lossText": { "$type": "color", "$value": "{color.light.cvdLoss}" },
+    "lossSoft": { "$type": "color", "$value": "{color.light.cvdLossSoft}" },
+    "lossBorder": { "$type": "color", "$value": "{color.light.cvdLossBorder}" }
+  },
+  "dark": {
+    "gain": { "$type": "color", "$value": "{color.dark.cvdGain}" },
+    "gainText": { "$type": "color", "$value": "{color.dark.cvdGain}" },
+    "gainSoft": { "$type": "color", "$value": "{color.dark.cvdGainSoft}" },
+    "gainBorder": { "$type": "color", "$value": "{color.dark.cvdGainBorder}" },
+    "loss": { "$type": "color", "$value": "{color.dark.cvdLoss}" },
+    "lossText": { "$type": "color", "$value": "{color.dark.cvdLoss}" },
+    "lossSoft": { "$type": "color", "$value": "{color.dark.cvdLossSoft}" },
+    "lossBorder": { "$type": "color", "$value": "{color.dark.cvdLossBorder}" }
+  }
+}

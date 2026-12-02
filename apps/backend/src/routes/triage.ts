@@ -171,8 +171,7 @@ export function createTriageRouter(deps: TriageRouterDeps): Router {
         res.status(200).json({
           ok: false,
           sent: false,
-          message:
-            'Discord bot is not configured. Add DISCORD_BOT_TOKEN and channel IDs in .env to enable live Discord alerts.',
+          message: 'Discord alerts are not set up on this server yet.',
         });
         return;
       }

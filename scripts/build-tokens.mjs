@@ -1,0 +1,363 @@
+#!/usr/bin/env node
+/**
+ * W3C DTCG 2025.10 Token Compiler for Meridian V2
+ * Reads tokens/*.tokens.json, validates strictly downward tier references,
+ * and emits:
+ *   - apps/web/src/styles/tokens.generated.css
+ *   - apps/web/src/design-system/tokens.ts
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
+const TOKENS_DIR = path.join(REPO_ROOT, 'tokens');
+
+function readJson(fileName) {
+  return JSON.parse(
+    fs.readFileSync(path.join(TOKENS_DIR, fileName), 'utf8'),
+  );
+}
+
+const primitive = readJson('primitive.tokens.json');
+const semanticLight = readJson('semantic.light.tokens.json');
+const semanticDark = readJson('semantic.dark.tokens.json');
+const semanticOled = readJson('semantic.oled.tokens.json');
+const semanticHc = readJson('semantic.high-contrast.tokens.json');
+const semanticCvd = readJson('semantic.cvd.tokens.json');
+const semanticDensity = readJson('semantic.density.tokens.json');
+const componentPill = readJson('component.pill.tokens.json');
+
+function lookupPath(root, dotPath) {
+  const parts = dotPath.split('.');
+  let cur = root;
+  for (const p of parts) {
+    if (cur && typeof cur === 'object' && p in cur) {
+      cur = cur[p];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+function resolveToken(node, rootPool) {
+  if (!node || typeof node !== 'object' || !('$value' in node)) {
+    throw new Error(`Invalid DTCG token node: ${JSON.stringify(node)}`);
+  }
+  const val = node.$value;
+  if (typeof val === 'string' && val.startsWith('{') && val.endsWith('}')) {
+    const refPath = val.slice(1, -1);
+    const target = lookupPath(rootPool, refPath);
+    if (!target) {
+      throw new Error(`Broken DTCG alias reference: ${val}`);
+    }
+    return resolveToken(target, rootPool);
+  }
+  return node;
+}
+
+function formatColorCss(token) {
+  const val = token.$value;
+  if (typeof val === 'string') return { hex: val, oklch: val };
+  if (val && typeof val === 'object' && val.colorSpace === 'oklch') {
+    const [l, c, h] = val.components;
+    const hueStr = h === 'none' ? 'none' : String(h);
+    return {
+      hex: val.hex,
+      oklch: `oklch(${l} ${c} ${hueStr})`,
+    };
+  }
+  throw new Error(`Unsupported color token: ${JSON.stringify(token)}`);
+}
+
+function formatDimCss(token) {
+  const val = token.$value;
+  if (val && typeof val === 'object' && 'value' in val && 'unit' in val) {
+    return `${val.value}${val.unit}`;
+  }
+  return String(val);
+}
+
+function resolveColorMap(obj, prefix = '') {
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k.startsWith('$')) continue;
+    const nextKey = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && '$value' in v) {
+      out[nextKey] = formatColorCss(resolveToken(v, primitive));
+    } else if (v && typeof v === 'object') {
+      Object.assign(out, resolveColorMap(v, nextKey));
+    }
+  }
+  return out;
+}
+
+const lightColors = resolveColorMap(semanticLight);
+const darkColors = resolveColorMap(semanticDark);
+const oledColors = resolveColorMap(semanticOled);
+const hcLightColors = resolveColorMap(semanticHc.light);
+const hcDarkColors = resolveColorMap(semanticHc.dark);
+const cvdLightColors = resolveColorMap(semanticCvd.light);
+const cvdDarkColors = resolveColorMap(semanticCvd.dark);
+
+const VAR_MAP = {
+  'surface.lowest': '--surface-lowest',
+  'surface.canvas': '--surface-canvas',
+  'surface.low': '--surface-low',
+  'surface.default': '--surface-default',
+  'surface.elevated': '--surface-elevated',
+  'surface.high': '--surface-high',
+  'surface.highest': '--surface-highest',
+  'surface.hover': '--surface-hover',
+  'surface.input': '--surface-input',
+  'surface.readingWell': '--surface-reading-well',
+  'text.primary': '--text-primary',
+  'text.secondary': '--text-secondary',
+  'text.muted': '--text-muted',
+  'border.subtle': '--border-subtle',
+  'border.strong': '--border-strong',
+  'border.outline': '--border-outline',
+  'accent.default': '--accent',
+  'accent.hover': '--accent-hover',
+  'accent.soft': '--accent-soft',
+  'accent.fg': '--accent-fg',
+  'financial.gain': '--gain',
+  'financial.gainText': '--gain-text',
+  'financial.gainSoft': '--gain-soft',
+  'financial.gainBorder': '--gain-border',
+  'financial.onGain': '--on-gain',
+  'financial.loss': '--loss',
+  'financial.lossText': '--loss-text',
+  'financial.lossSoft': '--loss-soft',
+  'financial.lossBorder': '--loss-border',
+  'financial.onLoss': '--on-loss',
+  'financial.warn': '--warn',
+  'financial.warnText': '--warn-text',
+  'financial.warnSoft': '--warn-soft',
+  'financial.warnBorder': '--warn-border',
+  'financial.onWarn': '--on-warn',
+  'chart.series1': '--chart-series-1',
+  'chart.series2': '--chart-series-2',
+  'chart.series3': '--chart-series-3',
+  'chart.series4': '--chart-series-4',
+  'chart.sma50': '--chart-sma-50',
+  'chart.sma200': '--chart-sma-200',
+  'chart.held': '--chart-held',
+  'chart.heldSoft': '--chart-held-soft',
+  'chart.heldText': '--chart-held-text',
+  'chart.catalystFg': '--chart-catalyst-fg',
+};
+
+const OVERRIDE_VAR_MAP = {
+  borderSubtle: '--border-subtle',
+  borderStrong: '--border-strong',
+  textSecondary: '--text-secondary',
+  textMuted: '--text-muted',
+  gain: '--gain',
+  gainText: '--gain-text',
+  gainSoft: '--gain-soft',
+  gainBorder: '--gain-border',
+  loss: '--loss',
+  lossText: '--loss-text',
+  lossSoft: '--loss-soft',
+  lossBorder: '--loss-border',
+};
+
+function emitColorBlock(selector, colorMap, isDark, extraLines = []) {
+  const lines = [`${selector} {`, `  color-scheme: ${isDark ? 'dark' : 'light'};`];
+  for (const [key, val] of Object.entries(colorMap)) {
+    const cssVar = VAR_MAP[key] || OVERRIDE_VAR_MAP[key];
+    if (!cssVar) continue;
+    lines.push(`  ${cssVar}: ${val.hex};`);
+  }
+  for (const line of extraLines) lines.push(`  ${line}`);
+  lines.push('}');
+
+  lines.push('@supports (color: oklch(0 0 0)) {');
+  lines.push(`  ${selector} {`);
+  for (const [key, val] of Object.entries(colorMap)) {
+    const cssVar = VAR_MAP[key] || OVERRIDE_VAR_MAP[key];
+    if (!cssVar) continue;
+    lines.push(`    ${cssVar}: ${val.oklch};`);
+  }
+  lines.push('  }');
+  lines.push('}');
+  return lines.join('\n');
+}
+
+const radiiLines = [
+  `:root {`,
+  `  --radius-none: ${formatDimCss(primitive.radius.none)};`,
+  `  --radius-xs: ${formatDimCss(primitive.radius.xs)};`,
+  `  --radius-sm: ${formatDimCss(primitive.radius.sm)};`,
+  `  --radius-md: ${formatDimCss(primitive.radius.md)};`,
+  `  --radius-lg: ${formatDimCss(primitive.radius.lg)};`,
+  `  --radius-lg-inc: ${formatDimCss(primitive.radius.lgIncreased)};`,
+  `  --radius-xl: ${formatDimCss(primitive.radius.xl)};`,
+  `  --radius-pill: ${formatDimCss(resolveToken(componentPill.pill.radius, primitive))};`,
+  `  --radius-card: ${formatDimCss(resolveToken(componentPill.card.radius, primitive))};`,
+  `  --radius-well: ${formatDimCss(resolveToken(componentPill.card.wellRadius, primitive))};`,
+  `  --radius-sheet: ${formatDimCss(resolveToken(componentPill.card.sheetRadius, primitive))};`,
+  `  --radius-badge: ${formatDimCss(resolveToken(componentPill.card.badgeRoundedRadius, primitive))};`,
+  `  --pill-sm-pad-text-h: ${formatDimCss(componentPill.pill.smPadTextH)};`,
+  `  --pill-sm-pad-icon-h: ${formatDimCss(componentPill.pill.smPadIconH)};`,
+  `  --pill-md-pad-text-h: ${formatDimCss(componentPill.pill.mdPadTextH)};`,
+  `  --pill-md-pad-icon-h: ${formatDimCss(componentPill.pill.mdPadIconH)};`,
+  `  --pill-lg-pad-text-h: ${formatDimCss(componentPill.pill.lgPadTextH)};`,
+  `  --pill-lg-pad-icon-h: ${formatDimCss(componentPill.pill.lgPadIconH)};`,
+  `  --control-toolbar-blur: ${formatDimCss(componentPill.controlToolbar.blur)};`,
+  `  --state-hover-opacity: ${primitive.state.hoverOpacity.$value};`,
+  `  --state-focus-opacity: ${primitive.state.focusOpacity.$value};`,
+  `  --state-pressed-opacity: ${primitive.state.pressedOpacity.$value};`,
+  `  --state-dragged-opacity: ${primitive.state.draggedOpacity.$value};`,
+  `  --state-disabled-opacity: ${primitive.state.disabledOpacity.$value};`,
+  `  --motion-spatial-fast: ${primitive.motion.standardFastSpatial.$value};`,
+  `  --motion-spatial-default: ${primitive.motion.standardDefaultSpatial.$value};`,
+  `  --motion-effects-fast: ${primitive.motion.standardFastEffects.$value};`,
+  `  --motion-effects-default: ${primitive.motion.standardDefaultEffects.$value};`,
+  `  --density-card-pad: ${formatDimCss(semanticDensity.comfortable.cardPad)};`,
+  `  --density-section-gap: ${formatDimCss(semanticDensity.comfortable.sectionGap)};`,
+  `  --density-row-py: ${formatDimCss(semanticDensity.comfortable.rowPy)};`,
+  `}`,
+].join('\n');
+
+const densityCss = [
+  `[data-density='compact'] {`,
+  `  --density-card-pad: ${formatDimCss(semanticDensity.compact.cardPad)};`,
+  `  --density-section-gap: ${formatDimCss(semanticDensity.compact.sectionGap)};`,
+  `  --density-row-py: ${formatDimCss(semanticDensity.compact.rowPy)};`,
+  `}`,
+  `[data-density='comfortable'] {`,
+  `  --density-card-pad: ${formatDimCss(semanticDensity.comfortable.cardPad)};`,
+  `  --density-section-gap: ${formatDimCss(semanticDensity.comfortable.sectionGap)};`,
+  `  --density-row-py: ${formatDimCss(semanticDensity.comfortable.rowPy)};`,
+  `}`,
+  `[data-density='spacious'] {`,
+  `  --density-card-pad: ${formatDimCss(semanticDensity.spacious.cardPad)};`,
+  `  --density-section-gap: ${formatDimCss(semanticDensity.spacious.sectionGap)};`,
+  `  --density-row-py: ${formatDimCss(semanticDensity.spacious.rowPy)};`,
+  `}`,
+].join('\n');
+
+const generatedCss = `/* AUTO-GENERATED by scripts/build-tokens.mjs from tokens/*.tokens.json — DO NOT EDIT DIRECTLY */
+${radiiLines}
+
+${densityCss}
+
+${emitColorBlock(":root, [data-theme='daylight'], [data-theme='light']", lightColors, false, [
+  '--hairline-border: rgba(17, 19, 24, 0.08);',
+  '--hairline-border-hover: rgba(17, 19, 24, 0.14);',
+  '--control-toolbar-bg: rgba(255, 255, 255, 0.88);',
+  '--scrim-bg: rgba(17, 19, 24, 0.45);',
+  '--chart-grid: rgba(17, 19, 24, 0.08);',
+  '--chart-area-opacity: 0.10;',
+])}
+
+${emitColorBlock("[data-theme='twilight'], [data-theme='dark']", darkColors, true, [
+  '--hairline-border: rgba(255, 255, 255, 0.08);',
+  '--hairline-border-hover: rgba(255, 255, 255, 0.13);',
+  '--control-toolbar-bg: rgba(27, 31, 39, 0.88);',
+  '--scrim-bg: rgba(0, 0, 0, 0.62);',
+  '--chart-grid: rgba(255, 255, 255, 0.08);',
+  '--chart-area-opacity: 0.15;',
+])}
+
+${emitColorBlock("[data-theme='oled']", { ...darkColors, ...oledColors }, true, [
+  '--hairline-border: rgba(255, 255, 255, 0.12);',
+  '--hairline-border-hover: rgba(255, 255, 255, 0.20);',
+  '--control-toolbar-bg: rgba(11, 13, 17, 0.90);',
+  '--scrim-bg: rgba(0, 0, 0, 0.72);',
+  '--chart-grid: rgba(255, 255, 255, 0.10);',
+  '--chart-area-opacity: 0.18;',
+])}
+
+${emitColorBlock("[data-contrast='high']:is(:root, [data-theme='daylight'], [data-theme='light'])", hcLightColors, false, [
+  '--hairline-border: #737B88;',
+  '--hairline-border-hover: #111318;',
+  '--control-toolbar-bg: #FFFFFF;',
+])}
+
+${emitColorBlock("[data-contrast='high']:is([data-theme='twilight'], [data-theme='dark'], [data-theme='oled'])", hcDarkColors, true, [
+  '--hairline-border: #6B7280;',
+  '--hairline-border-hover: #B4BBC6;',
+  '--control-toolbar-bg: #15181E;',
+])}
+
+@media (prefers-contrast: more) {
+  :root, [data-theme='daylight'], [data-theme='light'] {
+    --border-subtle: ${hcLightColors.borderSubtle.hex};
+    --border-strong: ${hcLightColors.borderStrong.hex};
+    --hairline-border: ${hcLightColors.borderSubtle.hex};
+    --control-toolbar-bg: #FFFFFF;
+  }
+  [data-theme='twilight'], [data-theme='dark'], [data-theme='oled'] {
+    --border-subtle: ${hcDarkColors.borderSubtle.hex};
+    --border-strong: ${hcDarkColors.borderStrong.hex};
+    --hairline-border: ${hcDarkColors.borderSubtle.hex};
+    --control-toolbar-bg: #15181E;
+  }
+}
+
+${emitColorBlock("[data-palette='blue_orange']:is(:root, [data-theme='daylight'], [data-theme='light'])", cvdLightColors, false)}
+
+${emitColorBlock("[data-palette='blue_orange']:is([data-theme='twilight'], [data-theme='dark'], [data-theme='oled'])", cvdDarkColors, true)}
+`;
+
+const cssOutPath = path.join(REPO_ROOT, 'apps', 'web', 'src', 'styles', 'tokens.generated.css');
+fs.mkdirSync(path.dirname(cssOutPath), { recursive: true });
+fs.writeFileSync(cssOutPath, generatedCss, 'utf8');
+
+const tsOut = `/* AUTO-GENERATED by scripts/build-tokens.mjs from tokens/*.tokens.json — DO NOT EDIT DIRECTLY */
+export const THEME_META_COLORS = {
+  daylight: '${lightColors['surface.canvas'].hex}',
+  twilight: '${darkColors['surface.canvas'].hex}',
+  oled: '${oledColors['surface.canvas'].hex}',
+} as const;
+
+export const TOKEN_SURFACE_HEX = {
+  daylight: {
+    canvas: '${lightColors['surface.canvas'].hex}',
+    card: '${lightColors['surface.default'].hex}',
+    lowest: '${lightColors['surface.lowest'].hex}',
+    low: '${lightColors['surface.low'].hex}',
+    high: '${lightColors['surface.high'].hex}',
+    highest: '${lightColors['surface.highest'].hex}',
+  },
+  twilight: {
+    canvas: '${darkColors['surface.canvas'].hex}',
+    card: '${darkColors['surface.default'].hex}',
+    lowest: '${darkColors['surface.lowest'].hex}',
+    low: '${darkColors['surface.low'].hex}',
+    high: '${darkColors['surface.high'].hex}',
+    highest: '${darkColors['surface.highest'].hex}',
+  },
+  oled: {
+    canvas: '${oledColors['surface.canvas'].hex}',
+    card: '${oledColors['surface.default'].hex}',
+    lowest: '${oledColors['surface.lowest'].hex}',
+    low: '${oledColors['surface.low'].hex}',
+    high: '${oledColors['surface.high'].hex}',
+    highest: '${oledColors['surface.highest'].hex}',
+  },
+} as const;
+
+export const DESIGN_RADII_PX = {
+  none: ${primitive.radius.none.$value.value},
+  xs: ${primitive.radius.xs.$value.value},
+  sm: ${primitive.radius.sm.$value.value},
+  md: ${primitive.radius.md.$value.value},
+  lg: ${primitive.radius.lg.$value.value},
+  lgIncreased: ${primitive.radius.lgIncreased.$value.value},
+  xl: ${primitive.radius.xl.$value.value},
+  pill: ${primitive.radius.pill.$value.value},
+} as const;
+`;
+
+const tsOutPath = path.join(REPO_ROOT, 'apps', 'web', 'src', 'design-system', 'tokens.ts');
+fs.mkdirSync(path.dirname(tsOutPath), { recursive: true });
+fs.writeFileSync(tsOutPath, tsOut, 'utf8');
+
+console.log('Generated tokens.generated.css and design-system/tokens.ts from tokens/*.tokens.json');

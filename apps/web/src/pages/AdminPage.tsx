@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Activity,
   Ban,
@@ -24,6 +25,7 @@ import {
   type GlassBadgeTone,
 } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
+import { EmptyState } from '../design-system';
 import {
   approveAdminUser,
   deleteAdminUser,
@@ -112,6 +114,12 @@ function formatMetadataSummary(metadata: Record<string, unknown>): string {
     .join(' · ');
 }
 
+function humanizeEventType(eventType: string): string {
+  const match = EVENT_TYPE_OPTIONS.find((opt) => opt.value === eventType);
+  if (match) return match.label;
+  return eventType.replace(/_/g, ' ');
+}
+
 export interface AdminPageProps {
   embedded?: boolean;
 }
@@ -133,12 +141,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
   const [maxRows, setMaxRows] = useState(5000);
   const [logsLoading, setLogsLoading] = useState(false);
   const [eventFilter, setEventFilter] = useState<string>('ALL');
-  const [usernameFilter, setUsernameFilter] = useState('');
+  const [usernameInput, setUsernameInput] = useState('');
+  const [appliedUsername, setAppliedUsername] = useState('');
 
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const logsScrollRef = useRef<HTMLDivElement>(null);
+
+  const shouldVirtualizeLogs = logs.length > 30;
+  const logVirtualizer = useVirtualizer({
+    count: shouldVirtualizeLogs ? logs.length : 0,
+    getScrollElement: () => logsScrollRef.current,
+    estimateSize: () => 84,
+    overscan: 6,
+    initialRect: { width: 800, height: 600 },
+  });
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);
@@ -168,7 +187,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
       try {
         const res = await getAdminActivityLogs({
           eventType: opts?.eventType ?? eventFilter,
-          username: opts?.username ?? usernameFilter,
+          username: opts?.username ?? appliedUsername,
           limit: 100,
         });
         setLogs(Array.isArray(res?.logs) ? res.logs : []);
@@ -187,7 +206,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
         setLogsLoading(false);
       }
     },
-    [eventFilter, usernameFilter],
+    [eventFilter, appliedUsername],
   );
 
   useEffect(() => {
@@ -298,7 +317,68 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
 
   const handleLogFilterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void loadLogs({ eventType: eventFilter, username: usernameFilter });
+    if (usernameInput === appliedUsername) {
+      void loadLogs({ eventType: eventFilter, username: appliedUsername });
+    } else {
+      setAppliedUsername(usernameInput);
+    }
+  };
+
+  const renderLogRow = (entry: ActivityLogEntry) => {
+    const metaText = formatMetadataSummary(entry.metadata);
+    return (
+      <div
+        key={entry.id}
+        data-testid={`activity-log-row-${entry.id}`}
+        className="flex flex-col gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <GlassBadge size="xs" tone={toneForEventType(entry.eventType)}>
+              {humanizeEventType(entry.eventType)}
+            </GlassBadge>
+            {entry.username && (
+              <span className="font-semibold text-[var(--text-primary)]">
+                @{entry.username}
+              </span>
+            )}
+            {entry.route && (
+              <span className="font-mono text-xs text-[var(--text-secondary)]">
+                {entry.route}
+              </span>
+            )}
+            {entry.statusCode !== null && (
+              <GlassBadge
+                size="xs"
+                tone={
+                  entry.statusCode >= 400
+                    ? 'loss'
+                    : entry.statusCode >= 300
+                      ? 'warn'
+                      : 'neutral'
+                }
+              >
+                {entry.statusCode}
+              </GlassBadge>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-muted)]">
+            {entry.ip && <span>{entry.ip}</span>}
+            <span>
+              {formatDateShort(entry.createdAt)}{' '}
+              {formatLocalTimeShort(entry.createdAt)}
+            </span>
+          </div>
+        </div>
+
+        {metaText && (
+          <div className="truncate font-mono text-xs text-[var(--text-secondary)]">
+            {metaText}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -314,13 +394,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
               className="h-5 w-5 text-[var(--accent)]"
               aria-hidden="true"
             />
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-              Admin Console
-            </h1>
+            {embedded ? (
+              <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                Admin Console
+              </h2>
+            ) : (
+              <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                Admin Console
+              </h1>
+            )}
           </div>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            Waitlist approval controls, active session revocation, and bounded
-            SQLite activity logs
+            Approve accounts, manage active sessions, and review recent sign-in
+            activity
           </p>
         </div>
 
@@ -499,7 +585,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                   <div
                     key={entry.id}
                     data-testid={`admin-user-row-${entry.username}`}
-                    className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -526,7 +612,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[var(--text-secondary)]">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-[var(--text-secondary)]">
                         <span>Created {formatDateShort(entry.createdAt)}</span>
                         <span>
                           Last login {formatRelativeSeconds(entry.lastLoginAt)}
@@ -578,11 +664,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                       <GlassButton
                         size="xs"
                         variant="subtle"
-                        disabled={isSelf || isBusy}
+                        disabled={isSelf || entry.activeSessionCount === 0 || isBusy}
                         title={
                           isSelf
                             ? 'Use Log Out in the header to sign out your own session'
-                            : `Revoke active sessions for @${entry.username}`
+                            : entry.activeSessionCount === 0
+                              ? `No active sessions for @${entry.username}`
+                              : `Revoke active sessions for @${entry.username}`
                         }
                         leftIcon={
                           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
@@ -664,15 +752,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                 <select
                   aria-label="Filter by event type"
                   value={eventFilter}
-                  onChange={(e) => {
-                    const nextEvent = e.target.value;
-                    setEventFilter(nextEvent);
-                    void loadLogs({
-                      eventType: nextEvent,
-                      username: usernameFilter,
-                    });
-                  }}
-                  className="meridian-select h-9 text-xs"
+                  onChange={(e) => setEventFilter(e.target.value)}
+                  className="meridian-select h-10 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
                 >
                   {EVENT_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -690,9 +771,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                     type="text"
                     aria-label="Filter logs by username"
                     placeholder="Filter @username"
-                    value={usernameFilter}
-                    onChange={(e) => setUsernameFilter(e.target.value)}
-                    className="h-9 w-44 rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    className="h-10 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] pl-8 pr-3 text-base md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
 
@@ -708,71 +789,54 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
               Loading activity logs…
             </p>
           ) : logs.length === 0 ? (
-            <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
-              No activity log entries match the current filters.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {logs.map((entry) => {
-                const metaText = formatMetadataSummary(entry.metadata);
-                return (
-                  <div
-                    key={entry.id}
-                    data-testid={`activity-log-row-${entry.id}`}
-                    className="flex flex-col gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <GlassBadge
-                          size="xs"
-                          tone={toneForEventType(entry.eventType)}
-                        >
-                          {entry.eventType}
-                        </GlassBadge>
-                        {entry.username && (
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            @{entry.username}
-                          </span>
-                        )}
-                        {entry.route && (
-                          <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                            {entry.route}
-                          </span>
-                        )}
-                        {entry.statusCode !== null && (
-                          <GlassBadge
-                            size="xs"
-                            tone={
-                              entry.statusCode >= 400
-                                ? 'loss'
-                                : entry.statusCode >= 300
-                                  ? 'warn'
-                                  : 'neutral'
-                            }
-                          >
-                            {entry.statusCode}
-                          </GlassBadge>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-muted)]">
-                        {entry.ip && <span>{entry.ip}</span>}
-                        <span>
-                          {formatDateShort(entry.createdAt)}{' '}
-                          {formatLocalTimeShort(entry.createdAt)}
-                        </span>
-                      </div>
+            <EmptyState
+              title="No matching activity logs"
+              description="Try clearing the event or username filter."
+              actionLabel="Clear Filters"
+              onAction={() => {
+                setUsernameInput('');
+                if (eventFilter === 'ALL' && appliedUsername === '') {
+                  void loadLogs({ eventType: 'ALL', username: '' });
+                } else {
+                  setEventFilter('ALL');
+                  setAppliedUsername('');
+                }
+              }}
+            />
+          ) : shouldVirtualizeLogs ? (
+            <div
+              ref={logsScrollRef}
+              className="max-h-[600px] overflow-y-auto pr-1"
+            >
+              <div
+                className="relative w-full"
+                style={{ height: `${logVirtualizer.getTotalSize()}px` }}
+              >
+                {logVirtualizer.getVirtualItems().map((virtualRow) => {
+                  const entry = logs[virtualRow.index];
+                  if (!entry) return null;
+                  return (
+                    <div
+                      key={entry.id}
+                      data-index={virtualRow.index}
+                      ref={logVirtualizer.measureElement}
+                      className="pb-2"
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                    >
+                      {renderLogRow(entry)}
                     </div>
-
-                    {metaText && (
-                      <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                        {metaText}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
+          ) : (
+            <div className="space-y-2">{logs.map(renderLogRow)}</div>
           )}
         </GlassVessel>
       )}

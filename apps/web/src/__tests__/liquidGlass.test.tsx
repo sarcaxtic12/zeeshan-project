@@ -251,10 +251,15 @@ describe('Meridian Flat 2D Pill UI & BubbleMarketMap', () => {
         screen.getByTestId('bubble-map-sector-legend'),
       ).toHaveTextContent('Technology');
 
-      // Verify flat 2D rendering with no legacy glass/blur classes
+      // Verify strict Layer 1 vs Layer 2 boundary on Content Layer
       expect(container.querySelector('.lg-droplet')).toBeNull();
       expect(container.querySelector('.lg-specular-layer')).toBeNull();
       expect(container.querySelector('.lg-specular-rim')).toBeNull();
+      const contentCards = container.querySelectorAll('[data-layer="content"]');
+      contentCards.forEach((node) => {
+        expect(node.outerHTML).not.toContain('backdrop-blur');
+        expect(node.outerHTML).not.toContain('backdrop-filter');
+      });
       expect(container.innerHTML).not.toContain('backdrop-blur');
     });
   });

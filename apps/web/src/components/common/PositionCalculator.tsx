@@ -140,10 +140,10 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
             value={rawInput}
             onChange={(e) => setRawInput(e.target.value)}
             placeholder={mode === 'shares' ? 'Enter shares' : 'Enter amount'}
-            className="h-11 w-full min-w-[140px] rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] pl-4 pr-16 font-mono text-sm tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="h-11 w-full min-w-[140px] rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-4 pe-16 font-mono text-base md:text-sm tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
           {mode === 'shares' ? (
-            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-medium uppercase text-[var(--text-muted)]">
+            <span className="pointer-events-none absolute end-4 top-1/2 -translate-y-1/2 text-xs font-medium uppercase text-[var(--text-muted)]">
               shares
             </span>
           ) : (
@@ -153,7 +153,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
                 setAmountCurrency((prev) => (prev === 'USD' ? 'CAD' : 'USD'))
               }
               aria-label={`Toggle input currency (currently ${amountCurrency})`}
-              className="lg-surface lg-surface-subtle absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full px-2.5 py-1 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+              className="coarse-hit-target absolute end-1.5 top-1/2 -translate-y-1/2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
             >
               {amountCurrency}
             </button>
@@ -166,10 +166,10 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
               key={preset}
               type="button"
               onClick={() => setRawInput(preset)}
-              className={`min-h-[34px] rounded-full border px-3 py-1 font-mono text-xs tabular-nums transition-colors ${
+              className={`coarse-hit-target min-h-[36px] rounded-full border px-3 py-1 font-mono text-xs tabular-nums transition-colors ${
                 rawInput === preset
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--glass-fill-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-low)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               }`}
             >
               {mode === 'shares'
@@ -180,9 +180,15 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
         </div>
       </div>
 
-      <div className="lg-reading-well mt-3.5 grid grid-cols-1 gap-2 rounded-[18px] p-3.5 sm:grid-cols-3">
+      {safePriceUsd <= 0 && (
+        <p className="mt-2.5 text-xs text-[var(--warn-text)]">
+          Live price is not available right now — estimates will update once a quote loads.
+        </p>
+      )}
+
+      <div className="lg-reading-well mt-3.5 grid grid-cols-1 gap-2 rounded-2xl p-3.5 sm:grid-cols-3">
         <div>
-          <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
             Est. Shares
           </div>
           <div
@@ -194,7 +200,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
           </div>
         </div>
         <div>
-          <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
             Total USD
           </div>
           <div
@@ -205,7 +211,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
           </div>
         </div>
         <div>
-          <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
             Total CAD
           </div>
           <div

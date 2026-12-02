@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" class="light" data-theme="daylight">
+<html lang="en" class="light" data-theme="daylight" data-contrast="standard" data-palette="default" data-density="comfortable" data-booting="true">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f1f5f9" />
+    <meta name="theme-color" content="#F7F8FA" />
     <meta
       name="description"
       content="Meridian — Personal Market Intelligence Server & Real-Time Critical News Sentinel PWA"
@@ -23,7 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <title>Meridian — Personal Market Intelligence</title>
+    <title>Meridian — Market Intelligence</title>
     <script>
       (function () {
         try {
@@ -34,21 +34,39 @@
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches;
             resolved = prefersDark ? 'twilight' : 'daylight';
+          } else if (stored === 'oled') {
+            resolved = 'oled';
           } else if (stored === 'twilight' || stored === 'dark') {
             resolved = 'twilight';
           } else {
             resolved = 'daylight';
           }
 
-          var isDark = resolved === 'twilight';
+          var contrast = localStorage.getItem('meridian:contrast') === 'high' ? 'high' : 'standard';
+          var palette = localStorage.getItem('meridian:palette') === 'blue_orange' ? 'blue_orange' : 'default';
+          var densityRaw = localStorage.getItem('meridian:density');
+          var density = densityRaw === 'compact' || densityRaw === 'spacious' ? densityRaw : 'comfortable';
+          var reducedMotion = localStorage.getItem('meridian:reducedMotion') === 'true';
+
+          var isDark = resolved === 'twilight' || resolved === 'oled';
           var root = document.documentElement;
           root.setAttribute('data-theme', resolved);
+          root.setAttribute('data-contrast', contrast);
+          root.setAttribute('data-palette', palette);
+          root.setAttribute('data-density', density);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
           root.classList.toggle('dark', isDark);
           root.classList.toggle('light', !isDark);
+          root.classList.toggle('reduced-motion', reducedMotion);
 
+          var metaColors = {
+            daylight: '#F7F8FA',
+            twilight: '#0F1115',
+            oled: '#000000'
+          };
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) {
-            meta.setAttribute('content', isDark ? '#141923' : '#f1f5f9');
+            meta.setAttribute('content', metaColors[resolved] || '#F7F8FA');
           }
           var appleStatus = document.querySelector(
             'meta[name="apple-mobile-web-app-status-bar-style"]',
@@ -59,7 +77,16 @@
               isDark ? 'black-translucent' : 'default',
             );
           }
-        } catch (e) {}
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(function () {
+              root.removeAttribute('data-booting');
+            });
+          } else {
+            root.removeAttribute('data-booting');
+          }
+        } catch (e) {
+          document.documentElement.removeAttribute('data-booting');
+        }
       })();
     </script>
   </head>

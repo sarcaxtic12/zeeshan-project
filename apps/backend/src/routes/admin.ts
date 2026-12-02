@@ -46,11 +46,12 @@ function recordAdminActivitySafe(
 export interface AdminRouterDeps {
   storage: StorageAdapter;
   config: AppConfig;
+  realtimeHub?: { disconnectUser(userId: string): number };
 }
 
 export function createAdminRouter(deps: AdminRouterDeps): Router {
   const router = Router();
-  const { storage, config } = deps;
+  const { storage, config, realtimeHub } = deps;
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -144,6 +145,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
 
       const updated = await storage.updateUserStatus(id, 'suspended');
       const revokedSessions = await storage.deleteUserSessions(id);
+      realtimeHub?.disconnectUser(id);
       recordAdminActivitySafe(storage, req, 'admin_suspend', 200, {
         targetUserId: id,
         targetUsername: target.username,
@@ -168,6 +170,14 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         return;
       }
 
+      if (id === req.user?.id) {
+        res.status(400).json({
+          error: 'You cannot force-logout your own administrator account.',
+          code: 'CANNOT_MODIFY_SELF',
+        });
+        return;
+      }
+
       const target = await storage.getUserById(id);
       if (!target) {
         res.status(404).json({ error: 'User not found.', code: 'USER_NOT_FOUND' });
@@ -175,6 +185,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       }
 
       const revokedSessions = await storage.deleteUserSessions(id);
+      realtimeHub?.disconnectUser(id);
       recordAdminActivitySafe(storage, req, 'admin_force_logout', 200, {
         targetUserId: id,
         targetUsername: target.username,
@@ -213,6 +224,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       }
 
       await storage.deleteUserAndData(id);
+      realtimeHub?.disconnectUser(id);
       recordAdminActivitySafe(storage, req, 'admin_delete_user', 200, {
         targetUserId: id,
         targetUsername: target.username,

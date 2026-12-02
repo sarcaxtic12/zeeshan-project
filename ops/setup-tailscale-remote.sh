@@ -3,7 +3,7 @@
 # Meridian V2 — Reproducible Tailscale HTTPS (Serve / Funnel) & 24/7 Setup
 # ==============================================================================
 # Configures zero-cost ($0/month) anywhere-in-the-world HTTPS access for
-# Meridian V2 on Ubuntu (labserver) without conflicting with coexisting
+# Meridian V2 on Ubuntu (Ubuntu server) without conflicting with coexisting
 # services (Pi-hole on 53/80/443, SSH on 4422, Samba on 139/445, Docker in
 # ~/projects/*).
 #
@@ -139,7 +139,7 @@ if (( EUID != 0 )); then
   die "Please run as root (e.g., sudo bash ops/setup-tailscale-remote.sh)."
 fi
 
-TARGET_USER="${SUDO_USER:-hyder}"
+TARGET_USER="${SUDO_USER:-$(stat -c '%U' "${REPO_DIR}")}"
 if ! id "${TARGET_USER}" >/dev/null 2>&1; then
   TARGET_USER="$(stat -c '%U' "${REPO_DIR}")"
 fi

@@ -1,0 +1,336 @@
+#!/usr/bin/env node
+/**
+ * UI Design-System Token & Boundary Linter for Meridian V2.
+ *
+ * Enforces:
+ * 1. Zero hardcoded #hex colors in non-test TS/TSX (outside generated tokens.ts)
+ * 2. Zero raw Tailwind palette utility classes (e.g. bg-slate-900, text-white)
+ * 3. Zero transition-all utilities
+ * 4. Zero arbitrary border radii rounded-[...]
+ * 5. Zero sub-12px font utilities (text-[8px]..text-[11px])
+ * 6. Zero backdrop-blur / backdrop-filter in non-test TS/TSX, and
+ *    backdrop-filter in CSS strictly scoped to .control-toolbar-surface
+ * 7. Stylelint pass on apps/web/src/styles/tokens.css & tokens.generated.css
+ * 8. WCAG 2.2 AA & APCA Lc contrast gate via scripts/check-contrast.mjs
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
+const WEB_SRC_DIR = path.join(REPO_ROOT, 'apps', 'web', 'src');
+const TOKENS_CSS_PATH = path.join(WEB_SRC_DIR, 'styles', 'tokens.css');
+const TOKENS_GENERATED_CSS_PATH = path.join(
+  WEB_SRC_DIR,
+  'styles',
+  'tokens.generated.css',
+);
+const GENERATED_TOKENS_TS_PATH = path.normalize(
+  path.join(WEB_SRC_DIR, 'design-system', 'tokens.ts'),
+);
+const TESTS_DIR_PREFIX = path.normalize(path.join(WEB_SRC_DIR, '__tests__')) + path.sep;
+
+/**
+ * Strip JS/TS block comments and line comments while preserving newlines
+ * so reported line numbers remain exact. String and template literals are
+ * preserved so URLs like https://... are not treated as comments.
+ */
+function stripTsCommentsPreserveLines(source) {
+  let out = '';
+  let i = 0;
+  const len = source.length;
+  let quote = null; // "'", '"', or '`'
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < len) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      out += '  ';
+      i += 2;
+      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
+        out += source[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < len) {
+        out += '  ';
+        i += 2;
+      }
+      continue;
+    }
+
+    // Avoid treating protocol slashes (http://, https://) in JSX text as comments
+    const prev = i > 0 ? source[i - 1] : '';
+    if (ch === '/' && next === '/' && prev !== ':' && prev !== '\\') {
+      while (i < len && source[i] !== '\n') {
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+/**
+ * Strip CSS /* ... *\/ comments while preserving newlines.
+ */
+function stripCssCommentsPreserveLines(source) {
+  let out = '';
+  let i = 0;
+  const len = source.length;
+
+  while (i < len) {
+    if (source[i] === '/' && source[i + 1] === '*') {
+      out += '  ';
+      i += 2;
+      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
+        out += source[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < len) {
+        out += '  ';
+        i += 2;
+      }
+      continue;
+    }
+    out += source[i];
+    i += 1;
+  }
+
+  return out;
+}
+
+function walkTsFiles(dir, results = []) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    const normalized = path.normalize(fullPath);
+
+    if (entry.isDirectory()) {
+      if (normalized + path.sep === TESTS_DIR_PREFIX) continue;
+      walkTsFiles(fullPath, results);
+      continue;
+    }
+
+    if (!/\.(?:ts|tsx)$/.test(entry.name)) continue;
+    if (/\.test\.(?:ts|tsx)$/.test(entry.name)) continue;
+    if (normalized === GENERATED_TOKENS_TS_PATH) continue;
+
+    results.push(fullPath);
+  }
+  return results;
+}
+
+const TS_RULES = [
+  {
+    id: 'no-hex-colors',
+    message: 'Hardcoded #hex color found; use CSS custom properties / semantic tokens',
+    regex: /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g,
+  },
+  {
+    id: 'no-raw-tailwind-palette',
+    message: 'Raw Tailwind palette color class found; use semantic tokens instead',
+    regex: /\b(?:bg|text|border|ring|from|via|to)-(?:white|black|slate|gray|zinc|neutral|stone|red|rose|pink|fuchsia|purple|violet|indigo|blue|sky|cyan|teal|emerald|green|lime|yellow|amber|orange)(?:-[0-9]{2,3})?(?:\/[0-9]+)?\b/g,
+  },
+  {
+    id: 'no-transition-all',
+    message: 'Avoid transition-all; specify exact transitioned properties',
+    regex: /\btransition-all\b/g,
+  },
+  {
+    id: 'no-arbitrary-radius',
+    message: 'Arbitrary border radius rounded-[...] found; use semantic radius classes',
+    regex: /\brounded-\[[^\]]+\]/g,
+  },
+  {
+    id: 'no-sub-12px-font',
+    message: 'Sub-12px font size utility found; minimum body/label size is 12px (text-xs)',
+    regex: /\btext-\[(?:[0-9]|1[01])(?:\.[0-9]+)?px\]/g,
+  },
+  {
+    id: 'no-backdrop-blur',
+    message: 'backdrop-blur / backdrop-filter is forbidden in TS/TSX; use .control-toolbar-surface only on control docks',
+    regex: /backdrop-blur|backdrop-filter/g,
+  },
+];
+
+function scanTsFiles() {
+  const files = walkTsFiles(WEB_SRC_DIR).sort();
+  const violations = [];
+
+  for (const filePath of files) {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const stripped = stripTsCommentsPreserveLines(raw);
+    const lines = stripped.split(/\r?\n/);
+    const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/');
+
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const line = lines[idx];
+      for (const rule of TS_RULES) {
+        rule.regex.lastIndex = 0;
+        let match;
+        while ((match = rule.regex.exec(line)) !== null) {
+          violations.push({
+            file: relPath,
+            line: idx + 1,
+            rule: rule.id,
+            token: match[0],
+            message: rule.message,
+          });
+        }
+      }
+    }
+  }
+
+  return { filesScanned: files.length, violations };
+}
+
+function scanCssBackdropBoundary() {
+  const violations = [];
+  const cssFiles = [TOKENS_CSS_PATH];
+  if (fs.existsSync(TOKENS_GENERATED_CSS_PATH)) {
+    cssFiles.push(TOKENS_GENERATED_CSS_PATH);
+  }
+
+  for (const cssPath of cssFiles) {
+    const raw = fs.readFileSync(cssPath, 'utf8');
+    const stripped = stripCssCommentsPreserveLines(raw);
+    const lines = stripped.split(/\r?\n/);
+    const relPath = path.relative(REPO_ROOT, cssPath).replace(/\\/g, '/');
+
+    // Track CSS selector stack by brace depth so we verify backdrop-filter
+    // appears exclusively inside a .control-toolbar-surface rule block.
+    const stack = [];
+    let selectorBuf = '';
+
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const line = lines[idx];
+      const hasBackdrop = /backdrop-filter\s*:/i.test(line);
+
+      if (hasBackdrop) {
+        const activeSelectors = stack.join(' ');
+        if (!activeSelectors.includes('.control-toolbar-surface')) {
+          violations.push({
+            file: relPath,
+            line: idx + 1,
+            rule: 'css-backdrop-boundary',
+            token: 'backdrop-filter',
+            message:
+              'backdrop-filter in CSS is strictly restricted to .control-toolbar-surface',
+          });
+        }
+      }
+
+      for (let c = 0; c < line.length; c += 1) {
+        const ch = line[c];
+        if (ch === '{') {
+          stack.push(selectorBuf.trim());
+          selectorBuf = '';
+        } else if (ch === '}') {
+          stack.pop();
+          selectorBuf = '';
+        } else if (ch === ';') {
+          selectorBuf = '';
+        } else {
+          selectorBuf += ch;
+        }
+      }
+      selectorBuf += ' ';
+    }
+  }
+
+  return violations;
+}
+
+function runCommand(cmd, args, label) {
+  console.log(`\n[lint:ui] Running ${label}...`);
+  const res = spawnSync(cmd, args, {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+  if (res.error) {
+    console.error(`[lint:ui] Failed to start ${label}: ${res.error.message}`);
+    return false;
+  }
+  return res.status === 0;
+}
+
+function main() {
+  const { filesScanned, violations: tsViolations } = scanTsFiles();
+  const cssViolations = scanCssBackdropBoundary();
+  const allViolations = [...tsViolations, ...cssViolations];
+
+  console.log(
+    `[lint:ui] Scanned ${filesScanned} non-test TS/TSX file(s) and CSS token files.`,
+  );
+
+  if (allViolations.length > 0) {
+    console.error(
+      `\n[lint:ui] Found ${allViolations.length} UI token/boundary violation(s):`,
+    );
+    for (const v of allViolations) {
+      console.error(
+        `  ${v.file}:${v.line} [${v.rule}] "${v.token}" — ${v.message}`,
+      );
+    }
+  } else {
+    console.log('[lint:ui] TS/TSX & CSS boundary checks PASSED.');
+  }
+
+  const stylelintTargets = ['apps/web/src/styles/tokens.css'];
+  if (fs.existsSync(TOKENS_GENERATED_CSS_PATH)) {
+    stylelintTargets.push('apps/web/src/styles/tokens.generated.css');
+  }
+
+  const stylelintBin = path.resolve(
+    REPO_ROOT,
+    'node_modules/stylelint/bin/stylelint.mjs',
+  );
+  const stylelintOk = runCommand(
+    process.execPath,
+    [stylelintBin, ...stylelintTargets],
+    'stylelint',
+  );
+  const contrastOk = runCommand(
+    process.execPath,
+    [path.join(REPO_ROOT, 'scripts', 'check-contrast.mjs')],
+    'contrast gate (scripts/check-contrast.mjs)',
+  );
+
+  if (allViolations.length > 0 || !stylelintOk || !contrastOk) {
+    process.exit(1);
+  }
+
+  console.log('\n[lint:ui] All UI token, CSS, stylelint, and contrast gates PASSED.');
+}
+
+main();

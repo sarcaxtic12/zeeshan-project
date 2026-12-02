@@ -1,4 +1,4 @@
-import http from 'node:http';
+import http, { type IncomingMessage } from 'node:http';
 import { authorizeWebSocketUpgrade, createApp } from './app.js';
 import { config } from './config.js';
 import type { MarketSchedulerHandle } from './pipelines/market/scheduler.js';
@@ -32,6 +32,9 @@ async function main(): Promise<void> {
           return;
         }
         created.wss.handleUpgrade(req, socket, head, (ws) => {
+          (
+            req as IncomingMessage & { meridianUserId?: string | null }
+          ).meridianUserId = auth.user?.id ?? null;
           created.wss.emit('connection', ws, req);
         });
       } catch {

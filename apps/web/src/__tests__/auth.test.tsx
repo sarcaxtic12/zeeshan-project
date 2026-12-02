@@ -285,7 +285,7 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     fireEvent.change(passInput, { target: { value: 'wrong' } });
     fireEvent.click(screen.getByRole('button', { name: /Unlock Workspace/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Invalid access passphrase.',
+      'Wrong access passphrase. Try again.',
     );
 
     // Rate limited -> 429 inline alert
@@ -334,7 +334,7 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
           authenticated: true,
           user: {
             id: 'usr_reg_1',
-            username: 'Zeeshan',
+            username: 'Alex',
             role: 'user',
             status: approved ? 'approved' : 'pending',
             createdAt: '2026-11-28T00:00:00.000Z',
@@ -351,7 +351,7 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Username'), {
-      target: { value: 'Zeeshan' },
+      target: { value: 'Alex' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
 
@@ -359,7 +359,7 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
       await screen.findByRole('heading', { name: /Pending Admin Approval/i }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('status-username-pill')).toHaveTextContent(
-      '@Zeeshan',
+      '@Alex',
     );
     expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
 
@@ -369,8 +369,44 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
 
     expect(await screen.findByTestId('header-logout-btn')).toBeInTheDocument();
     expect(screen.getByTestId('header-username-pill')).toHaveTextContent(
-      '@Zeeshan',
+      '@Alex',
     );
+  });
+
+  it('keeps AccessStatusPage mounted and renders status-check-feedback when clicking Check Status while still pending', async () => {
+    buildAuthFetchMock({
+      onMe: () =>
+        jsonResponse({
+          authenticated: true,
+          user: {
+            id: 'usr_reg_2',
+            username: 'Alex',
+            role: 'user',
+            status: 'pending',
+            createdAt: '2026-11-28T00:00:00.000Z',
+            lastLoginAt: '2026-11-28T00:00:00.000Z',
+          },
+        }),
+    });
+
+    seedAuthForTests({
+      id: 'usr_reg_2',
+      username: 'Alex',
+      role: 'user',
+      status: 'pending',
+      createdAt: '2026-11-28T00:00:00.000Z',
+      lastLoginAt: '2026-11-28T00:00:00.000Z',
+    });
+
+    renderApp();
+
+    expect(screen.getByTestId('access-status-page')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Check Status/i }));
+
+    const feedback = await screen.findByTestId('status-check-feedback');
+    expect(feedback).toHaveTextContent(/still pending approval/i);
+    expect(screen.getByTestId('access-status-page')).toBeInTheDocument();
   });
 
   it('renders Access Suspended screen for suspended accounts and allows logging out', async () => {
@@ -455,6 +491,8 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     );
 
     localStorage.setItem('meridian:cache:/api/market/tickers', '{"data":{}}');
+    localStorage.setItem('meridian:theme', 'twilight');
+    localStorage.setItem('meridian:primaryCurrency', 'CAD');
     fireEvent.click(logoutBtn);
 
     await waitFor(() => {
@@ -463,6 +501,8 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     expect(
       localStorage.getItem('meridian:cache:/api/market/tickers'),
     ).toBeNull();
+    expect(localStorage.getItem('meridian:theme')).toBeNull();
+    expect(localStorage.getItem('meridian:primaryCurrency')).toBeNull();
     expect(deleteCacheMock).toHaveBeenCalledWith(SW_API_CACHE_NAME);
     expect(
       fetchSpy.mock.calls.some((call) =>
@@ -503,19 +543,24 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
 
     const loginAlert = await screen.findByRole('alert');
-    expect(loginAlert).toHaveTextContent(/Invalid credentials/i);
+    expect(loginAlert).toHaveTextContent(
+      /couldn't find that username/i,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Create Account instead' }),
+    ).toBeInTheDocument();
 
     // Switch to Create Account -> 409 USERNAME_TAKEN
     fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Username'), {
-      target: { value: 'Zeeshan' },
+      target: { value: 'Alex' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
 
     const regAlert = await screen.findByRole('alert');
-    expect(regAlert).toHaveTextContent('Username "Zeeshan" is already taken.');
+    expect(regAlert).toHaveTextContent('Username "Alex" is already taken.');
     expect(
       screen.getByRole('button', { name: 'Switch to Log In' }),
     ).toBeInTheDocument();

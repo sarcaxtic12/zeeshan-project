@@ -57,10 +57,10 @@ const RANGES: readonly ChartRange[] = [
 ];
 
 const COMPARE_COLORS = [
-  'var(--accent)',
-  'var(--gain)',
-  'var(--warn)',
-  'var(--loss)',
+  'var(--chart-series-1)',
+  'var(--chart-series-2)',
+  'var(--chart-series-3)',
+  'var(--chart-series-4)',
 ];
 
 const QUICK_COMPARE_SUGGESTIONS = [
@@ -732,11 +732,11 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
 
           {/* Compare Picker Strip */}
           {(compareOpen || compareSymbols.length > 0) && (
-            <div className="lg-surface lg-surface-subtle rounded-[18px] p-3 text-xs">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-[var(--text-secondary)]">
-                    Normalized % Overlay:
+                    Normalized % Overlay (Compare):
                   </span>
                   {compareSeriesList.length > 0 ? (
                     compareSeriesList.map((s, idx) => {
@@ -744,7 +744,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                       return (
                         <span
                           key={s.symbol}
-                          className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--glass-fill-elevated)] px-2.5 py-0.5 font-medium"
+                          className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--surface-elevated)] px-2.5 py-0.5 font-medium"
                           style={{
                             ...TABULAR_STYLE,
                             borderColor:
@@ -767,7 +767,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                               type="button"
                               onClick={() => onToggleCompareSymbol(s.symbol)}
                               aria-label={`Remove ${s.symbol} from comparison`}
-                              className="ml-0.5 hover:opacity-80"
+                              className="coarse-hit-target ms-0.5 hover:opacity-80"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -779,7 +779,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                     compareSymbols.map((sym) => (
                       <span
                         key={sym}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[var(--glass-fill-elevated)] px-2.5 py-0.5 font-medium"
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[var(--surface-elevated)] px-2.5 py-0.5 font-medium"
                       >
                         <span>{sym}</span>
                         <span className="text-[var(--text-secondary)]">
@@ -790,7 +790,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                             type="button"
                             onClick={() => onToggleCompareSymbol(sym)}
                             aria-label={`Remove ${sym} from comparison`}
-                            className="ml-0.5 hover:opacity-80"
+                            className="coarse-hit-target ms-0.5 hover:opacity-80"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -799,7 +799,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                     ))
                   ) : (
                     <span className="text-[var(--text-secondary)]">
-                      Select tickers or ^GSPC to compare normalized % returns
+                      Pick a company or S&amp;P 500 (^GSPC) to compare % performance
                     </span>
                   )}
                 </div>
@@ -812,7 +812,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                       onChange={(e) => setCompareQuery(e.target.value)}
                       placeholder="Compare (e.g. ^GSPC)"
                       aria-label="Search ticker to compare"
-                      className="w-40 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-1 text-xs text-[var(--text-primary)] outline-none"
+                      className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 py-1 text-base md:text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                     {tickerSuggestions.map((t) => {
                       const selected = compareSymbols.includes(t.symbol);
@@ -930,7 +930,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
           {activeCatalyst && (
             <div
               data-testid="active-catalyst-card"
-              className="lg-surface lg-surface-elevated flex flex-wrap items-center justify-between gap-2 rounded-[18px] px-3.5 py-2.5 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <GlassBadge
@@ -938,7 +938,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                   value={activeCatalyst.severity}
                   size="xs"
                 />
-                <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                <span className="font-mono text-xs text-[var(--text-secondary)]">
                   {formatLongDate(activeCatalyst.date)}
                 </span>
                 <span className="font-semibold text-[var(--text-primary)]">
@@ -954,7 +954,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 type="button"
                 onClick={() => setActiveCatalyst(null)}
                 aria-label="Dismiss catalyst preview"
-                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="coarse-hit-target text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -963,14 +963,14 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
 
           {/* Drawdowns List when toggled on */}
           {drawdownsOn && drawdowns.length > 0 && !isCompareMode && (
-            <div className="flex flex-wrap items-center gap-2 rounded-[18px] border border-[var(--border-subtle)] bg-[var(--glass-fill-subtle)] px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2 text-xs">
               <span className="font-semibold text-[var(--loss-text)]">
-                Top Peak-to-Trough Drawdowns:
+                Biggest Price Drops (High to Low):
               </span>
               {drawdowns.map((dd, i) => (
                 <span
                   key={`${dd.peakDate}-${i}`}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill-elevated)] px-2.5 py-0.5"
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-0.5"
                   style={TABULAR_STYLE}
                 >
                   <strong className="text-[var(--loss-text)]">
@@ -989,8 +989,8 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
               style={TABULAR_STYLE}
             >
-              <div className="lg-reading-well rounded-[16px] px-3.5 py-2.5">
-                <div className="text-[11px] text-[var(--text-secondary)]">
+              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+                <div className="text-xs text-[var(--text-secondary)]">
                   Total Return ({range})
                 </div>
                 <div
@@ -1006,9 +1006,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 </div>
               </div>
 
-              <div className="lg-reading-well rounded-[16px] px-3.5 py-2.5">
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  CAGR
+              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Yearly Pace (CAGR)
                 </div>
                 <div
                   className="mt-0.5 text-sm font-semibold"
@@ -1020,9 +1020,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 </div>
               </div>
 
-              <div className="lg-reading-well rounded-[16px] px-3.5 py-2.5">
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  Max Drawdown
+              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Biggest Drop
                 </div>
                 <div
                   className="mt-0.5 text-sm font-semibold"
@@ -1034,9 +1034,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 </div>
               </div>
 
-              <div className="lg-reading-well rounded-[16px] px-3.5 py-2.5">
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  Annualized Volatility
+              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Price Volatility
                 </div>
                 <div className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
                   {stats.volatilityAnnualizedPct.toFixed(2)}%
@@ -1261,7 +1261,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 <path
                   d={sma50Path}
                   fill="none"
-                  stroke="var(--accent)"
+                  stroke="var(--chart-sma-50)"
                   strokeWidth={1.5}
                   strokeDasharray="4 2"
                 />
@@ -1270,7 +1270,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                 <path
                   d={sma200Path}
                   fill="none"
-                  stroke="var(--warn)"
+                  stroke="var(--chart-sma-200)"
                   strokeWidth={1.5}
                   strokeDasharray="6 3"
                 />
@@ -1330,7 +1330,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                         textAnchor="middle"
                         fontSize="8.5"
                         fontWeight="700"
-                        fill="#ffffff"
+                        fill="var(--chart-catalyst-fg)"
                         style={TABULAR_STYLE}
                       >
                         {bubbleStyle.shortTag}
@@ -1450,7 +1450,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
             {/* Floating Crosshair Tooltip */}
             {hoverIndex != null && (activeHoverBar || isCompareMode) && (
               <div
-                className="lg-surface lg-surface-elevated pointer-events-none absolute top-3 z-10 rounded-[18px] px-3.5 py-2.5 text-xs shadow-dock"
+                className="pointer-events-none absolute top-3 z-10 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs shadow-lg"
                 style={{
                   ...TABULAR_STYLE,
                   left:

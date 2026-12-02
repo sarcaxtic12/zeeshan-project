@@ -28,6 +28,7 @@ import {
   GlassSegmentedPill,
   GlassVessel,
 } from '../components/glass';
+import { AppPillSwitch, InlineError } from '../design-system';
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
@@ -36,7 +37,7 @@ import { formatDateShort, formatMarketCap } from '../lib/format';
 type SmartMoneyTab = 'SEC_8K' | 'INSIDERS' | 'FUNDS';
 
 const LAG_NOTICE =
-  'SEC Form 13F-HR institutional holdings are reported quarterly up to 45 days after quarter-end and fetched lazily on-demand from data.sec.gov (cached 24h in SQLite).';
+  'Quarterly fund holdings (SEC Form 13F) are delayed up to 45 days after quarter-end and loaded on demand from official SEC filings.';
 
 export const SmartMoneyPage: React.FC = () => {
   const navigate = useNavigate();
@@ -107,15 +108,31 @@ export const SmartMoneyPage: React.FC = () => {
         ),
       ]);
 
+      const failures: string[] = [];
+
       if (sec8kRes.status === 'fulfilled' && sec8kRes.value) {
         setSec8kEvents(sec8kRes.value.events ?? []);
         if ('provenance' in sec8kRes.value && sec8kRes.value.provenance) {
           setProvenance(sec8kRes.value.provenance);
         }
+      } else if (sec8kRes.status === 'rejected') {
+        failures.push(
+          sec8kRes.reason instanceof Error
+            ? sec8kRes.reason.message
+            : 'Unable to load major company filings (Form 8-K).',
+        );
       }
+
       if (insidersRes.status === 'fulfilled' && insidersRes.value) {
         setInsiders(insidersRes.value.trades ?? []);
+      } else if (insidersRes.status === 'rejected') {
+        failures.push(
+          insidersRes.reason instanceof Error
+            ? insidersRes.reason.message
+            : 'Unable to load Form 4 insider trades.',
+        );
       }
+
       if (
         fundsRes.status === 'fulfilled' &&
         fundsRes.value &&
@@ -123,6 +140,16 @@ export const SmartMoneyPage: React.FC = () => {
         fundsRes.value.funds.length > 0
       ) {
         setFunds(fundsRes.value.funds);
+      } else if (fundsRes.status === 'rejected') {
+        failures.push(
+          fundsRes.reason instanceof Error
+            ? fundsRes.reason.message
+            : 'Unable to load 13F institutional holdings.',
+        );
+      }
+
+      if (failures.length > 0) {
+        setErrorMsg([...new Set(failures)].join(' · '));
       }
 
       // Build notable alerts from decoded 8-Ks and Cluster Insider Buys
@@ -167,7 +194,7 @@ export const SmartMoneyPage: React.FC = () => {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Unable to load SEC EDGAR Smart Money feeds.',
+          : 'Unable to load Smart Money SEC filings right now.',
       );
     } finally {
       setIsLoading(false);
@@ -195,14 +222,13 @@ export const SmartMoneyPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               <Landmark className="h-5 w-5 text-accent" aria-hidden="true" />
               <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-                Smart Money &amp; SEC EDGAR Filings
+                Smart Money &amp; SEC Filings
               </h1>
               <GlassBadge variant="provenance" value={provenance} />
             </div>
             <p className="mt-1 text-xs text-secondary">
-              100% Real SEC EDGAR Data • Decoded Material Form 8-K Events •
-              Form 4 Insider Cluster Buys • Lazy On-Demand 13F Institutional
-              Portfolios
+              Official SEC filings • Major Company News (Form 8-K) • Form 4
+              Insider Trades • 13F Institutional Holdings
             </p>
           </div>
 
@@ -218,7 +244,7 @@ export const SmartMoneyPage: React.FC = () => {
                 onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
                 placeholder="Ticker (e.g. NVDA)"
                 aria-label="Filter smart money activity by ticker"
-                className="h-9 w-44 rounded-full border border-strong bg-input pl-8 pr-3 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
+                className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] pl-8 pr-3 font-mono text-base text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48 md:text-xs"
               />
             </div>
 
@@ -237,26 +263,26 @@ export const SmartMoneyPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 3 Clean V2 Smart Money Tabs (Zero Fake Congress!) */}
+        {/* 3 Smart Money Tabs */}
         <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5">
           <GlassSegmentedPill
             ariaLabel="Smart Money categories"
             options={[
               {
                 value: 'SEC_8K',
-                label: 'Live SEC 8-K Material Events',
+                label: 'SEC Form 8-K Events',
                 count: sec8kEvents.length,
                 icon: <FileText className="h-3.5 w-3.5" />,
               },
               {
                 value: 'INSIDERS',
-                label: 'SEC Form 4 Insider Trades',
+                label: 'Form 4 Insider Trades',
                 count: insiders.length,
                 icon: <UserCheck className="h-3.5 w-3.5" />,
               },
               {
                 value: 'FUNDS',
-                label: 'Institutional 13F Funds',
+                label: '13F Institutional Holdings',
                 count: funds.length,
                 icon: <Building2 className="h-3.5 w-3.5" />,
               },
@@ -286,20 +312,20 @@ export const SmartMoneyPage: React.FC = () => {
                 onClick={() =>
                   navigate(`/stock/${encodeURIComponent(alert.symbol)}`)
                 }
-                className="lg-surface lg-surface-subtle rounded-[20px] p-3 text-left text-xs transition-colors hover:border-accent"
+                className="lg-surface lg-surface-subtle rounded-2xl p-3 text-left text-xs transition-colors hover:border-accent"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-bold text-accent">
                     {alert.symbol}
                   </span>
-                  <span className="font-mono text-[11px] text-secondary">
+                  <span className="font-mono text-xs text-secondary">
                     {formatDateShort(alert.date)}
                   </span>
                 </div>
                 <div className="mt-1 font-semibold text-primary">
                   {alert.title}
                 </div>
-                <p className="mt-0.5 line-clamp-2 text-[11px] text-secondary">
+                <p className="mt-0.5 line-clamp-2 text-xs text-secondary">
                   {alert.description}
                 </p>
               </button>
@@ -309,15 +335,15 @@ export const SmartMoneyPage: React.FC = () => {
       )}
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="lg-surface rounded-full border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-2 text-xs font-medium text-loss-text"
-        >
-          {errorMsg}
-        </div>
+        <InlineError
+          title="Could not load some SEC filing feeds"
+          message={errorMsg}
+          onRetry={() => void loadSmartMoney()}
+          retrying={isLoading}
+        />
       )}
 
-      {/* TAB 1: Live Decoded SEC Form 8-K Material Events */}
+      {/* TAB 1: Major Company Filings (SEC Form 8-K) */}
       {activeTab === 'SEC_8K' && (
         <GlassVessel
           readingWell
@@ -326,12 +352,12 @@ export const SmartMoneyPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-accent" />
                 <h2 className="text-sm font-semibold text-primary">
-                  Real-Time SEC Form 8-K Material Filings ({sec8kEvents.length})
+                  SEC Form 8-K Material Filings ({sec8kEvents.length})
                 </h2>
               </div>
               <span className="text-xs text-secondary">
-                Item 5.02 Officer Departure • 4.02 Restatement • 1.05 Cyber
-                Incident • 2.02 Results • 1.01 M&amp;A
+                Leadership Changes (5.02) • Restatements (4.02) • Cyber
+                Incidents (1.05) • Earnings (2.02) • Deals (1.01)
               </span>
             </div>
           }
@@ -343,7 +369,7 @@ export const SmartMoneyPage: React.FC = () => {
             </div>
           ) : sec8kEvents.length === 0 ? (
             <div className="py-10 text-center text-xs text-secondary">
-              No live SEC Form 8-K filings match your current ticker filter.
+              No SEC Form 8-K filings match your current ticker filter.
             </div>
           ) : (
             <div className="divide-y divide-[var(--border-subtle)]">
@@ -405,7 +431,7 @@ export const SmartMoneyPage: React.FC = () => {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
                     >
-                      Open Official SEC EDGAR Form 8-K ({ev.id})
+                      Read Official SEC Form 8-K Filing
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
@@ -416,27 +442,22 @@ export const SmartMoneyPage: React.FC = () => {
         </GlassVessel>
       )}
 
-      {/* TAB 2: SEC Form 4 Insider Trades (with Cluster Buy Filter) */}
+      {/* TAB 2: Form 4 Insider Trades (with Cluster Buy Filter) */}
       {activeTab === 'INSIDERS' && (
         <div className="space-y-4">
           <GlassVessel padding="sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-secondary">
-                Verified SEC Form 4 officer &amp; director open-market purchases
-                and sales from <code className="font-mono">data.sec.gov</code>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-xs text-secondary">
+                Official Form 4 insider stock purchases and sales by company
+                executives and directors
               </span>
-              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-primary">
-                <input
-                  type="checkbox"
-                  checked={clusterOnly}
-                  onChange={(e) => setClusterOnly(e.target.checked)}
-                  className="h-4 w-4 accent-accent"
-                />
-                <span>
-                  Highlight Cluster Buys (&ge;2 insiders buying within 14d) &amp;
-                  C-suite purchases only
-                </span>
-              </label>
+              <AppPillSwitch
+                checked={clusterOnly}
+                onChange={setClusterOnly}
+                label="Cluster Buys & executive purchases only"
+                description="Show stocks where 2+ insiders bought within 14 days or top executives bought shares"
+                className="sm:max-w-md"
+              />
             </div>
           </GlassVessel>
 
@@ -451,7 +472,7 @@ export const SmartMoneyPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: Institutional 13F Funds (Lazy On-Demand Real EDGAR) */}
+      {/* TAB 3: 13F Institutional Holdings */}
       {activeTab === 'FUNDS' && (
         <div className="space-y-4">
           <GlassVessel padding="sm" tone="warn">
@@ -492,12 +513,12 @@ export const SmartMoneyPage: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 font-mono text-[11px] text-secondary">
-                    <span>SEC CIK {fund.cik}</span>
+                  <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 font-mono text-xs text-secondary">
+                    <span>SEC ID {fund.cik}</span>
                     <span className="font-sans font-semibold text-accent">
                       {fund.latestReportPeriod
                         ? `Qtr ${fund.latestReportPeriod} →`
-                        : 'Fetch Live 13F →'}
+                        : 'View Holdings →'}
                     </span>
                   </div>
                 </div>

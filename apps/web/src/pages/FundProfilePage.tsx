@@ -1,16 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   getFundProfileById,
   type DataProvenance,
   type FundProfile,
 } from '@meridian/shared';
-import { ArrowLeft, Building2, Clock } from 'lucide-react';
+import { ArrowLeft, Building2 } from 'lucide-react';
 import {
   GlassBadge,
   GlassButton,
   GlassVessel,
 } from '../components/glass';
+import { InlineError } from '../design-system';
 import {
   dedupeFundHoldings,
   FundPortfolioChart,
@@ -21,7 +22,7 @@ import { apiGet } from '../lib/api';
 import { formatDateShort, formatMarketCap } from '../lib/format';
 
 const DEFAULT_LAG_NOTICE =
-  'SEC Form 13F-HR filings are delayed up to 45 days after quarter-end and fetched lazily from official SEC EDGAR (cached 24h in SQLite).';
+  'Quarterly fund holdings (SEC Form 13F) are delayed up to 45 days after quarter-end and loaded on demand from official SEC filings.';
 
 export const FundProfilePage: React.FC = () => {
   const { fundId = '' } = useParams<{ fundId: string }>();
@@ -33,6 +34,11 @@ export const FundProfilePage: React.FC = () => {
   const [fund, setFund] = useState<FundProfile | null>(staticFund ?? null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
+
+  const retryLoad = useCallback(() => {
+    setReloadNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!fundId) return;
@@ -54,7 +60,7 @@ export const FundProfilePage: React.FC = () => {
           setErrorMsg(
             err instanceof Error
               ? err.message
-              : 'Live SEC 13F data unavailable right now — tap to retry.',
+              : 'Quarterly SEC 13F fund holdings could not be loaded right now.',
           );
         }
       })
@@ -65,7 +71,7 @@ export const FundProfilePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [fundId]);
+  }, [fundId, reloadNonce]);
 
   const holdings = useMemo(
     () => dedupeFundHoldings(fund?.holdings ?? []),
@@ -96,11 +102,20 @@ export const FundProfilePage: React.FC = () => {
         >
           Back to Institutional Funds
         </GlassButton>
-        <GlassVessel padding="lg">
-          <p className="text-xs text-secondary">
-            {errorMsg || `Institutional fund "${fundId}" was not found.`}
-          </p>
-        </GlassVessel>
+        {errorMsg ? (
+          <InlineError
+            title="Could not load fund profile"
+            message={errorMsg}
+            onRetry={retryLoad}
+            retrying={isLoading}
+          />
+        ) : (
+          <GlassVessel padding="lg">
+            <p className="text-xs text-secondary">
+              Institutional fund &ldquo;{fundId}&rdquo; was not found.
+            </p>
+          </GlassVessel>
+        )}
       </div>
     );
   }
@@ -143,7 +158,7 @@ export const FundProfilePage: React.FC = () => {
             </div>
             <div className="mt-1 text-xs font-medium text-secondary">
               Manager: <strong className="text-primary">{fund.manager}</strong>{' '}
-              · Strategy: {fund.strategy} · SEC CIK{' '}
+              · Strategy: {fund.strategy} · SEC Filing ID{' '}
               <span className="font-mono">{fund.cik}</span>
             </div>
             <p className="mt-2 max-w-3xl text-xs leading-relaxed text-secondary">
@@ -152,23 +167,23 @@ export const FundProfilePage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="lg-reading-well px-3.5 py-2">
-              <div className="text-[10px] text-secondary">Est. Equity AUM</div>
+            <div className="lg-reading-well rounded-xl px-3.5 py-2">
+              <div className="text-xs text-secondary">Est. Stock Assets</div>
               <div className="tabular-nums font-mono text-sm font-bold text-primary">
                 {formatMarketCap(fund.aumBillions)}
               </div>
             </div>
             {fund.latestReportPeriod && (
-              <div className="lg-reading-well px-3.5 py-2">
-                <div className="text-[10px] text-secondary">Report Period</div>
+              <div className="lg-reading-well rounded-xl px-3.5 py-2">
+                <div className="text-xs text-secondary">Report Period</div>
                 <div className="tabular-nums font-mono text-sm font-bold text-primary">
                   {fund.latestReportPeriod}
                 </div>
               </div>
             )}
             {fund.latestFilingDate && (
-              <div className="lg-reading-well px-3.5 py-2">
-                <div className="text-[10px] text-secondary">Filed Date</div>
+              <div className="lg-reading-well rounded-xl px-3.5 py-2">
+                <div className="text-xs text-secondary">Filed Date</div>
                 <div className="tabular-nums font-mono text-sm font-bold text-primary">
                   {formatDateShort(fund.latestFilingDate)}
                 </div>
@@ -177,16 +192,14 @@ export const FundProfilePage: React.FC = () => {
           </div>
         </div>
 
-        <div
-          role="note"
-          className="mt-4 flex items-center gap-2 rounded-full border border-[var(--warn-border)] bg-[var(--warn-soft)] px-4 py-2 text-xs text-warn-text"
-        >
-          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{lagNotice}</span>
-        </div>
-
         {errorMsg && (
-          <p className="mt-2 text-xs text-loss-text">{errorMsg}</p>
+          <InlineError
+            className="mt-4"
+            title="Could not load latest fund holdings"
+            message={errorMsg}
+            onRetry={retryLoad}
+            retrying={isLoading}
+          />
         )}
       </GlassVessel>
 

@@ -118,7 +118,9 @@ export function createAccessGateMiddleware(
     }
 
     // Health probe and unlock endpoints stay accessible so clients can detect and unlock the gate
-    const reqPath = req.path || '';
+    const rawPath = req.path || '';
+    const reqPath =
+      rawPath.length > 1 ? rawPath.replace(/\/+$/, '') || '/' : rawPath;
     if (
       reqPath === '/health' ||
       reqPath === '/unlock' ||
@@ -345,7 +347,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         accessContext: origin.accessContext,
       });
       res.status(401).json({
-        error: 'Invalid access token',
+        error: 'Invalid access passphrase.',
         code: 'INVALID_ACCESS_TOKEN',
         gateEnabled: true,
         unlocked: false,

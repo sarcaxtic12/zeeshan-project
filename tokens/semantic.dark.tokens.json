@@ -1,0 +1,60 @@
+{
+  "$description": "Semantic tokens for Twilight Slate (Default Dark Mode) referencing primitive tokens only.",
+  "surface": {
+    "lowest": { "$type": "color", "$value": "{color.dark.surfaceLowest}" },
+    "canvas": { "$type": "color", "$value": "{color.dark.surfaceCanvas}" },
+    "low": { "$type": "color", "$value": "{color.dark.surfaceLow}" },
+    "default": { "$type": "color", "$value": "{color.dark.surfaceDefault}" },
+    "elevated": { "$type": "color", "$value": "{color.dark.surfaceHigh}" },
+    "high": { "$type": "color", "$value": "{color.dark.surfaceHigh}" },
+    "highest": { "$type": "color", "$value": "{color.dark.surfaceHighest}" },
+    "hover": { "$type": "color", "$value": "{color.dark.surfaceHighest}" },
+    "input": { "$type": "color", "$value": "{color.dark.surfaceLow}" },
+    "readingWell": { "$type": "color", "$value": "{color.dark.surfaceLow}" }
+  },
+  "text": {
+    "primary": { "$type": "color", "$value": "{color.dark.inkPrimary}" },
+    "secondary": { "$type": "color", "$value": "{color.dark.inkSecondary}" },
+    "muted": { "$type": "color", "$value": "{color.dark.inkMuted}" }
+  },
+  "border": {
+    "subtle": { "$type": "color", "$value": "{color.dark.borderSubtle}" },
+    "strong": { "$type": "color", "$value": "{color.dark.borderStrong}" },
+    "outline": { "$type": "color", "$value": "{color.dark.borderStrong}" }
+  },
+  "accent": {
+    "default": { "$type": "color", "$value": "{color.dark.accent}" },
+    "hover": { "$type": "color", "$value": "{color.dark.accentHover}" },
+    "soft": { "$type": "color", "$value": "{color.dark.accentSoft}" },
+    "fg": { "$type": "color", "$value": "{color.dark.onAccent}" }
+  },
+  "financial": {
+    "gain": { "$type": "color", "$value": "{color.dark.gain}" },
+    "gainText": { "$type": "color", "$value": "{color.dark.gain}" },
+    "gainSoft": { "$type": "color", "$value": "{color.dark.gainSoft}" },
+    "gainBorder": { "$type": "color", "$value": "{color.dark.gainBorder}" },
+    "onGain": { "$type": "color", "$value": "{color.dark.onAccent}" },
+    "loss": { "$type": "color", "$value": "{color.dark.loss}" },
+    "lossText": { "$type": "color", "$value": "{color.dark.loss}" },
+    "lossSoft": { "$type": "color", "$value": "{color.dark.lossSoft}" },
+    "lossBorder": { "$type": "color", "$value": "{color.dark.lossBorder}" },
+    "onLoss": { "$type": "color", "$value": "{color.dark.onAccent}" },
+    "warn": { "$type": "color", "$value": "{color.dark.warn}" },
+    "warnText": { "$type": "color", "$value": "{color.dark.warn}" },
+    "warnSoft": { "$type": "color", "$value": "{color.dark.warnSoft}" },
+    "warnBorder": { "$type": "color", "$value": "{color.dark.warnBorder}" },
+    "onWarn": { "$type": "color", "$value": "{color.dark.onAccent}" }
+  },
+  "chart": {
+    "series1": { "$type": "color", "$value": "{color.dark.chartSeries1}" },
+    "series2": { "$type": "color", "$value": "{color.dark.chartSeries2}" },
+    "series3": { "$type": "color", "$value": "{color.dark.chartSeries3}" },
+    "series4": { "$type": "color", "$value": "{color.dark.chartSeries4}" },
+    "sma50": { "$type": "color", "$value": "{color.dark.chartSeries1}" },
+    "sma200": { "$type": "color", "$value": "{color.dark.chartSeries2}" },
+    "held": { "$type": "color", "$value": "{color.dark.chartHeld}" },
+    "heldSoft": { "$type": "color", "$value": "{color.dark.chartHeldSoft}" },
+    "heldText": { "$type": "color", "$value": "{color.dark.chartHeldText}" },
+    "catalystFg": { "$type": "color", "$value": "{color.dark.onAccent}" }
+  }
+}

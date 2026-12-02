@@ -47,7 +47,6 @@ import {
 import {
   GlassBadge,
   GlassButton,
-  GlassOrb,
   GlassSegmentedPill,
   GlassVessel,
 } from '../components/glass';
@@ -57,6 +56,13 @@ import { useAlerts } from '../hooks/useAlerts';
 import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
+import {
+  AppPillSegmentedControl,
+  AppPillSwitch,
+  EmptyState,
+  InlineError,
+  showSnackbar,
+} from '../design-system';
 import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api';
 import { formatDateShort, formatRelativeSeconds } from '../lib/format';
 
@@ -134,8 +140,8 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
     <div
       ref={setNodeRef}
       style={style}
-      className={`flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-3 py-3 transition-colors last:border-b-0 hover:bg-[var(--glass-fill-subtle)] ${
-        isDragging ? 'rounded-[18px] shadow-md ring-1 ring-accent' : ''
+      className={`flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-3 py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-hover)] ${
+        isDragging ? 'rounded-2xl shadow-md ring-1 ring-accent' : ''
       }`}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -144,7 +150,7 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
           {...attributes}
           {...listeners}
           aria-label={`Reorder ${item.symbol}`}
-          className="inline-flex h-10 w-10 cursor-grab touch-none items-center justify-center rounded-full text-muted hover:bg-[var(--glass-fill-elevated)] hover:text-primary active:cursor-grabbing"
+          className="coarse-hit-target inline-flex h-10 w-10 cursor-grab touch-none items-center justify-center rounded-full text-muted hover:bg-[var(--surface-low)] hover:text-primary active:cursor-grabbing"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -152,14 +158,14 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
         <button
           type="button"
           onClick={() => onOpenTicker(item.symbol)}
-          className="min-w-0 text-left"
+          className="min-w-0 text-start"
         >
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-bold text-primary">
               {item.symbol}
             </span>
             {profile?.sector && (
-              <span className="hidden rounded-full bg-[var(--glass-fill)] px-2 py-0.5 text-[10px] text-secondary sm:inline">
+              <span className="hidden rounded bg-[var(--surface-low)] px-1.5 py-0.5 text-xs text-secondary sm:inline">
                 {profile.sector}
               </span>
             )}
@@ -176,35 +182,18 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        {/* Per-Stock Discord Alert Sensitivity Pill */}
-        <div
-          className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill)] p-0.5 text-[11px]"
-          role="group"
-          aria-label={`Discord alert sensitivity for ${item.symbol}`}
-        >
-          {(['siren', 'normal', 'silent'] as const).map((level) => {
-            const active = sensitivity === level;
-            return (
-              <button
-                key={level}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onChangeSensitivity(item.symbol, level)}
-                className={`rounded-full px-2 py-0.5 capitalize transition-colors ${
-                  active
-                    ? level === 'siren'
-                      ? 'bg-[var(--loss)] text-white font-semibold'
-                      : level === 'normal'
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
-                        : 'bg-[var(--glass-fill-elevated)] text-primary font-semibold'
-                    : 'font-medium text-secondary hover:text-primary'
-                }`}
-              >
-                {level}
-              </button>
-            );
-          })}
-        </div>
+        {/* Per-Stock Alert Priority Selector */}
+        <AppPillSegmentedControl
+          size="sm"
+          ariaLabel={`Discord alert sensitivity for ${item.symbol}`}
+          options={[
+            { value: 'siren', label: 'Urgent' },
+            { value: 'normal', label: 'Normal' },
+            { value: 'silent', label: 'Muted' },
+          ]}
+          value={sensitivity}
+          onChange={(val) => onChangeSensitivity(item.symbol, val)}
+        />
 
         <div className="hidden sm:block">
           <Sparkline
@@ -277,13 +266,13 @@ export const WatchlistAlertsPage: React.FC = () => {
     return items[0]?.symbol ?? 'NVDA';
   }, [searchParams, items]);
 
-  const [addTickerChoice, setAddTickerChoice] = useState('AAPL');
   const [customTickerInput, setCustomTickerInput] = useState('');
   const [customSensitivity, setCustomSensitivity] =
     useState<WatchlistAlertSensitivity>('normal');
   const [customTickerFeedback, setCustomTickerFeedback] = useState<
     string | null
   >(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   // Alert Rule form state
   const [alertSymbol, setAlertSymbol] = useState(initialSymbol);
@@ -312,7 +301,7 @@ export const WatchlistAlertsPage: React.FC = () => {
       const list = Array.isArray(res) ? res : (res?.topics ?? []);
       setTopics(list);
     } catch {
-      // keep existing topics
+      setPageError('Could not load custom keyword topics.');
     }
   }, []);
 
@@ -324,7 +313,7 @@ export const WatchlistAlertsPage: React.FC = () => {
       );
       if (Array.isArray(res?.events)) setCalendarEvents(res.events);
     } catch {
-      // keep existing calendar
+      // calendar falls back gracefully to static major dates
     }
   }, []);
 
@@ -333,7 +322,7 @@ export const WatchlistAlertsPage: React.FC = () => {
     void loadCalendar();
   }, [loadTopics, loadCalendar]);
 
-  // Live Discord-to-Web state_sync for topics & calendar
+  // Live state_sync for topics & calendar
   useEffect(() => {
     return onRealtimeStateSync((domain) => {
       if (domain === 'topics') {
@@ -377,7 +366,9 @@ export const WatchlistAlertsPage: React.FC = () => {
         : it,
     );
     reorderWatchlist(next);
-    void apiPut('/api/watchlist', { items: next }).catch(() => {});
+    void apiPut('/api/watchlist', { items: next }).catch(() => {
+      setPageError(`Could not save alert priority for ${symbol}.`);
+    });
   };
 
   const availableToAdd = useMemo(() => {
@@ -385,25 +376,32 @@ export const WatchlistAlertsPage: React.FC = () => {
     return TICKERS.filter((t) => !watched.has(t.symbol.toUpperCase()));
   }, [items]);
 
-  useEffect(() => {
-    if (
-      availableToAdd.length > 0 &&
-      !availableToAdd.some((t) => t.symbol === addTickerChoice)
-    ) {
-      setAddTickerChoice(availableToAdd[0].symbol);
-    }
-  }, [availableToAdd, addTickerChoice]);
+  const handleRemoveSymbol = (symbol: string) => {
+    removeSymbol(symbol);
+    showSnackbar({
+      message: `Removed ${symbol} from your watchlist.`,
+      actionLabel: 'Undo',
+      onAction: () => addSymbol(symbol),
+    });
+  };
 
   const handleAddCustomTicker = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = normalizeTickerSymbol(customTickerInput);
     if (!cleaned) return;
     setCustomTickerFeedback(null);
+    setPageError(null);
 
     addSymbol(cleaned);
     setCustomTickerInput('');
+    const priorityLabel =
+      customSensitivity === 'siren'
+        ? 'Urgent'
+        : customSensitivity === 'silent'
+          ? 'Muted'
+          : 'Normal';
     setCustomTickerFeedback(
-      `Added ${cleaned} (${customSensitivity.toUpperCase()} Discord alert priority).`,
+      `Added ${cleaned} (${priorityLabel} alert priority).`,
     );
 
     try {
@@ -412,7 +410,9 @@ export const WatchlistAlertsPage: React.FC = () => {
         alertSensitivity: customSensitivity,
       });
     } catch {
-      // optimistic local addition already applied
+      setPageError(
+        `Added ${cleaned} locally, but could not sync it to the server.`,
+      );
     }
   };
 
@@ -452,16 +452,53 @@ export const WatchlistAlertsPage: React.FC = () => {
         );
       }
     } catch {
-      // keep optimistic
+      setPageError(`Added "${q}" locally, but server sync failed.`);
     }
   };
 
   const handleDeleteTopic = async (id: string) => {
+    const removedTopic = topics.find((t) => t.id === id);
     setTopics((prev) => prev.filter((t) => t.id !== id));
+    if (removedTopic) {
+      showSnackbar({
+        message: `Removed keyword "${removedTopic.query}".`,
+        actionLabel: 'Undo',
+        onAction: async () => {
+          setTopics((prev) => [removedTopic, ...prev]);
+          try {
+            await apiPost('/api/topics', {
+              query: removedTopic.query,
+              linkedTickers: removedTopic.linkedTickers,
+              severityBoost: removedTopic.severityBoost,
+            });
+          } catch {
+            // optimistic restore kept
+          }
+        },
+      });
+    }
     try {
       await apiDelete(`/api/topics/${encodeURIComponent(id)}`);
     } catch {
-      // ignore
+      setPageError('Could not remove keyword from the server.');
+    }
+  };
+
+  const handleDeleteRule = async (ruleId: string) => {
+    const removedRule = rules.find((r) => r.id === ruleId);
+    await deleteRule(ruleId);
+    if (removedRule) {
+      showSnackbar({
+        message: `Deleted ${removedRule.symbol} alert rule.`,
+        actionLabel: 'Undo',
+        onAction: async () => {
+          await createRule({
+            symbol: removedRule.symbol,
+            type: removedRule.type,
+            threshold: removedRule.threshold ?? null,
+          });
+        },
+      });
     }
   };
 
@@ -520,17 +557,28 @@ export const WatchlistAlertsPage: React.FC = () => {
             Watchlist &amp; Alerts
           </h1>
           <p className="text-xs text-secondary">
-            Focused Top 12 Bellwethers + Unlimited Custom US/TSX/ETF Tickers •
-            Per-Stock Discord Alert Sensitivity • Executive Watch Topics
+            Drag rows to reorder, pick alert priority per stock, and set price or
+            news notifications
           </p>
         </div>
 
         <GlassBadge size="sm" tone="accent">
-          Discord Sentinel Routing Active
+          Live Alerts Active
         </GlassBadge>
       </div>
 
-      {/* Custom US / Canadian TSX (.TO) / ETF Onboarding Capsule Bar */}
+      {pageError && (
+        <InlineError
+          message={pageError}
+          onRetry={() => {
+            setPageError(null);
+            void loadTopics();
+            void loadCalendar();
+          }}
+        />
+      )}
+
+      {/* Unified Add Stock Bar */}
       <GlassVessel
         padding="sm"
         header={
@@ -538,12 +586,12 @@ export const WatchlistAlertsPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-accent" />
               <span className="text-xs font-semibold text-primary">
-                Add Any Custom US, Canadian TSX (.TO), or ETF Ticker
+                Add Stock or ETF
               </span>
             </div>
-            <span className="text-[11px] text-secondary">
-              Automatically validates against Yahoo Finance v8, backfills 5Y
-              OHLCV, and activates 24/7 news &amp; anomaly monitoring
+            <span className="text-xs text-secondary">
+              Enter any US or Canadian (.TO) ticker — prices &amp; news start
+              tracking automatically
             </span>
           </div>
         }
@@ -554,20 +602,31 @@ export const WatchlistAlertsPage: React.FC = () => {
         >
           <input
             type="text"
+            list="watchlist-quick-tickers"
             value={customTickerInput}
             onChange={(e) => setCustomTickerInput(e.target.value.toUpperCase())}
-            placeholder="Add ticker (e.g. XEQT.TO, SPY)"
+            placeholder="Type symbol (e.g. NVDA, XEQT.TO, SPY)"
             aria-label="Custom US, TSX, or ETF ticker symbol"
-            className="h-10 min-w-[240px] flex-1 rounded-full border border-strong bg-input px-4 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+            className="h-10 min-w-[240px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none"
           />
+          {availableToAdd.length > 0 && (
+            <datalist id="watchlist-quick-tickers">
+              {availableToAdd.map((t) => (
+                <option key={t.symbol} value={t.symbol}>
+                  {t.symbol} — {t.name}
+                </option>
+              ))}
+            </datalist>
+          )}
 
           <GlassSegmentedPill
             size="sm"
-            ariaLabel="Custom ticker Discord alert sensitivity"
+            mode="segmented"
+            ariaLabel="New stock alert priority"
             options={[
-              { value: 'siren', label: 'Siren (Critical+High)' },
-              { value: 'normal', label: 'Normal (Critical)' },
-              { value: 'silent', label: 'Silent (Web Only)' },
+              { value: 'siren', label: 'Urgent' },
+              { value: 'normal', label: 'Normal' },
+              { value: 'silent', label: 'Muted' },
             ]}
             value={customSensitivity}
             onChange={setCustomSensitivity}
@@ -579,7 +638,7 @@ export const WatchlistAlertsPage: React.FC = () => {
             variant="primary"
             leftIcon={<Plus className="h-4 w-4" />}
           >
-            Onboard Ticker
+            Add Stock
           </GlassButton>
         </form>
 
@@ -591,7 +650,7 @@ export const WatchlistAlertsPage: React.FC = () => {
       </GlassVessel>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left Column: Pinned Watchlist + Custom Executive Watch Topics (7 cols) */}
+        {/* Left Column: Pinned Watchlist + Custom Watch Topics (7 cols) */}
         <div className="space-y-6 xl:col-span-7">
           <GlassVessel
             aria-label="Drag and drop watchlist"
@@ -599,41 +658,19 @@ export const WatchlistAlertsPage: React.FC = () => {
             header={
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                  Pinned Equities ({items.length})
+                  Watched Stocks ({items.length})
                 </h2>
-
-                {availableToAdd.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={addTickerChoice}
-                      onChange={(e) => setAddTickerChoice(e.target.value)}
-                      aria-label="Select ticker to add to watchlist"
-                      className="meridian-select h-9 max-w-[220px] font-mono text-xs"
-                    >
-                      {availableToAdd.map((t) => (
-                        <option key={t.symbol} value={t.symbol}>
-                          {t.symbol} — {t.name}
-                        </option>
-                      ))}
-                    </select>
-                    <GlassButton
-                      size="sm"
-                      variant="primary"
-                      leftIcon={<Plus className="h-3.5 w-3.5" />}
-                      onClick={() => addSymbol(addTickerChoice)}
-                    >
-                      Add
-                    </GlassButton>
-                  </div>
-                )}
+                <span className="text-xs text-muted">
+                  Drag handle to reorder
+                </span>
               </div>
             }
           >
             {items.length === 0 ? (
-              <div className="px-4 py-10 text-center text-sm text-muted">
-                Your watchlist is empty. Select or onboard a ticker above to
-                begin tracking.
-              </div>
+              <EmptyState
+                title="No watched stocks yet"
+                description="Use the Add Stock bar above to track prices and news for your favorite companies."
+              />
             ) : (
               <DndContext
                 sensors={sensors}
@@ -658,7 +695,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                         onOpenTicker={(sym) =>
                           navigate(`/stock/${encodeURIComponent(sym)}`)
                         }
-                        onRemove={removeSymbol}
+                        onRemove={handleRemoveSymbol}
                         onChangeSensitivity={handleChangeSensitivity}
                       />
                     ))}
@@ -668,14 +705,14 @@ export const WatchlistAlertsPage: React.FC = () => {
             )}
           </GlassVessel>
 
-          {/* Custom Executive, Supply-Chain & Macro Watch Topics */}
+          {/* Custom Executive & Keyword Topics */}
           <GlassVessel
             readingWell
             header={
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-accent" />
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                  Custom Executive &amp; Keyword Watch Topics ({topics.length})
+                  Custom Keyword Alerts ({topics.length})
                 </h2>
               </div>
             }
@@ -688,17 +725,17 @@ export const WatchlistAlertsPage: React.FC = () => {
                 type="text"
                 value={topicQuery}
                 onChange={(e) => setTopicQuery(e.target.value)}
-                placeholder='Phrase (e.g. "Jensen Huang", "TSMC Arizona", "CoWoS")'
+                placeholder='Keyword (e.g. "Jensen Huang", "TSMC Arizona")'
                 aria-label="Custom watch topic phrase"
-                className="h-9 min-w-[200px] flex-1 rounded-full border border-strong bg-input px-3.5 text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+                className="h-10 min-w-[200px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
               />
               <input
                 type="text"
                 value={topicTickers}
                 onChange={(e) => setTopicTickers(e.target.value.toUpperCase())}
-                placeholder="Linked tickers (NVDA,AAPL)"
+                placeholder="Stocks (NVDA,AAPL)"
                 aria-label="Linked ticker symbols"
-                className="h-9 w-40 rounded-full border border-strong bg-input px-3.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                className="h-10 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary focus:border-accent focus:outline-none"
               />
               <GlassButton
                 type="submit"
@@ -712,29 +749,28 @@ export const WatchlistAlertsPage: React.FC = () => {
 
             {topics.length === 0 ? (
               <p className="text-xs text-secondary">
-                Built-in <code className="font-mono">entity-graph.json</code>{' '}
-                already tracks C-suite executives (Jensen Huang, Tim Cook, Satya
-                Nadella, Lisa Su, Elon Musk) and supply-chain nodes (TSMC, ASML,
-                SK Hynix). Add custom phrases above for extra +20 triage boost.
+                Major executives, suppliers, and key products are already watched
+                automatically. Add any custom topic or phrase above for extra
+                alert priority.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {topics.map((t) => (
                   <div
                     key={t.id}
-                    className="lg-surface lg-surface-subtle inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 text-xs"
                   >
                     <span className="font-semibold text-primary">
                       “{t.query}”
                     </span>
-                    <span className="font-mono text-[11px] text-accent">
+                    <span className="font-mono text-xs text-accent">
                       → {t.linkedTickers.join(', ')}
                     </span>
                     <button
                       type="button"
                       aria-label={`Remove watch topic ${t.query}`}
                       onClick={() => void handleDeleteTopic(t.id)}
-                      className="text-muted hover:text-loss-text"
+                      className="coarse-hit-target text-muted hover:text-loss-text"
                     >
                       ✕
                     </button>
@@ -764,7 +800,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="alert-symbol"
-                    className="mb-1 block text-[11px] font-medium text-secondary"
+                    className="mb-1 block text-xs font-medium text-secondary"
                   >
                     Ticker
                   </label>
@@ -772,7 +808,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     id="alert-symbol"
                     value={alertSymbol}
                     onChange={(e) => setAlertSymbol(e.target.value)}
-                    className="meridian-select h-10 w-full font-mono text-xs"
+                    className="meridian-select h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 font-mono text-base md:text-xs"
                   >
                     {TICKERS.map((t) => (
                       <option key={t.symbol} value={t.symbol}>
@@ -785,7 +821,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="alert-type"
-                    className="mb-1 block text-[11px] font-medium text-secondary"
+                    className="mb-1 block text-xs font-medium text-secondary"
                   >
                     Trigger Condition
                   </label>
@@ -795,7 +831,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     onChange={(e) =>
                       setAlertType(e.target.value as AlertRuleType)
                     }
-                    className="meridian-select h-10 w-full text-xs"
+                    className="meridian-select h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
                   >
                     {Object.keys(RULE_TYPE_LABELS).map((key) => (
                       <option key={key} value={key}>
@@ -810,7 +846,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="alert-threshold"
-                    className="mb-1 block text-[11px] font-medium text-secondary"
+                    className="mb-1 block text-xs font-medium text-secondary"
                   >
                     {alertType === 'pct_move'
                       ? 'Percentage Move Threshold (%)'
@@ -823,20 +859,16 @@ export const WatchlistAlertsPage: React.FC = () => {
                     step="any"
                     value={thresholdInput}
                     onChange={(e) => setThresholdInput(e.target.value)}
-                    className="tabular-nums h-11 w-full rounded-full border border-strong bg-input px-4 font-mono text-sm text-primary focus:border-accent focus:outline-none"
+                    className="tabular-nums h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none"
                   />
                 </div>
               )}
 
-              <label className="flex min-h-[34px] cursor-pointer items-center gap-2 text-xs text-secondary">
-                <input
-                  type="checkbox"
-                  checked={notifyDiscord}
-                  onChange={(e) => setNotifyDiscord(e.target.checked)}
-                  className="h-4 w-4 accent-accent"
-                />
-                <span>Dispatch triggered alert to Discord Sentinel bot</span>
-              </label>
+              <AppPillSwitch
+                checked={notifyDiscord}
+                onChange={setNotifyDiscord}
+                label="Also send alert to Discord"
+              />
 
               {ruleFeedback && (
                 <p className="text-xs font-medium text-accent">
@@ -844,13 +876,14 @@ export const WatchlistAlertsPage: React.FC = () => {
                 </p>
               )}
 
-              <button
+              <GlassButton
                 type="submit"
-                disabled={creatingRule}
-                className="inline-flex min-h-[42px] w-full items-center justify-center rounded-full bg-accent px-4 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-60"
+                variant="primary"
+                loading={creatingRule}
+                className="w-full"
               >
                 {creatingRule ? 'Saving Rule…' : 'Create Alert Rule'}
-              </button>
+              </GlassButton>
             </form>
           </GlassVessel>
 
@@ -871,7 +904,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 {rules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="lg-surface lg-surface-subtle flex items-center justify-between gap-3 rounded-[18px] px-3.5 py-2.5 text-xs"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-xs"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -884,7 +917,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                       </div>
                       {rule.threshold !== null &&
                         rule.threshold !== undefined && (
-                          <div className="tabular-nums mt-0.5 font-mono text-[11px] text-muted">
+                          <div className="tabular-nums mt-0.5 font-mono text-xs text-muted">
                             Threshold:{' '}
                             {rule.type === 'pct_move'
                               ? `${rule.threshold}%`
@@ -894,9 +927,9 @@ export const WatchlistAlertsPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => void deleteRule(rule.id)}
+                      onClick={() => void handleDeleteRule(rule.id)}
                       aria-label={`Delete alert rule for ${rule.symbol}`}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-[var(--loss-soft)] hover:text-loss-text"
+                      className="coarse-hit-target inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-[var(--loss-soft)] hover:text-loss-text"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -913,7 +946,7 @@ export const WatchlistAlertsPage: React.FC = () => {
             header={
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                  Triggered Alert History
+                  Alert History ({events.length})
                 </h2>
                 {unreadCount > 0 && (
                   <GlassBadge size="xs" tone="loss">
@@ -925,8 +958,8 @@ export const WatchlistAlertsPage: React.FC = () => {
           >
             {events.length === 0 ? (
               <p className="text-xs text-muted">
-                No alerts triggered yet. Rules evaluate automatically on live
-                market ticks, SEC 8-K filings, and Gemini critical news triage.
+                No alerts triggered yet. Rules check automatically against live
+                prices, filings, and breaking news.
               </p>
             ) : (
               <div className="max-h-80 space-y-2 overflow-y-auto">
@@ -936,10 +969,10 @@ export const WatchlistAlertsPage: React.FC = () => {
                   return (
                     <div
                       key={evt.id}
-                      className={`rounded-[18px] border p-3 text-xs ${
+                      className={`rounded-2xl border p-3 text-xs ${
                         isRead
-                          ? 'border-[var(--border-subtle)] bg-[var(--glass-fill-subtle)]'
-                          : 'border-[var(--accent)]/40 bg-[var(--accent-soft)]'
+                          ? 'border-[var(--border-subtle)] bg-[var(--surface-low)]'
+                          : 'border-[var(--border-outline)] bg-[var(--accent-soft)]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -955,7 +988,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                           {bodyText && (
                             <p className="mt-1 text-secondary">{bodyText}</p>
                           )}
-                          <div className="mt-1 font-mono text-[10px] text-muted">
+                          <div className="mt-1 font-mono text-xs text-muted">
                             {formatRelativeSeconds(evt.triggeredAt)}
                           </div>
                         </div>
@@ -964,7 +997,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                             type="button"
                             onClick={() => void markAsRead(evt.id)}
                             aria-label="Mark alert as read"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill)] text-accent hover:bg-[var(--bg-hover)]"
+                            className="coarse-hit-target inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-accent hover:bg-[var(--surface-hover)]"
                           >
                             <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -979,39 +1012,40 @@ export const WatchlistAlertsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Upcoming Earnings & Macro Countdown Orbs */}
+      {/* Compact Upcoming Earnings & Market Events (replaces duplicate orb row) */}
       <GlassVessel
         padding="md"
         header={
           <div className="flex items-center gap-2">
             <Calendar className="h-4 w-4 text-accent" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Watched Earnings &amp; Macro Event Countdowns
+              Upcoming Earnings &amp; Market Dates
             </h2>
           </div>
         }
       >
-        <div className="flex items-center gap-4 overflow-x-auto pb-1">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {countdownEvents.map((ev) => {
             const days = ev.daysUntil ?? computeDaysUntil(ev.eventDate);
             return (
               <div
                 key={ev.id}
-                className="flex min-w-[110px] shrink-0 flex-col items-center text-center"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-xs"
               >
-                <GlassOrb
-                  size="md"
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-primary">
+                    {ev.title}
+                  </div>
+                  <div className="mt-0.5 font-mono text-xs text-secondary">
+                    {formatDateShort(ev.eventDate)}
+                  </div>
+                </div>
+                <GlassBadge
                   tone={ev.importance === 'CRITICAL' ? 'warn' : 'accent'}
-                  progress={Math.max(10, Math.min(100, 100 - days * 3))}
-                  label={days === 0 ? 'TODAY' : `${days}d`}
-                  sublabel={ev.symbol ?? ev.kind.toUpperCase()}
-                />
-                <span className="mt-1.5 max-w-[116px] truncate text-xs font-medium text-primary">
-                  {ev.title}
-                </span>
-                <span className="font-mono text-[10px] text-secondary">
-                  {formatDateShort(ev.eventDate)}
-                </span>
+                  size="sm"
+                >
+                  {days === 0 ? 'TODAY' : `${days}d`}
+                </GlassBadge>
               </div>
             );
           })}

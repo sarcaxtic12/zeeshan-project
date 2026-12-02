@@ -1,0 +1,21 @@
+{
+  "$description": "Component-scoped tokens for Pill controls, Concentric Cards, and Control-Layer Floating Toolbars.",
+  "pill": {
+    "radius": { "$type": "dimension", "$value": "{radius.pill}" },
+    "smPadTextH": { "$type": "dimension", "$value": { "value": 14, "unit": "px" } },
+    "smPadIconH": { "$type": "dimension", "$value": { "value": 12, "unit": "px" } },
+    "mdPadTextH": { "$type": "dimension", "$value": { "value": 18, "unit": "px" } },
+    "mdPadIconH": { "$type": "dimension", "$value": { "value": 16, "unit": "px" } },
+    "lgPadTextH": { "$type": "dimension", "$value": { "value": 22, "unit": "px" } },
+    "lgPadIconH": { "$type": "dimension", "$value": { "value": 20, "unit": "px" } }
+  },
+  "card": {
+    "radius": { "$type": "dimension", "$value": "{radius.lg}" },
+    "wellRadius": { "$type": "dimension", "$value": "{radius.sm}" },
+    "sheetRadius": { "$type": "dimension", "$value": "{radius.xl}" },
+    "badgeRoundedRadius": { "$type": "dimension", "$value": "{radius.xs}" }
+  },
+  "controlToolbar": {
+    "blur": { "$type": "dimension", "$value": { "value": 12, "unit": "px" } }
+  }
+}

@@ -830,8 +830,7 @@ export class MeridianDiscordBot implements DiscordBotService {
       return {
         ok: false,
         sent: false,
-        message:
-          'No Discord channel ID is configured in .env (set DISCORD_CHANNEL_HEALTH or DISCORD_CHANNEL_CRITICAL).',
+        message: 'No Discord alert channel is set up on this server yet.',
       };
     }
 
@@ -840,8 +839,7 @@ export class MeridianDiscordBot implements DiscordBotService {
         ok: false,
         sent: false,
         channelId,
-        message:
-          'DISCORD_BOT_TOKEN is not configured in .env. Add your bot token and restart Meridian.',
+        message: 'Discord alerts are not set up on this server yet.',
       };
     }
 

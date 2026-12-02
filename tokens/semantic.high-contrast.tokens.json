@@ -1,0 +1,15 @@
+{
+  "$description": "Semantic overrides for High Contrast mode (opaque borders, elevated ink legibility).",
+  "light": {
+    "borderSubtle": { "$type": "color", "$value": "{color.light.borderStrong}" },
+    "borderStrong": { "$type": "color", "$value": "{color.light.inkPrimary}" },
+    "textSecondary": { "$type": "color", "$value": "{color.light.inkPrimary}" },
+    "textMuted": { "$type": "color", "$value": "{color.light.inkSecondary}" }
+  },
+  "dark": {
+    "borderSubtle": { "$type": "color", "$value": "{color.dark.borderStrong}" },
+    "borderStrong": { "$type": "color", "$value": "{color.dark.inkSecondary}" },
+    "textSecondary": { "$type": "color", "$value": "{color.dark.inkPrimary}" },
+    "textMuted": { "$type": "color", "$value": "{color.dark.inkSecondary}" }
+  }
+}

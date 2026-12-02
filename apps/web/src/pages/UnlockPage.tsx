@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
-import { Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { GlassBadge, GlassButton, GlassVessel } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
 
 export const UnlockPage: React.FC = () => {
   const { unlock, isSubmitting, error, errorCode, clearError } = useAuth();
   const [passphrase, setPassphrase] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const ok = await unlock(passphrase);
     if (ok) {
       setPassphrase('');
+      setShowPassphrase(false);
     }
   };
 
@@ -33,15 +36,15 @@ export const UnlockPage: React.FC = () => {
               MERIDIAN
             </h1>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Remote Access Passphrase Required
+              Enter your shared passphrase to unlock Meridian on this device.
             </p>
             <div className="mt-3">
               <GlassBadge
-                size="xs"
+                size="sm"
                 tone="accent"
                 icon={<Lock className="h-3 w-3" aria-hidden="true" />}
               >
-                Protected Tailscale Funnel Gateway
+                Passphrase Protected
               </GlassBadge>
             </div>
           </div>
@@ -54,20 +57,37 @@ export const UnlockPage: React.FC = () => {
               >
                 Access Passphrase
               </label>
-              <input
-                id="unlock-passphrase-input"
-                type="password"
-                aria-label="Access Passphrase"
-                placeholder="Enter server access passphrase"
-                autoFocus
-                autoComplete="current-password"
-                value={passphrase}
-                onChange={(e) => {
-                  setPassphrase(e.target.value);
-                  if (error) clearError();
-                }}
-                className="h-11 w-full rounded-full border border-[var(--border-strong)] bg-[var(--bg-input)] px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
-              />
+              <div className="relative flex items-center">
+                <input
+                  id="unlock-passphrase-input"
+                  type={showPassphrase ? 'text' : 'password'}
+                  aria-label="Access Passphrase"
+                  placeholder="Enter shared passphrase"
+                  autoFocus
+                  autoComplete="current-password"
+                  value={passphrase}
+                  onChange={(e) => {
+                    setPassphrase(e.target.value);
+                    if (error) clearError();
+                  }}
+                  className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-4 pe-12 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassphrase((prev) => !prev)}
+                  aria-label={
+                    showPassphrase ? 'Hide passphrase' : 'Show passphrase'
+                  }
+                  aria-pressed={showPassphrase}
+                  className="coarse-hit-target absolute end-2 inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  {showPassphrase ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -78,7 +98,9 @@ export const UnlockPage: React.FC = () => {
                 <p className="font-medium">
                   {errorCode === 'RATE_LIMITED'
                     ? 'Too many unlock attempts. Please wait a few minutes before trying again.'
-                    : error}
+                    : errorCode === 'INVALID_ACCESS_TOKEN'
+                      ? 'Wrong access passphrase. Try again.'
+                      : error}
                 </p>
               </div>
             )}
@@ -95,9 +117,8 @@ export const UnlockPage: React.FC = () => {
             </GlassButton>
           </form>
 
-          <p className="mt-4 text-center text-[11px] text-[var(--text-muted)]">
-            Devices connected directly on your home LAN bypass this remote
-            gateway automatically.
+          <p className="mt-4 text-center text-xs text-[var(--text-muted)]">
+            This device stays unlocked for 30 days.
           </p>
         </GlassVessel>
       </div>

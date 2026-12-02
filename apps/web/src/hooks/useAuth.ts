@@ -109,38 +109,52 @@ function reloadPerUserStores(): void {
   ]);
 }
 
+function resetToLockedState(error: string | null = null): void {
+  void purgeClientCaches();
+  resetPerUserStores();
+  emit({
+    user: null,
+    unlockStatus: {
+      gateEnabled: true,
+      unlocked: false,
+      accessContext: 'remote',
+    },
+    isChecking: false,
+    isSubmitting: false,
+    error,
+    errorCode: 'LOCKED',
+  });
+}
+
+function resetToAuthRequiredState(): void {
+  void purgeClientCaches();
+  resetPerUserStores();
+  emit({
+    ...state,
+    user: null,
+    isChecking: false,
+    isSubmitting: false,
+    error: null,
+    errorCode: 'AUTH_REQUIRED',
+  });
+}
+
+function resetBrowserPathToRoot(): void {
+  if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+    window.history.replaceState(null, '', '/');
+  }
+}
+
 let initialCheckStarted = false;
 
 registerAuthErrorHandler((err) => {
   if (err.status === 401 && err.code === 'LOCKED') {
-    void purgeClientCaches();
-    resetPerUserStores();
-    emit({
-      user: null,
-      unlockStatus: {
-        gateEnabled: true,
-        unlocked: false,
-        accessContext: 'remote',
-      },
-      isChecking: false,
-      isSubmitting: false,
-      error: null,
-      errorCode: 'LOCKED',
-    });
+    resetToLockedState();
     return;
   }
 
   if (err.status === 401 && err.code === 'AUTH_REQUIRED') {
-    void purgeClientCaches();
-    resetPerUserStores();
-    emit({
-      ...state,
-      user: null,
-      isChecking: false,
-      isSubmitting: false,
-      error: null,
-      errorCode: 'AUTH_REQUIRED',
-    });
+    resetToAuthRequiredState();
     return;
   }
 
@@ -163,10 +177,17 @@ registerAuthErrorHandler((err) => {
   }
 });
 
-async function fetchAuthSession(): Promise<UserAccount | null> {
-  emit({ ...state, isChecking: true, error: null, errorCode: null });
+async function fetchAuthSession(
+  options: { silent?: boolean } = {},
+): Promise<UserAccount | null> {
+  const silent = Boolean(options.silent);
+  if (!silent) {
+    emit({ ...state, isChecking: true, error: null, errorCode: null });
+  }
 
-  let nextUnlockStatus: UnlockStatus = DEFAULT_UNLOCK_STATUS;
+  let nextUnlockStatus: UnlockStatus = silent
+    ? state.unlockStatus
+    : DEFAULT_UNLOCK_STATUS;
   try {
     const statusRes = await getUnlockStatus();
     if (statusRes && typeof statusRes.unlocked === 'boolean') {
@@ -227,13 +248,30 @@ async function fetchAuthSession(): Promise<UserAccount | null> {
       });
       return null;
     }
+    const isNetworkOrServerError =
+      !(err instanceof ApiError) || err.status >= 500;
+    if (silent && isNetworkOrServerError) {
+      emit({
+        ...state,
+        unlockStatus: nextUnlockStatus,
+        isChecking: false,
+        isSubmitting: false,
+        error: 'Could not reach the server. Check your connection and try again.',
+        errorCode: 'SERVER_UNREACHABLE',
+      });
+      throw err;
+    }
     emit({
       user: null,
       unlockStatus: nextUnlockStatus,
       isChecking: false,
       isSubmitting: false,
-      error: null,
-      errorCode: null,
+      error:
+        !silent && isNetworkOrServerError
+          ? 'Could not reach the server. Check your connection and try again.'
+          : null,
+      errorCode:
+        !silent && isNetworkOrServerError ? 'SERVER_UNREACHABLE' : null,
     });
     return null;
   }
@@ -288,7 +326,7 @@ export function useAuth() {
   const refreshSession = useCallback(async (): Promise<UserAccount | null> => {
     initialCheckStarted = true;
     const prevStatus = state.user?.status ?? null;
-    const nextUser = await fetchAuthSession();
+    const nextUser = await fetchAuthSession({ silent: true });
     if (nextUser && nextUser.status === 'approved' && prevStatus !== 'approved') {
       reloadPerUserStores();
     }
@@ -296,12 +334,13 @@ export function useAuth() {
   }, []);
 
   const unlock = useCallback(async (rawPassphrase: string): Promise<boolean> => {
+    if (state.isSubmitting) return false;
     const passphrase = rawPassphrase.trim();
     if (!passphrase) {
       emit({
         ...state,
-        error: 'Please enter the server access passphrase.',
-        errorCode: 'INVALID_ACCESS_TOKEN',
+        error: 'Please enter the access passphrase.',
+        errorCode: 'MISSING_ACCESS_TOKEN',
       });
       return false;
     }
@@ -319,7 +358,7 @@ export function useAuth() {
           ...state,
           unlockStatus: nextUnlockStatus,
           isSubmitting: false,
-          error: 'Invalid access passphrase.',
+          error: 'Wrong access passphrase. Try again.',
           errorCode: 'INVALID_ACCESS_TOKEN',
         });
         return false;
@@ -350,9 +389,13 @@ export function useAuth() {
       }
       return true;
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to unlock workspace';
       const errorCode = err instanceof ApiError ? (err.code ?? null) : null;
+      const message =
+        errorCode === 'INVALID_ACCESS_TOKEN'
+          ? 'Wrong access passphrase. Try again.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to unlock workspace';
       emit({
         ...state,
         isSubmitting: false,
@@ -368,6 +411,7 @@ export function useAuth() {
       rawUsername: string,
       adminSecret?: string,
     ): Promise<UserAccount | null> => {
+      if (state.isSubmitting) return null;
       const username = normalizeUsername(rawUsername);
       if (!isValidUsername(username)) {
         emit({
@@ -396,6 +440,10 @@ export function useAuth() {
         }
         return nextUser;
       } catch (err) {
+        if (err instanceof ApiError && err.status === 401 && err.code === 'LOCKED') {
+          resetToLockedState();
+          return null;
+        }
         const message = err instanceof Error ? err.message : 'Unable to log in';
         const errorCode = err instanceof ApiError ? (err.code ?? null) : null;
         emit({
@@ -412,6 +460,7 @@ export function useAuth() {
 
   const register = useCallback(
     async (rawUsername: string): Promise<UserAccount | null> => {
+      if (state.isSubmitting) return null;
       const username = normalizeUsername(rawUsername);
       if (!isValidUsername(username)) {
         emit({
@@ -440,6 +489,10 @@ export function useAuth() {
         }
         return nextUser;
       } catch (err) {
+        if (err instanceof ApiError && err.status === 401 && err.code === 'LOCKED') {
+          resetToLockedState();
+          return null;
+        }
         const message =
           err instanceof Error ? err.message : 'Unable to create account';
         const errorCode = err instanceof ApiError ? (err.code ?? null) : null;
@@ -456,9 +509,12 @@ export function useAuth() {
   );
 
   const logout = useCallback(async (): Promise<void> => {
+    if (state.isSubmitting) return;
+    emit({ ...state, isSubmitting: true, error: null, errorCode: null });
     await logoutSession().catch(() => {});
     await purgeClientCaches();
     resetPerUserStores();
+    resetBrowserPathToRoot();
     emit({
       ...state,
       user: null,
@@ -470,11 +526,13 @@ export function useAuth() {
   }, []);
 
   const deleteAccount = useCallback(async (): Promise<boolean> => {
+    if (state.isSubmitting) return false;
     emit({ ...state, isSubmitting: true, error: null, errorCode: null });
     try {
       await deleteMyAccount();
       await purgeClientCaches();
       resetPerUserStores();
+      resetBrowserPathToRoot();
       emit({
         ...state,
         user: null,
@@ -485,6 +543,14 @@ export function useAuth() {
       });
       return true;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && err.code === 'LOCKED') {
+        resetToLockedState();
+        return false;
+      }
+      if (err instanceof ApiError && err.status === 401 && err.code === 'AUTH_REQUIRED') {
+        resetToAuthRequiredState();
+        return false;
+      }
       const message =
         err instanceof Error ? err.message : 'Unable to delete account';
       const errorCode = err instanceof ApiError ? (err.code ?? null) : null;

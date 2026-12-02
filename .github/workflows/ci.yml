@@ -51,6 +51,12 @@ jobs:
       - name: Build shared contracts
         run: npm run build -w @meridian/shared
 
+      - name: Verify generated design tokens & UI lint gates
+        run: |
+          npm run tokens:build
+          git diff --exit-code apps/web/src/styles/tokens.generated.css apps/web/src/design-system/tokens.ts
+          npm run lint:ui
+
       - name: Typecheck workspaces
         run: npm run typecheck
 
@@ -62,6 +68,47 @@ jobs:
 
       - name: Run end-to-end smoke test
         run: npm run smoke
+
+  visual-e2e:
+    name: Visual & Accessibility E2E Audit
+    needs: ci
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies (resolve Linux native optional deps)
+        run: |
+          rm -f package-lock.json
+          npm install --no-package-lock --include=dev --no-audit --no-fund
+
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Build shared contracts & web bundle
+        run: |
+          npm run build -w @meridian/shared
+          npm run build -w @meridian/web
+
+      - name: Run Playwright visual & accessibility audit
+        run: npm run test:e2e
+
+      - name: Upload Playwright screenshots & report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-visual-audit
+          path: |
+            apps/web/test-results/
+            apps/web/playwright-report/
+          retention-days: 14
 
   release:
     name: Auto-Version & GitHub Release

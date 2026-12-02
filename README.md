@@ -1,8 +1,8 @@
-> [!WARNING] Partially outdated: the Liquid Glass engine (blur, springs, droplets, `engine/liquidGlass/`) described here was removed in `v0.2.1`. The UI is flat 2D pills, and production binds `0.0.0.0:4100` (not `127.0.0.1:4100`). See `AI_PROJECT_HANDBOOK.md` §0.2, §5.1, and §9 for the authoritative state.
+> [!NOTE] Authoritative references: see [`AI_PROJECT_HANDBOOK.md`](./AI_PROJECT_HANDBOOK.md) for current architecture, auth, and operations, and [`DESIGN.md`](./DESIGN.md) for the Pill-First Flat 2D UI system. Production binds `0.0.0.0:4100` (local default `127.0.0.1:4100`).
 
-# Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Liquid Glass PWA
+# Meridian V2 — Personal Market Intelligence Server, Dynamic Critical-News Discord Sentinel & Pill-First Web App
 
-Meridian V2 is a **$0/month, single-owner personal market intelligence server, event-driven Critical-News Discord Sentinel, and installable Liquid Glass Web/Mobile PWA** engineered to run 24/7 on a **repurposed broken Ubuntu laptop (coexisting politely alongside another existing project)** or Windows home server.
+Meridian V2 is a **$0/month, single-owner personal market intelligence server, event-driven Critical-News Discord Sentinel, and installable Pill-First Web/Mobile PWA** engineered to run 24/7 on a **repurposed broken Ubuntu laptop (coexisting politely alongside another existing project)** or Windows home server.
 
 > **Disclaimer:** Market analytics, SEC filing summaries, and AI triage briefings are informational only and do not constitute financial or investment advice.
 
@@ -19,15 +19,15 @@ Meridian V2 is a **$0/month, single-owner personal market intelligence server, e
 3. **Dynamic 3-Stage Critical News Funnel & Live AI Analysis Pulse → Two-Way Discord Bot:**
    - Catches breaking catalysts 24/7 — including **C-suite executive governance/conduct news** (e.g., *"Jensen Huang..."* mapped automatically to `NVDA` via `entity-graph.json`), **SEC Form 8-K material events** (Items `5.02`, `4.02`, `1.05`, `1.01`, `2.02`), **supply-chain shocks** (`TSMC`, `ASML`, `SK Hynix`, `Foxconn`), and **intraday price/volume anomalies** (`>= ±2.5%` in 15m or `>= 3.0x` relative volume).
    - Filters 95%+ of daily noise locally in `< 1ms` for `0` tokens (Stage 0 + Stage 1), then micro-batches high-signal candidates to the **Google Gemini API Free Tier** (`gemini-2.5-flash-lite` / `gemini-2.5-flash`) protected by `GeminiQuotaGovernor` (70% reserved for 24/7 triage, 30% for chat/Discord `/why`, Pacific-Time daily reset).
-   - **Live AI Analysis Pulse:** When viewing the News Radar live, newly arrived stories appear immediately with a **circular Liquid Glass orbital spinner** (`triage_pending`) that smoothly spring-morphs into scored intelligence capsules (**Severity**, **Impact**, **Relevancy %**, **Surprise Factor**, **Time Horizon**, **Corroboration**, **Matched Entity**) the instant Gemini finishes (`triage_complete`).
+   - **Live AI Analysis Pulse:** When viewing the News Radar live, newly arrived stories appear immediately with a **circular orbital spinner** (`triage_pending`) that smoothly resolves into scored intelligence capsules (**Severity**, **Impact**, **Relevancy %**, **Surprise Factor**, **Time Horizon**, **Corroboration**, **Matched Entity**) the instant Gemini finishes (`triage_complete`).
 4. **Zero Account System & Polite Ubuntu Coexistence:**
    - Single Node.js 22+ process (`node apps/backend/dist/index.js`) bound to `127.0.0.1:4100` serving the REST API, WebSocket hub, built PWA bundle (`apps/web/dist`), adaptive pollers, and Discord bot under `250 MB` RAM.
    - Single-file `node:sqlite` WAL database (`./data/meridian.db`) with nightly `VACUUM INTO` rolling 7-day hot backups (`./data/backups/`).
    - First-class `ops/meridian.service` (`systemd`) enforcing `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, and `NODE_OPTIONS=--max-old-space-size=256` so Meridian never starves sibling projects on the laptop.
    - Private **Tailscale Serve** (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`) provides zero-login, zero-port-forwarding mobile Home-Screen PWA access.
-5. **Daylight Mist & Twilight Slate — Custom Native Liquid Glass UI:**
-   - Built on a custom TypeScript physics & optical mini-engine (`apps/web/src/engine/liquidGlass/`) with damped harmonic oscillator springs, pointer-tracked Fresnel specular rims, SVG optical edge refraction, `0.25x` ambient mist canvas, WCAG AA **Calm Reading Wells**, and circular/capsule/squircle geometry (`BubbleMarketMap`, `GlassPillDock`, `GlassOrb`, `GlassVessel`).
-   - Full specification: [DESIGN_GUIDE.md](DESIGN_GUIDE.md) · Architectural decisions: [DECISIONS.md](DECISIONS.md).
+5. **Daylight Mist, Twilight Slate & OLED Black — Two-Layer Pill-First UI:**
+   - Built on a W3C DTCG token pipeline (`tokens/*.tokens.json`) and canonical Flat 2D primitives (`apps/web/src/design-system/`): 100% opaque Flat 2D content layer (`FlatDataCard`, tables, charts, reading wells, sheets) paired with a lightweight translucent floating navigation dock (`.control-toolbar-surface`) with automatic high-contrast and reduced-transparency fallbacks.
+   - Full specification: [DESIGN.md](DESIGN.md) · Architectural decisions: [DECISIONS.md](DECISIONS.md).
 
 ---
 
@@ -72,7 +72,7 @@ meridian/
 │                          #   macro-symbols.json, macro-calendar.json, portfolio P&L & anomaly math
 ├── apps/backend/          # @meridian/backend — Single-process Express + WS + static PWA server,
 │                          #   node:sqlite WAL storage, 3-stage AI triage, QuotaGovernor, Discord bot
-├── apps/web/              # @meridian/web — React 18 + Vite 6 + Liquid Glass Mini-Engine +
+├── apps/web/              # @meridian/web — React 18 + Vite 6 + Pill-First Design System +
 │                          #   BubbleMarketMap, GlassPillDock, GlassOrb, Catalyst HistoricalChart
 ├── ops/
 │   ├── meridian.service         # Ubuntu systemd unit (MemoryMax=350M, CPUQuota=40%, Nice=10)
@@ -83,7 +83,7 @@ meridian/
 │   ├── quickstart.mjs           # V2 workspace bootstrap, readiness checker (--check) & launcher
 │   └── smoke.mjs                # End-to-end zero-fake-data, build, single-port PWA & API/WS verification
 ├── start-meridian.ps1     # Windows launcher (-Mode prod [default], -Mode dev, -BackfillForce, -Smoke)
-├── DESIGN_GUIDE.md        # Daylight Mist & Twilight Slate — Native Liquid Glass Design System
+├── DESIGN.md              # Pill-First Financial Workstation Design System
 └── DECISIONS.md           # V1 archived context + V2 Architectural Decision Records (ADR-V2-1..6)
 ```
 

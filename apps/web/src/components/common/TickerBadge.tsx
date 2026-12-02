@@ -52,7 +52,7 @@ export const TickerBadge: React.FC<TickerBadgeProps> = ({
     </>
   );
 
-  const baseClass = `lg-surface lg-surface-subtle inline-flex items-center gap-2 rounded-full px-3 ${
+  const baseClass = `coarse-hit-target inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 ${
     size === 'sm' ? 'py-1' : 'py-1.5'
   } ${className}`;
 
@@ -61,7 +61,7 @@ export const TickerBadge: React.FC<TickerBadgeProps> = ({
       <button
         type="button"
         onClick={() => onClick(symbol)}
-        className={`${baseClass} cursor-pointer transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]`}
+        className={`${baseClass} cursor-pointer transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-hover)]`}
       >
         {content}
       </button>

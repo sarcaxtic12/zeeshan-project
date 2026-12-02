@@ -453,7 +453,9 @@ function sendWsSubscriptions(): void {
 function connectSseFallback(): void {
   if (typeof EventSource === 'undefined' || sseInstance) return;
   try {
-    const es = new EventSource(buildApiUrl('/api/stream'));
+    const es = new EventSource(buildApiUrl('/api/stream'), {
+      withCredentials: true,
+    });
     sseInstance = es;
     es.onopen = () => {
       storeState = {

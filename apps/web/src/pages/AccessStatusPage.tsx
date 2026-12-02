@@ -6,13 +6,42 @@ import { useAuth } from '../hooks/useAuth';
 export const AccessStatusPage: React.FC = () => {
   const { user, refreshSession, logout } = useAuth();
   const [checking, setChecking] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   const isSuspended = user?.status === 'suspended';
 
   const handleCheckStatus = async () => {
+    if (checking) return;
     setChecking(true);
     try {
-      await refreshSession();
+      const nextUser = await refreshSession();
+      const checkedTime = new Date().toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      if (nextUser?.status === 'pending') {
+        setStatusFeedback(
+          `Checked just now (${checkedTime}) — account is still pending approval.`,
+        );
+      } else if (nextUser?.status === 'suspended') {
+        setStatusFeedback(
+          `Checked just now (${checkedTime}) — account access is suspended.`,
+        );
+      } else if (!nextUser) {
+        setStatusFeedback(
+          `Checked just now (${checkedTime}) — unable to confirm status. Please try again.`,
+        );
+      }
+    } catch {
+      const checkedTime = new Date().toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      setStatusFeedback(
+        `Checked just now (${checkedTime}) — temporary connection error. Please try again.`,
+      );
     } finally {
       setChecking(false);
     }
@@ -63,8 +92,8 @@ export const AccessStatusPage: React.FC = () => {
 
             <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
               {isSuspended
-                ? 'Your account access has been suspended by the server administrator. Contact the owner if you believe this was a mistake.'
-                : 'Your account is on the Meridian waitlist. Once the server administrator approves your username, you will be able to enter the workspace.'}
+                ? 'Your account access has been suspended by an admin. Contact the owner if you believe this was a mistake.'
+                : 'Your account is on the Meridian waitlist. Once an admin approves your username, you will be able to enter the workspace.'}
             </p>
           </div>
 
@@ -78,7 +107,7 @@ export const AccessStatusPage: React.FC = () => {
               onClick={() => void handleCheckStatus()}
               className="flex-1"
             >
-              Check Status
+              {checking ? 'Checking...' : 'Check Status'}
             </GlassButton>
             <GlassButton
               type="button"
@@ -91,6 +120,17 @@ export const AccessStatusPage: React.FC = () => {
               Log Out
             </GlassButton>
           </div>
+
+          {statusFeedback && (
+            <p
+              role="status"
+              aria-live="polite"
+              data-testid="status-check-feedback"
+              className="mt-3 text-center text-xs text-[var(--text-secondary)]"
+            >
+              {statusFeedback}
+            </p>
+          )}
         </GlassVessel>
       </div>
     </div>

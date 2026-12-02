@@ -1,0 +1,18 @@
+{
+  "$description": "Information Density semantic scale (Compact / Comfortable / Spacious).",
+  "compact": {
+    "cardPad": { "$type": "dimension", "$value": { "value": 12, "unit": "px" } },
+    "sectionGap": { "$type": "dimension", "$value": { "value": 12, "unit": "px" } },
+    "rowPy": { "$type": "dimension", "$value": { "value": 6, "unit": "px" } }
+  },
+  "comfortable": {
+    "cardPad": { "$type": "dimension", "$value": { "value": 16, "unit": "px" } },
+    "sectionGap": { "$type": "dimension", "$value": { "value": 20, "unit": "px" } },
+    "rowPy": { "$type": "dimension", "$value": { "value": 10, "unit": "px" } }
+  },
+  "spacious": {
+    "cardPad": { "$type": "dimension", "$value": { "value": 24, "unit": "px" } },
+    "sectionGap": { "$type": "dimension", "$value": { "value": 28, "unit": "px" } },
+    "rowPy": { "$type": "dimension", "$value": { "value": 14, "unit": "px" } }
+  }
+}
