@@ -181,13 +181,28 @@ function applyDomTheme(next: PreferencesState): void {
   root.setAttribute('data-palette', next.colorblindPalette);
   root.setAttribute('data-density', next.density);
   root.style.colorScheme = isDark ? 'dark' : 'light';
+  const metaColor = THEME_META_COLORS[next.resolvedTheme];
+  root.style.backgroundColor = metaColor;
   root.classList.toggle('dark', isDark);
   root.classList.toggle('light', !isDark);
   root.classList.toggle('reduced-motion', Boolean(next.reducedMotionOverride));
 
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute('content', THEME_META_COLORS[next.resolvedTheme]);
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  for (const meta of metas) {
+    meta.setAttribute('content', metaColor);
+  }
+  const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (colorSchemeMeta) {
+    colorSchemeMeta.setAttribute('content', isDark ? 'dark' : 'light');
+  }
+  const appleStatus = document.querySelector(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+  );
+  if (appleStatus) {
+    appleStatus.setAttribute(
+      'content',
+      isDark ? 'black-translucent' : 'default',
+    );
   }
 }
 

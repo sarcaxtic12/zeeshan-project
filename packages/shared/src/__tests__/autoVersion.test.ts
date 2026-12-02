@@ -250,6 +250,6 @@ describe('Meridian auto-version semver classifier', () => {
     expect(releaseInfo.currentServerVersion).toBe(APP_VERSION);
     expect(releaseInfo.minSupportedVersion).toBe(APP_MIN_SUPPORTED_VERSION);
     expect(releaseInfo.releases.length).toBeGreaterThanOrEqual(2);
-    expect(RELEASE_MANIFEST.latestVersion).toBe('2.1.0');
+    expect(RELEASE_MANIFEST.latestVersion).toBe(APP_VERSION);
   });
 });

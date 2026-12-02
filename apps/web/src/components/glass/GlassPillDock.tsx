@@ -138,9 +138,10 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
           data-testid="glass-pill-dock-mobile"
           className={cn(
             placement === 'responsive' ? 'md:hidden' : 'block',
-            'pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center px-3',
+            'pointer-events-none fixed inset-x-0 z-40 flex justify-center px-3',
             className
           )}
+          style={{ bottom: 'calc(0.75rem + var(--safe-bottom))' }}
         >
           <AppFloatingToolbar
             as="nav"

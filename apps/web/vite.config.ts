@@ -17,7 +17,9 @@ export default defineConfig({
         short_name: 'Meridian',
         description:
           'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and installable PWA.',
-        theme_color: '#F7F8FA',
+        // Explicitly set undefined so vite-plugin-pwa does not inject its default #42b883
+        // and <meta name="theme-color"> controls Android Firefox & Samsung Internet dynamically.
+        theme_color: undefined,
         background_color: '#F7F8FA',
         display: 'standalone',
         orientation: 'any',

@@ -222,6 +222,59 @@ describe('Meridian V2 Frontend Core', () => {
     );
   });
 
+  it('syncs all theme-color, color-scheme, and apple status-bar meta tags across Daylight, Twilight, and OLED', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+
+    // Simulate index.html dual media-query theme-color tags + color-scheme + apple status bar
+    document.head
+      .querySelectorAll('meta[name="theme-color"], meta[name="color-scheme"], meta[name="apple-mobile-web-app-status-bar-style"]')
+      .forEach((el) => el.remove());
+
+    const lightMeta = document.createElement('meta');
+    lightMeta.setAttribute('name', 'theme-color');
+    lightMeta.setAttribute('media', '(prefers-color-scheme: light)');
+    lightMeta.setAttribute('content', '#F7F8FA');
+
+    const darkMeta = document.createElement('meta');
+    darkMeta.setAttribute('name', 'theme-color');
+    darkMeta.setAttribute('media', '(prefers-color-scheme: dark)');
+    darkMeta.setAttribute('content', '#0F1115');
+
+    const colorSchemeMeta = document.createElement('meta');
+    colorSchemeMeta.setAttribute('name', 'color-scheme');
+    colorSchemeMeta.setAttribute('content', 'light dark');
+
+    const appleMeta = document.createElement('meta');
+    appleMeta.setAttribute('name', 'apple-mobile-web-app-status-bar-style');
+    appleMeta.setAttribute('content', 'default');
+
+    document.head.append(lightMeta, darkMeta, colorSchemeMeta, appleMeta);
+    resetPreferencesForTests();
+
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: /OLED Black/i }));
+    expect(lightMeta.getAttribute('content')).toBe('#000000');
+    expect(darkMeta.getAttribute('content')).toBe('#000000');
+    expect(colorSchemeMeta.getAttribute('content')).toBe('dark');
+    expect(appleMeta.getAttribute('content')).toBe('black-translucent');
+    expect(document.documentElement.style.backgroundColor).toBe('rgb(0, 0, 0)');
+
+    fireEvent.click(screen.getByRole('button', { name: /Daylight Mist/i }));
+    expect(lightMeta.getAttribute('content')).toBe('#F7F8FA');
+    expect(darkMeta.getAttribute('content')).toBe('#F7F8FA');
+    expect(colorSchemeMeta.getAttribute('content')).toBe('light');
+    expect(appleMeta.getAttribute('content')).toBe('default');
+    expect(document.documentElement.style.backgroundColor).toBe('rgb(247, 248, 250)');
+  });
+
   it('filters tickers, 13F funds, and C-suite executives (Jensen Huang -> NVDA) in CommandPalette and displays V2 telemetry orbs in AppShell', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({}), { status: 200 }),
