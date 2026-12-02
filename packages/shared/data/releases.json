@@ -1,7 +1,25 @@
 {
-  "latestVersion": "2.1.0",
+  "latestVersion": "2.2.0",
   "minSupportedVersion": "2.0.0",
   "releases": [
+    {
+      "version": "2.2.0",
+      "tag": "v2.2.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-02T15:30:15.218Z",
+      "buildSha": "e48234c",
+      "forceUpdate": false,
+      "summary": "interactive update popup, automated release notes, and mandatory major gate",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "interactive update popup, automated release notes, and mandatory major gate"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "markdown": "### What's New\n- interactive update popup, automated release notes, and mandatory major gate"
+    },
     {
       "version": "2.1.0",
       "tag": "v2.1.0",
