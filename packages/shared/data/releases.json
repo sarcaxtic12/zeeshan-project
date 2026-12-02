@@ -1,7 +1,25 @@
 {
-  "latestVersion": "2.2.0",
+  "latestVersion": "2.2.1",
   "minSupportedVersion": "2.0.0",
   "releases": [
+    {
+      "version": "2.2.1",
+      "tag": "v2.2.1",
+      "releaseType": "patch",
+      "releasedAt": "2026-12-02T20:54:36.196Z",
+      "buildSha": "7893a98",
+      "forceUpdate": false,
+      "summary": "sync Android status and nav bar theming for Firefox and Samsung Internet",
+      "sections": {
+        "breaking": [],
+        "features": [],
+        "fixes": [
+          "sync Android status and nav bar theming for Firefox and Samsung Internet"
+        ],
+        "other": []
+      },
+      "markdown": "### Fixes & Improvements\n- sync Android status and nav bar theming for Firefox and Samsung Internet"
+    },
     {
       "version": "2.2.0",
       "tag": "v2.2.0",
