@@ -57,6 +57,7 @@ export default defineConfig({
               url.pathname.startsWith('/api/unlock/') ||
               url.pathname.startsWith('/api/admin/') ||
               url.pathname === '/api/health' ||
+              url.pathname === '/api/release' ||
               url.pathname.startsWith('/api/server/') ||
               url.pathname.startsWith('/api/stream') ||
               url.pathname.startsWith('/api/settings') ||

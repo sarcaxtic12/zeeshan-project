@@ -137,6 +137,7 @@ export function createSessionMiddleware(storage: StorageAdapter) {
 
 const APPROVAL_EXEMPT_PATHS = new Set([
   '/health',
+  '/release',
   '/unlock',
   '/unlock/status',
   '/unlock/logout',

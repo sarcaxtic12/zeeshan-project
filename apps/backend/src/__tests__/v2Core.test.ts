@@ -556,13 +556,37 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
     });
     cleanups.push(() => created.close());
 
-    const health = await dispatchExpress<{ ok: boolean; dbOk: boolean }>(
-      created.app,
-      { method: 'GET', path: '/api/health' },
-    );
+    const health = await dispatchExpress<{
+      ok: boolean;
+      dbOk: boolean;
+      version: string;
+      releaseType: string;
+      minSupportedVersion: string;
+    }>(created.app, { method: 'GET', path: '/api/health' });
     expect(health.status).toBe(200);
     expect(health.body.ok).toBe(true);
     expect(health.body.dbOk).toBe(true);
+    expect(health.body.version).toBeTruthy();
+    expect(health.body.releaseType).toBeTruthy();
+    expect(health.body.minSupportedVersion).toBeTruthy();
+
+    const releaseRes = await dispatchExpress<{
+      currentServerVersion: string;
+      minSupportedVersion: string;
+      latestRelease: { version: string } | null;
+      releases: Array<{ version: string; markdown: string }>;
+    }>(created.app, { method: 'GET', path: '/api/release' });
+    expect(releaseRes.status).toBe(200);
+    expect(releaseRes.headers['cache-control']).toBe(
+      'no-store, no-cache, must-revalidate, max-age=0',
+    );
+    expect(releaseRes.body.currentServerVersion).toBeTruthy();
+    expect(releaseRes.body.minSupportedVersion).toBeTruthy();
+    expect(Array.isArray(releaseRes.body.releases)).toBe(true);
+    expect(releaseRes.body.releases.length).toBeGreaterThanOrEqual(2);
+    expect(releaseRes.body.latestRelease?.version).toBe(
+      releaseRes.body.currentServerVersion,
+    );
 
     const serverHealth = await dispatchExpress<{
       ok: boolean;
@@ -720,6 +744,24 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
       bypassedOnLan: false,
       accessContext: 'remote',
     });
+
+    // Public /api/release stays accessible even when remote gate is locked
+    const releaseLocked = await dispatchExpress<{
+      currentServerVersion: string;
+      minSupportedVersion: string;
+      releases: unknown[];
+    }>(created.app, {
+      method: 'GET',
+      path: '/api/release',
+      headers: remoteHeaders,
+    });
+    expect(releaseLocked.status).toBe(200);
+    expect(releaseLocked.headers['cache-control']).toBe(
+      'no-store, no-cache, must-revalidate, max-age=0',
+    );
+    expect(releaseLocked.body.currentServerVersion).toBeTruthy();
+    expect(releaseLocked.body.minSupportedVersion).toBeTruthy();
+    expect(Array.isArray(releaseLocked.body.releases)).toBe(true);
 
     // Protected route rejects remote request without token
     const denied = await dispatchExpress(created.app, {

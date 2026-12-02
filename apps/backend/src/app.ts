@@ -12,8 +12,11 @@ import helmet from 'helmet';
 import { WebSocketServer } from 'ws';
 import {
   APP_BUILD_SHA,
+  APP_MIN_SUPPORTED_VERSION,
   APP_RELEASED_AT,
+  APP_RELEASE_TYPE,
   APP_VERSION,
+  getReleaseInfo,
   normalizeTickerSymbol,
   type FeedFreshnessEntry,
   type GeminiQuotaBucket,
@@ -827,6 +830,8 @@ export async function createApp(
       status: ok ? 'ok' : 'degraded',
       service: 'meridian-backend',
       version: APP_VERSION,
+      releaseType: APP_RELEASE_TYPE,
+      minSupportedVersion: APP_MIN_SUPPORTED_VERSION,
       buildSha: APP_BUILD_SHA,
       releasedAt: APP_RELEASED_AT,
       uptimeSec: Math.round(process.uptime()),
@@ -838,6 +843,16 @@ export async function createApp(
       wsClients: realtime.getClientCount(),
       marketStatus: market.getMarketStatus(),
     });
+  });
+
+  // Public release manifest & version-gate metadata
+  app.get('/api/release', (_req, res) => {
+    res.setHeader(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, max-age=0',
+    );
+    res.setHeader('Pragma', 'no-cache');
+    res.json(getReleaseInfo());
   });
 
   // SSE Realtime fallback stream

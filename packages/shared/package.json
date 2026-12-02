@@ -15,7 +15,8 @@
     "./data/funds.json": "./data/funds.json",
     "./data/entity-graph.json": "./data/entity-graph.json",
     "./data/macro-symbols.json": "./data/macro-symbols.json",
-    "./data/macro-calendar.json": "./data/macro-calendar.json"
+    "./data/macro-calendar.json": "./data/macro-calendar.json",
+    "./data/releases.json": "./data/releases.json"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

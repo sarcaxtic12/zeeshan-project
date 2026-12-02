@@ -15,6 +15,7 @@ This repository's single source of truth for AI agents is [`AI_PROJECT_HANDBOOK.
 - Follow **Know → Verify → Research → Build** (`AI_PROJECT_HANDBOOK.md` §0.3): verify real source files in the repo, and research current official docs/best practices online before adding/upgrading deps, touching external APIs, or building new features.
 - **Definition of Done:** `npm run build -w @meridian/shared` → `npm run typecheck` → `npm run build` → `npm run lint:ui` → `npm run test` → `npm run smoke` → `npm run test:e2e` (all green).
 - **On every change:** Update affected sections + Section 15 (Living Change Log) of `AI_PROJECT_HANDBOOK.md`.
+- **Release notes & mandatory updates:** Conventional Commits auto-generate in-app & GitHub release notes via `scripts/auto-version.mjs` (`packages/shared/data/releases.json`); `BREAKING CHANGE`, `!:`, `[force-update]`, or major bumps trigger a mandatory client update lock.
 - **Never commit/push without explicit user approval:** Pushing to `master` auto-versions and deploys live to `labserver`.
 
 ## When to Update This File (AI decides — the owner won't tell you)

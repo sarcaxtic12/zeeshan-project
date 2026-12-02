@@ -2,6 +2,7 @@ import rawEntityGraph from '../data/entity-graph.json' with { type: 'json' };
 import rawFunds from '../data/funds.json' with { type: 'json' };
 import rawMacroCalendar from '../data/macro-calendar.json' with { type: 'json' };
 import rawMacroSymbols from '../data/macro-symbols.json' with { type: 'json' };
+import rawReleases from '../data/releases.json' with { type: 'json' };
 import rawTickers from '../data/tickers.json' with { type: 'json' };
 import type { CalendarEvent } from './types/calendar.js';
 import type {
@@ -10,8 +11,19 @@ import type {
   MacroSymbolDefinition,
   TickerEntityMatches,
 } from './types/market.js';
+import type {
+  ReleaseInfoResponse,
+  ReleaseManifest,
+} from './types/release.js';
 import type { FundProfile } from './types/smartMoney.js';
 import type { AppSettings } from './types/user.js';
+import {
+  APP_BUILD_SHA,
+  APP_MIN_SUPPORTED_VERSION,
+  APP_RELEASED_AT,
+  APP_RELEASE_TYPE,
+  APP_VERSION,
+} from './version.js';
 
 export * from './types/market.js';
 export * from './types/news.js';
@@ -20,6 +32,7 @@ export * from './types/user.js';
 export * from './types/ws.js';
 export * from './types/uiProps.js';
 export * from './types/calendar.js';
+export * from './types/release.js';
 
 export * from './math/financial.js';
 export * from './math/marketHours.js';
@@ -94,6 +107,29 @@ export const MACRO_SYMBOLS: readonly MacroSymbolDefinition[] =
 
 export const MACRO_CALENDAR_EVENTS: readonly CalendarEvent[] =
   rawMacroCalendar as CalendarEvent[];
+
+export const RELEASE_MANIFEST: ReleaseManifest =
+  rawReleases as ReleaseManifest;
+
+export function getReleaseInfo(): ReleaseInfoResponse {
+  const releases = RELEASE_MANIFEST.releases ?? [];
+  const latestRelease =
+    releases.find((entry) => entry.version === APP_VERSION) ??
+    releases[0] ??
+    null;
+  const minSupportedVersion =
+    RELEASE_MANIFEST.minSupportedVersion || APP_MIN_SUPPORTED_VERSION;
+
+  return {
+    currentServerVersion: APP_VERSION,
+    releaseType: APP_RELEASE_TYPE,
+    releasedAt: APP_RELEASED_AT,
+    buildSha: APP_BUILD_SHA,
+    minSupportedVersion,
+    latestRelease,
+    releases,
+  };
+}
 
 export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   theme: 'daylight',

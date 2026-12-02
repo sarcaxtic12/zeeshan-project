@@ -1,13 +1,17 @@
-import { useEffect } from 'react';
-import { APP_VERSION } from '@meridian/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  APP_VERSION,
+  compareSemver,
+  isMandatoryUpdate,
+  type ReleaseEntry,
+  type ReleaseInfoResponse,
+} from '@meridian/shared';
 import { showSnackbar } from '../design-system';
 
 export const PWA_UPDATED_TO_KEY = 'meridian:pwaUpdatedTo';
-export const PWA_RELOAD_ATTEMPT_KEY = 'meridian:pwaReloadAttempt';
 export const SW_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
 export const HEALTH_CHECK_THROTTLE_MS = 30 * 1000;
-export const OPEN_RESUME_WINDOW_MS = 10 * 1000;
-export const SW_NEED_REFRESH_GRACE_MS = 1500;
+export const SNOOZE_DURATION_MS = 15 * 60 * 1000;
 
 export type RegisterSwOptions = {
   immediate?: boolean;
@@ -32,7 +36,22 @@ export interface UsePwaUpdateOptions {
   storage?: Storage;
   currentVersion?: string;
   nowFn?: () => number;
-  swNeedRefreshGraceMs?: number;
+  snoozeDurationMs?: number;
+}
+
+export interface PwaUpdateState {
+  updateAvailable: boolean;
+  isMandatory: boolean;
+  isModalOpen: boolean;
+  isSnoozed: boolean;
+  isUpdating: boolean;
+  currentVersion: string;
+  targetVersion: string | null;
+  latestRelease: ReleaseEntry | null;
+  earlierReleases: ReleaseEntry[];
+  applyUpdate: () => void;
+  snoozeUpdate: () => void;
+  openUpdateModal: () => void;
 }
 
 function getSafeSessionStorage(override?: Storage): Storage | null {
@@ -53,20 +72,6 @@ function getSafeCacheStorage(override?: CacheStorage): CacheStorage | null {
   } catch {
     return null;
   }
-}
-
-export function isEditableElementFocused(
-  doc: Document | undefined = typeof document !== 'undefined'
-    ? document
-    : undefined,
-): boolean {
-  const active = doc?.activeElement as HTMLElement | null | undefined;
-  if (!active) return false;
-  const tag = active.tagName?.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return true;
-  if (active.isContentEditable) return true;
-  const attr = active.getAttribute?.('contenteditable');
-  return attr === 'true' || attr === '';
 }
 
 export async function clearWorkboxPrecaches(
@@ -100,85 +105,183 @@ export function consumeUpdatedToastVersion(
   }
 }
 
-export function hasReloadAttemptedForVersion(
-  version: string,
-  storageOverride?: Storage,
-): boolean {
-  const storage = getSafeSessionStorage(storageOverride);
-  if (!storage) return false;
-  try {
-    return storage.getItem(PWA_RELOAD_ATTEMPT_KEY) === version;
-  } catch {
-    return false;
-  }
-}
-
-export function recordUpdateReloadAttempt(
+export function recordUpdatedToastVersion(
   version: string,
   storageOverride?: Storage,
 ): void {
   const storage = getSafeSessionStorage(storageOverride);
   if (!storage) return;
   try {
-    storage.setItem(PWA_RELOAD_ATTEMPT_KEY, version);
     storage.setItem(PWA_UPDATED_TO_KEY, version);
   } catch {
     // Ignore storage quota/privacy-mode failures
   }
 }
 
-export function shouldAutoApplyUpdate(params: {
-  now: number;
-  sessionStartedAt: number;
-  lastResumeAt: number | null;
-  isInputFocused: boolean;
-  windowMs?: number;
-}): boolean {
-  if (params.isInputFocused) return false;
-  const windowMs = params.windowMs ?? OPEN_RESUME_WINDOW_MS;
-  if (params.now - params.sessionStartedAt <= windowMs) return true;
-  if (
-    params.lastResumeAt !== null &&
-    params.now - params.lastResumeAt <= windowMs
-  ) {
-    return true;
-  }
-  return false;
+export function computeEarlierReleases(
+  releases: readonly ReleaseEntry[],
+  currentVersion: string,
+  latestVersion: string | null,
+): ReleaseEntry[] {
+  return releases.filter((entry) => {
+    if (!entry?.version) return false;
+    if (latestVersion && entry.version === latestVersion) return false;
+    return compareSemver(entry.version, currentVersion) > 0;
+  });
 }
 
-export async function checkServerVersionMismatch(params?: {
-  currentVersion?: string;
+export async function fetchReleaseOrHealthInfo(params?: {
   fetchFn?: typeof fetch;
-}): Promise<string | null> {
-  const currentVersion = params?.currentVersion ?? APP_VERSION;
+}): Promise<ReleaseInfoResponse | null> {
   const fetchImpl =
     params?.fetchFn ?? (typeof fetch !== 'undefined' ? fetch : undefined);
   if (!fetchImpl) return null;
 
   try {
-    const res = await fetchImpl('/api/health', { cache: 'no-store' });
-    const data = (await res.json()) as { version?: unknown } | null;
-    const serverVersion =
-      typeof data?.version === 'string' ? data.version.trim() : '';
-    if (!serverVersion || serverVersion === currentVersion) {
+    const releaseRes = await fetchImpl('/api/release', { cache: 'no-store' });
+    if (releaseRes?.ok) {
+      const data = (await releaseRes.json()) as Partial<ReleaseInfoResponse> | null;
+      if (
+        data &&
+        typeof data.currentServerVersion === 'string' &&
+        data.currentServerVersion.trim().length > 0
+      ) {
+        return {
+          currentServerVersion: data.currentServerVersion.trim(),
+          releaseType: data.releaseType ?? 'patch',
+          releasedAt: data.releasedAt ?? '',
+          buildSha: data.buildSha ?? '',
+          minSupportedVersion:
+            typeof data.minSupportedVersion === 'string' &&
+            data.minSupportedVersion.trim().length > 0
+              ? data.minSupportedVersion.trim()
+              : data.currentServerVersion.trim(),
+          latestRelease: data.latestRelease ?? null,
+          releases: Array.isArray(data.releases) ? data.releases : [],
+        };
+      }
+    }
+  } catch {
+    // Fall through to /api/health fallback
+  }
+
+  try {
+    const healthRes = await fetchImpl('/api/health', { cache: 'no-store' });
+    if (!healthRes || (!healthRes.ok && healthRes.status !== 503)) {
       return null;
     }
-    return serverVersion;
+    const data = (await healthRes.json()) as {
+      version?: unknown;
+      releaseType?: ReleaseInfoResponse['releaseType'];
+      releasedAt?: unknown;
+      buildSha?: unknown;
+      minSupportedVersion?: unknown;
+    } | null;
+    const serverVersion =
+      typeof data?.version === 'string' ? data.version.trim() : '';
+    if (!serverVersion) return null;
+    const minSupported =
+      typeof data?.minSupportedVersion === 'string' &&
+      data.minSupportedVersion.trim().length > 0
+        ? data.minSupportedVersion.trim()
+        : serverVersion;
+    return {
+      currentServerVersion: serverVersion,
+      releaseType: data?.releaseType ?? 'patch',
+      releasedAt: typeof data?.releasedAt === 'string' ? data.releasedAt : '',
+      buildSha: typeof data?.buildSha === 'string' ? data.buildSha : '',
+      minSupportedVersion: minSupported,
+      latestRelease: null,
+      releases: [],
+    };
   } catch {
     return null;
   }
 }
 
-export function usePwaUpdate(options?: UsePwaUpdateOptions): void {
+export function usePwaUpdate(options?: UsePwaUpdateOptions): PwaUpdateState {
+  const currentVersion = options?.currentVersion ?? APP_VERSION;
+  const snoozeDurationMs = options?.snoozeDurationMs ?? SNOOZE_DURATION_MS;
+
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [isMandatory, setIsMandatory] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSnoozed, setIsSnoozed] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [targetVersion, setTargetVersion] = useState<string | null>(null);
+  const [latestRelease, setLatestRelease] = useState<ReleaseEntry | null>(null);
+  const [earlierReleases, setEarlierReleases] = useState<ReleaseEntry[]>([]);
+
+  const updateAvailableRef = useRef(false);
+  const isMandatoryRef = useRef(false);
+  const isSnoozedRef = useRef(false);
+  const targetVersionRef = useRef<string | null>(null);
+  const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
+  const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(
+    null,
+  );
+  const needRefreshFiredRef = useRef(false);
+  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disposedRef = useRef(false);
+
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const clearSnoozeTimer = useCallback(() => {
+    if (snoozeTimerRef.current !== null) {
+      clearTimeout(snoozeTimerRef.current);
+      snoozeTimerRef.current = null;
+    }
+  }, []);
+
+  const applyUpdate = useCallback(() => {
+    const opts = optionsRef.current;
+    const reloadFn = opts?.reloadFn ?? (() => window.location.reload());
+    const versionToRecord = targetVersionRef.current ?? currentVersion;
+
+    setIsUpdating(true);
+    recordUpdatedToastVersion(versionToRecord, opts?.storage);
+
+    void clearWorkboxPrecaches(opts?.cacheStorage).then(() => {
+      if (needRefreshFiredRef.current && updateSwRef.current) {
+        return updateSwRef.current(true);
+      }
+      reloadFn();
+      return undefined;
+    });
+  }, [currentVersion]);
+
+  const snoozeUpdate = useCallback(() => {
+    if (isMandatoryRef.current) return;
+    clearSnoozeTimer();
+    setIsModalOpen(false);
+    isSnoozedRef.current = true;
+    setIsSnoozed(true);
+
+    snoozeTimerRef.current = setTimeout(() => {
+      snoozeTimerRef.current = null;
+      if (disposedRef.current) return;
+      isSnoozedRef.current = false;
+      setIsSnoozed(false);
+      if (updateAvailableRef.current) {
+        setIsModalOpen(true);
+      }
+    }, snoozeDurationMs);
+  }, [clearSnoozeTimer, snoozeDurationMs]);
+
+  const openUpdateModal = useCallback(() => {
+    clearSnoozeTimer();
+    isSnoozedRef.current = false;
+    setIsSnoozed(false);
+    setIsModalOpen(true);
+  }, [clearSnoozeTimer]);
+
   useEffect(() => {
-    const nowFn = options?.nowFn ?? (() => Date.now());
-    const reloadFn =
-      options?.reloadFn ?? (() => window.location.reload());
-    const currentVersion = options?.currentVersion ?? APP_VERSION;
-    const graceMs = options?.swNeedRefreshGraceMs ?? SW_NEED_REFRESH_GRACE_MS;
-    const storageOverride = options?.storage;
-    const cacheStorageOverride = options?.cacheStorage;
-    const fetchOverride = options?.fetchFn;
+    disposedRef.current = false;
+    const opts = optionsRef.current;
+    const nowFn = opts?.nowFn ?? (() => Date.now());
+    const storageOverride = opts?.storage;
+    const fetchOverride = opts?.fetchFn;
 
     const updatedVersion = consumeUpdatedToastVersion(storageOverride);
     if (updatedVersion) {
@@ -188,84 +291,17 @@ export function usePwaUpdate(options?: UsePwaUpdateOptions): void {
       });
     }
 
-    const sessionStartedAt = nowFn();
-    let lastResumeAt: number | null = null;
     let lastHealthCheckAt = 0;
-    let registrationRef: ServiceWorkerRegistration | null = null;
-    let updateSwRef: ((reloadPage?: boolean) => Promise<void>) | null = null;
-    let latestServerVersion: string | null = null;
-    let needRefreshFired = false;
-    let handledVersion: string | null = null;
-    let fallbackTimerId: ReturnType<typeof setTimeout> | null = null;
-    let disposed = false;
-
-    const clearFallbackTimer = () => {
-      if (fallbackTimerId !== null) {
-        clearTimeout(fallbackTimerId);
-        fallbackTimerId = null;
-      }
-    };
-
-    const applyUpdate = (targetVersion: string, useSwUpdate: boolean) => {
-      recordUpdateReloadAttempt(targetVersion, storageOverride);
-      if (useSwUpdate && updateSwRef) {
-        void updateSwRef(true);
-      } else {
-        reloadFn();
-      }
-    };
-
-    const handleUpdateReady = (
-      targetVersion: string,
-      useSwUpdate: boolean,
-    ) => {
-      if (disposed) return;
-      if (handledVersion === targetVersion) return;
-      handledVersion = targetVersion;
-
-      if (hasReloadAttemptedForVersion(targetVersion, storageOverride)) {
-        showSnackbar({
-          message: 'New version available',
-          tone: 'neutral',
-          actionLabel: 'Reload',
-          durationMs: 12000,
-          onAction: () => applyUpdate(targetVersion, useSwUpdate),
-        });
-        return;
-      }
-
-      if (
-        shouldAutoApplyUpdate({
-          now: nowFn(),
-          sessionStartedAt,
-          lastResumeAt,
-          isInputFocused: isEditableElementFocused(),
-        })
-      ) {
-        applyUpdate(targetVersion, useSwUpdate);
-        return;
-      }
-
-      const message =
-        targetVersion && targetVersion !== 'latest'
-          ? `New version v${targetVersion} available`
-          : 'New version available';
-      showSnackbar({
-        message,
-        tone: 'neutral',
-        actionLabel: 'Update Now',
-        durationMs: 12000,
-        onAction: () => applyUpdate(targetVersion, useSwUpdate),
-      });
-    };
 
     const triggerSwUpdateCheck = () => {
-      if (registrationRef) {
-        void Promise.resolve(registrationRef.update()).catch(() => undefined);
+      if (registrationRef.current) {
+        void Promise.resolve(registrationRef.current.update()).catch(
+          () => undefined,
+        );
       }
     };
 
-    const runHealthCheck = async (force = false) => {
+    const runReleaseCheck = async (force = false) => {
       const now = nowFn();
       if (
         !force &&
@@ -276,29 +312,50 @@ export function usePwaUpdate(options?: UsePwaUpdateOptions): void {
       }
       lastHealthCheckAt = now;
 
-      const serverVersion = await checkServerVersionMismatch({
-        currentVersion,
+      const info = await fetchReleaseOrHealthInfo({
         fetchFn: fetchOverride,
       });
-      if (disposed || !serverVersion) return;
+      if (disposedRef.current || !info) return;
 
-      latestServerVersion = serverVersion;
+      if (compareSemver(currentVersion, info.currentServerVersion) >= 0) {
+        return;
+      }
+
+      const mandatory = isMandatoryUpdate(currentVersion, info);
+      const resolvedLatest =
+        info.latestRelease ??
+        info.releases.find((r) => r.version === info.currentServerVersion) ??
+        null;
+      const earlier = computeEarlierReleases(
+        info.releases,
+        currentVersion,
+        info.currentServerVersion,
+      );
+
+      updateAvailableRef.current = true;
+      isMandatoryRef.current = mandatory;
+      targetVersionRef.current = info.currentServerVersion;
+
+      setUpdateAvailable(true);
+      setIsMandatory(mandatory);
+      setTargetVersion(info.currentServerVersion);
+      setLatestRelease(resolvedLatest);
+      setEarlierReleases(earlier);
+
+      if (mandatory) {
+        clearSnoozeTimer();
+        isSnoozedRef.current = false;
+        setIsSnoozed(false);
+        setIsModalOpen(true);
+      } else if (!isSnoozedRef.current) {
+        setIsModalOpen(true);
+      }
+
       triggerSwUpdateCheck();
-
-      if (needRefreshFired) return;
-
-      clearFallbackTimer();
-      fallbackTimerId = setTimeout(() => {
-        fallbackTimerId = null;
-        if (disposed || needRefreshFired) return;
-        void clearWorkboxPrecaches(cacheStorageOverride).then(() => {
-          handleUpdateReady(serverVersion, false);
-        });
-      }, graceMs);
     };
 
     const setupServiceWorker = async () => {
-      let registerSw: RegisterSwFn | null = options?.registerSwFn ?? null;
+      let registerSw: RegisterSwFn | null = opts?.registerSwFn ?? null;
       if (!registerSw) {
         if (
           typeof navigator === 'undefined' ||
@@ -314,32 +371,43 @@ export function usePwaUpdate(options?: UsePwaUpdateOptions): void {
         }
       }
 
-      if (disposed || !registerSw) return;
+      if (disposedRef.current || !registerSw) return;
 
-      updateSwRef = registerSw({
+      updateSwRef.current = registerSw({
         immediate: true,
         onRegisteredSW(_swUrl, registration) {
-          if (disposed) return;
-          registrationRef = registration ?? null;
+          if (disposedRef.current) return;
+          registrationRef.current = registration ?? null;
           triggerSwUpdateCheck();
         },
         onNeedRefresh() {
-          if (disposed) return;
-          needRefreshFired = true;
-          clearFallbackTimer();
-          handleUpdateReady(latestServerVersion ?? 'latest', true);
+          if (disposedRef.current) return;
+          needRefreshFiredRef.current = true;
+          updateAvailableRef.current = true;
+          setUpdateAvailable(true);
+          if (!isSnoozedRef.current) {
+            setIsModalOpen(true);
+          }
+          void runReleaseCheck(true);
         },
       });
     };
 
     void setupServiceWorker();
-    void runHealthCheck(true);
+    void runReleaseCheck(true);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        lastResumeAt = nowFn();
+        clearSnoozeTimer();
+        if (isSnoozedRef.current) {
+          isSnoozedRef.current = false;
+          setIsSnoozed(false);
+          if (updateAvailableRef.current) {
+            setIsModalOpen(true);
+          }
+        }
         triggerSwUpdateCheck();
-        void runHealthCheck(false);
+        void runReleaseCheck(false);
       }
     };
 
@@ -354,15 +422,33 @@ export function usePwaUpdate(options?: UsePwaUpdateOptions): void {
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
-    const intervalId = setInterval(triggerSwUpdateCheck, SW_UPDATE_INTERVAL_MS);
+    const intervalId = setInterval(() => {
+      triggerSwUpdateCheck();
+      void runReleaseCheck(false);
+    }, SW_UPDATE_INTERVAL_MS);
 
     return () => {
-      disposed = true;
-      clearFallbackTimer();
+      disposedRef.current = true;
+      clearSnoozeTimer();
       clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
     };
-  }, []);
+  }, [clearSnoozeTimer, currentVersion]);
+
+  return {
+    updateAvailable,
+    isMandatory,
+    isModalOpen,
+    isSnoozed,
+    isUpdating,
+    currentVersion,
+    targetVersion,
+    latestRelease,
+    earlierReleases,
+    applyUpdate,
+    snoozeUpdate,
+    openUpdateModal,
+  };
 }

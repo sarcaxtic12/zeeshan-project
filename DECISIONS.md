@@ -3,7 +3,7 @@
 This document records the architectural decision records (ADRs), engineering tradeoffs, compliance boundaries, and design system choices for **Meridian**.
 
 - **Part I (Sections 1–11)** preserves the historical **V1** baseline decisions as archived context.
-- **Part II (`ADR-V2-1` through `ADR-V2-7`)** records the authoritative **Meridian V2** transformation, which **supersedes** V1 wherever the two differ. *(Note: `ADR-V2-6` is superseded by `ADR-V2-7` and [`DESIGN.md`](./DESIGN.md).)*
+- **Part II (`ADR-V2-1` through `ADR-V2-8`)** records the authoritative **Meridian V2** transformation, which **supersedes** V1 wherever the two differ. *(Note: `ADR-V2-6` is superseded by `ADR-V2-7` and [`DESIGN.md`](./DESIGN.md).)*
 
 ---
 
@@ -208,3 +208,18 @@ This document records the architectural decision records (ADRs), engineering tra
      - `ThemeMode` (`'daylight' | 'twilight' | 'oled' | 'system'`), `ContrastLevel` (`'standard' | 'high'`), `ColorblindPalette` (`'default' | 'blue_orange'`), `InformationDensity` (`'compact' | 'comfortable' | 'spacious'`), and `reducedMotionOverride` are typed in `packages/shared/src/types/user.ts`, validated by `settingsPatchSchema` in `apps/backend/src/routes/owner.ts`, persisted per-user in SQLite `app_settings`, synced in realtime via WebSocket `state_sync` (`domain: 'settings'`), and applied pre-paint via `apps/web/index.html` + `apps/web/src/hooks/useTheme.ts`.
   6. **Automated Quality Gates:**
      - `npm run lint:ui` (`scripts/lint-ui-tokens.mjs` + Stylelint + 98-pair contrast check) and `npm run test:e2e` (Playwright across `desktop-1440`, `desktop-1024`, `mobile-390`, `daylight`/`twilight`, 200% zoom, and chaos-data checks) run in CI and the Definition of Done.
+
+---
+
+## ADR-V2-8: Automated Release Notes Pipeline, Interactive PWA Update UX, & Mandatory Major Version Gate
+
+- **Context:** Installed mobile PWAs (especially Firefox Android and Samsung Internet) aggressively cache assets and can remain stuck on stale frontends across deployments. Silently reloading mid-session risks interrupting active form edits or portfolio lookups, while querying the GitHub Releases API at runtime from the server or browser would fail or require managing a Personal Access Token (PAT) for a private repository. At the same time, breaking major releases or `[force-update]` security releases must prevent stale clients from calling incompatible APIs.
+- **Decision:**
+  1. **Zero-PAT Automated Release Manifest (`packages/shared/data/releases.json` + `scripts/auto-version.mjs`):**
+     - `scripts/auto-version.mjs` categorizes Conventional Commits since the previous `v*` tag (`categorizeCommitsForReleaseNotes`) into `breaking`, `features`, `fixes`, and `other`, builds structured `ReleaseEntry` records + clean Markdown, detects mandatory updates (`detectForceUpdate` on `major`, `--force-update` CLI / CI `workflow_dispatch` `force_update`, `[force-update]`, `BREAKING CHANGE`, `BREAKING-CHANGE`, or `!:`), updates `packages/shared/src/version.ts` (`APP_MIN_SUPPORTED_VERSION`) and `packages/shared/data/releases.json` (capped at 25 entries), and emits the exact same `markdown` to `GITHUB_OUTPUT` `notes` so GitHub Releases and in-app notes stay verbatim-identical with zero runtime GitHub API calls or PATs.
+  2. **Public Uncached Release Endpoint (`GET /api/release`):**
+     - Exposed publicly in `apps/backend/src/app.ts` (exempt from `SERVER_ACCESS_TOKEN` unlock & session/approval gates, `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`, Workbox `NetworkOnly`) so even locked or logged-out clients can verify version compatibility and read release notes via `getReleaseInfo()`. `GET /api/health` also exposes `releaseType` and `minSupportedVersion`.
+  3. **Interactive Minor/Patch UX vs. Non-Dismissible Major Hard-Lock (`usePwaUpdate.ts`, `UpdatePromptModal.tsx`, `AppShell.tsx`):**
+     - **Minor/Patch Updates:** Surfaces a compact `UpdatePromptModal` (`AppSheet` `size="sm"`) expandable to `size="xl"` (`"Read more"` + `.lg-reading-well` `react-markdown` + collapsible `"Earlier releases"`). Users can click `"Update Now"` or `"Maybe later"` (snoozes modal for 15 minutes via `SNOOZE_DURATION_MS` and re-surfaces on next `visibilitychange` → `'visible'` resume), while a persistent compact `"Update"` `AppPillButton` remains accessible in both the desktop `GlassPillDock` (`rightSlot`) and mobile top header.
+     - **Mandatory Major Updates (`isMandatoryUpdate()`):** Triggered whenever `serverMajor > clientMajor` or `compareSemver(clientVersion, minSupportedVersion) < 0` (set on `major` releases or `[force-update]` / `BREAKING CHANGE`). `AppShell.tsx` hard-locks the workspace (omitting `<Outlet />` and navigation chrome) and renders only the non-dismissible `UpdatePromptModal` (`closeOnBackdrop={false}`, `closeOnEscape={false}`, `showCloseButton={false}`, no `"Maybe later"`).
+     - **Cookie-Safe Cache Clearing:** Applying an update clears **only** `/workbox-precache/i` caches (never `HttpOnly` auth/unlock cookies or `localStorage`) and confirms completion post-reload with a `"Updated to v<version>"` gain snackbar.

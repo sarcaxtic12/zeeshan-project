@@ -28,7 +28,8 @@ import {
 } from '../../lib/format';
 import { CommandPalette } from './CommandPalette';
 import { OfflineBanner } from './OfflineBanner';
-import { AppSnackbarHost } from '../../design-system';
+import { UpdatePromptModal } from './UpdatePromptModal';
+import { AppPillButton, AppSnackbarHost } from '../../design-system';
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -69,7 +70,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     refreshNow,
   } = useLiveQuotes();
   const { unreadCount } = useAlerts();
-  usePwaUpdate();
+  const pwaUpdate = usePwaUpdate();
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Global Ctrl/Cmd+K shortcut
@@ -300,6 +301,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </span>
       </GlassOrb>
 
+      {pwaUpdate.updateAvailable && !pwaUpdate.isMandatory && (
+        <AppPillButton
+          size="xs"
+          variant="primary"
+          onClick={pwaUpdate.openUpdateModal}
+          data-testid="header-update-btn"
+          aria-label="Update available"
+        >
+          Update
+        </AppPillButton>
+      )}
+
       {/* Daylight Mist / Twilight Slate Theme Toggle Orb */}
       <GlassOrb
         size="xs"
@@ -351,6 +364,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     </div>
   );
 
+  if (pwaUpdate.isMandatory) {
+    return (
+      <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        <UpdatePromptModal
+          isOpen={pwaUpdate.isModalOpen}
+          isMandatory={true}
+          isUpdating={pwaUpdate.isUpdating}
+          currentVersion={pwaUpdate.currentVersion}
+          targetVersion={pwaUpdate.targetVersion}
+          latestRelease={pwaUpdate.latestRelease}
+          earlierReleases={pwaUpdate.earlierReleases}
+          onApplyUpdate={pwaUpdate.applyUpdate}
+          onSnooze={pwaUpdate.snoozeUpdate}
+        />
+        <AppSnackbarHost />
+      </div>
+    );
+  }
+
   return (
     <div className="relative min-h-screen text-[var(--text-primary)]">
       {/* Mobile Top Telemetry Header */}
@@ -374,6 +406,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </button>
 
         <div className="flex items-center gap-1.5">
+          {pwaUpdate.updateAvailable && !pwaUpdate.isMandatory && (
+            <AppPillButton
+              size="xs"
+              variant="primary"
+              onClick={pwaUpdate.openUpdateModal}
+              data-testid="mobile-header-update-btn"
+              aria-label="Update available"
+            >
+              Update
+            </AppPillButton>
+          )}
+
           <button
             type="button"
             onClick={() =>
@@ -453,6 +497,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         isOpen={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         quotesBySymbol={quotesBySymbol}
+      />
+
+      <UpdatePromptModal
+        isOpen={pwaUpdate.isModalOpen}
+        isMandatory={pwaUpdate.isMandatory}
+        isUpdating={pwaUpdate.isUpdating}
+        currentVersion={pwaUpdate.currentVersion}
+        targetVersion={pwaUpdate.targetVersion}
+        latestRelease={pwaUpdate.latestRelease}
+        earlierReleases={pwaUpdate.earlierReleases}
+        onApplyUpdate={pwaUpdate.applyUpdate}
+        onSnooze={pwaUpdate.snoozeUpdate}
       />
 
       <AppSnackbarHost />

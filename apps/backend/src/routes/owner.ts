@@ -123,6 +123,7 @@ export function createAccessGateMiddleware(
       rawPath.length > 1 ? rawPath.replace(/\/+$/, '') || '/' : rawPath;
     if (
       reqPath === '/health' ||
+      reqPath === '/release' ||
       reqPath === '/unlock' ||
       reqPath === '/unlock/status' ||
       reqPath === '/unlock/logout'

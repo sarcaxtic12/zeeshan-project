@@ -218,7 +218,7 @@ All market, FX, macro, calendar, news, triage, portfolio, and SEC endpoints carr
 | **News & Critical Triage** (`routes/news.ts`, `triage.ts`) | `GET /api/news`, `/api/news/counts`, `/api/news/sentiment/:symbol` (alias `/api/sentiment/:symbol`), `/api/news/:id`, `GET /api/triage/feed`, `POST /api/triage/:id/feedback` (`useful\|false_alarm\|mute_6h`), `POST /api/triage/test-discord` | `NewsService`, `TriagePipeline`, `GeminiQuotaGovernor` → `news_articles`, `sentiment_snapshots`, `news_triage_log`, `alert_cooldowns`, `noise_blocklist`, `feed_etag_cache` | `NewsPage`, `NewsFeed`, `NewsCard`, `StockDetailPage`, `SettingsPage` (`AppPillSegmentedControl` sentiment filter, `AppPillButton` feedback/topic toggles, `AppStatusBadge` severity/relevancy/surprise/entity, `GlassOrb` pending spinner) |
 | **Smart Money (SEC EDGAR)** (`routes/smartMoney.ts`) | `GET /api/smart-money/{tickers/:symbol,8k,funds,funds/:fundId,insiders,alerts}` *(13F responses include `SEC_13F_LAG_NOTICE`)* | `SmartMoneyService` → `funds`, `institutional_holdings`, `insider_trades`, `sec_8k_events` | `SmartMoneyPage` (`AppPillTabs`), `FundProfilePage`, `FundPortfolioChart` (`AppPillSegmentedControl` Bars/Map), `StockDetailPage` |
 | **Per-User Owner State** (`routes/owner.ts`) | `GET/PUT /api/settings`, `GET/PUT /api/watchlist`, `POST /api/watchlist/add-custom`, `DELETE /api/watchlist/:symbol`, `GET /api/portfolio`, `PUT/DELETE /api/portfolio/:symbol`, `GET/POST/DELETE /api/topics`, `GET/POST/DELETE /api/noise-blocklist`, `GET/POST/DELETE /api/alerts`, `POST /api/alerts/:id/read` | `OwnerStateService` (scoped by `req.user?.id ?? 'default'`) → `app_settings`, `watchlist`, `portfolio_positions`, `custom_watch_topics`, `noise_blocklist`, `alert_rules`, `alert_events` → broadcasts WS `state_sync` | `useTheme`, `useOwnerSettings`, `useWatchlist`, `usePortfolio` (client-side `computePortfolioSummary`), `useAlerts`, `SettingsPage`, `PortfolioPage`, `WatchlistAlertsPage` (`AppPillSwitch`, `AppSheet`, 6s Undo `AppSnackbarHost`) |
-| **Search & Server Ops** (`routes/search.ts`, `server.ts`, `app.ts`) | `GET /api/search?q=`, `GET /api/health` (`200\|503`), `GET /api/server/health` (`200\|503`), `GET /api/server/quota`, `POST /api/server/backup` | `SqliteStorage.createHotBackup()` (`VACUUM INTO`), `GeminiQuotaGovernor` (`gemini_quota_usage`) | Command Palette (`Ctrl/Cmd+K` in `AppSheet`), `AppShell` (`GlassOrb` market clock & quota), `SettingsPage` (Server & Daily AI Status + Save Backup) |
+| **Search, Release Info & Server Ops** (`routes/search.ts`, `server.ts`, `app.ts`) | `GET /api/search?q=`, `GET /api/health` (`200\|503`, incl. `releaseType` & `minSupportedVersion`), `GET /api/release` *(public, auth/unlock-exempt, `no-store`)*, `GET /api/server/health` (`200\|503`), `GET /api/server/quota`, `POST /api/server/backup` | `SqliteStorage.createHotBackup()` (`VACUUM INTO`), `GeminiQuotaGovernor` (`gemini_quota_usage`), `getReleaseInfo()` (`RELEASE_MANIFEST`) | Command Palette (`Ctrl/Cmd+K` in `AppSheet`), `AppShell` (`GlassOrb` market clock & quota + `"Update"` pill button), `UpdatePromptModal`, `SettingsPage` (Server & Daily AI Status + Save Backup) |
 
 ### 7.3 Realtime WebSocket (`/ws`) & SSE Fallback (`/api/stream`)
 
@@ -244,6 +244,30 @@ For reversible removals (watchlist item removal, alert rule/event deletion, port
 1. UI optimistically removes the item and fires the REST `DELETE`/`PUT` mutation.
 2. Caller invokes `showSnackbar({ message, tone: 'neutral', actionLabel: 'Undo', durationMs: 6000, onAction: async () => { /* replay PUT/POST */ } })`.
 3. `AppSnackbarHost` (mounted once in `AppShell.tsx`) renders an opaque `data-layer="content"` pill toast whose 6-second timer pauses automatically on pointer hover or keyboard focus (`pauseSnackbarTimer` / `resumeSnackbarTimer`), allowing effortless one-click restoration.
+
+### 7.6 Interactive App Update Popup (`UpdatePromptModal`), Persistent Top-Bar Reminder & Mandatory Major Gate
+
+Installed PWAs (`vite-plugin-pwa`, `registerType: 'prompt'`, `injectRegister: false`) and browser sessions never silently discard unsaved mid-session state, yet guarantee prompt delivery of release notes and strict enforcement of breaking major upgrades:
+
+```text
+GET /api/release (public, auth/unlock-exempt, Cache-Control: no-store, no-cache, must-revalidate, max-age=0; Workbox NetworkOnly)
+  │  └─ returns ReleaseInfoResponse { currentServerVersion, minSupportedVersion, latestRelease, releases[] }
+  ▼
+apps/web/src/hooks/usePwaUpdate.ts (polls on mount, visibilitychange 'visible', focus, online, 15m interval; 30s throttle; /api/health fallback)
+  ├─ compares APP_VERSION vs currentServerVersion / minSupportedVersion via isMandatoryUpdate()
+  ├─ Optional Update (minor/patch, isMandatory === false)
+  │    ├─ opens UpdatePromptModal (AppSheet size="sm" -> "Read more" size="xl")
+  │    ├─ "Maybe later" -> snoozeUpdate() hides modal for 15m (SNOOZE_DURATION_MS) & clears snooze on next visibilitychange -> 'visible'
+  │    └─ Persistent reminder in AppShell: compact AppPillButton ("Update", size="xs", variant="primary") in desktop GlassPillDock rightSlot (data-testid="header-update-btn") & mobile header (data-testid="mobile-header-update-btn")
+  └─ Mandatory Major Update (serverMajor > clientMajor or client < minSupportedVersion or [force-update])
+       ├─ AppShell hard-lock: omits <Outlet /> and navigation chrome; renders ONLY non-dismissible UpdatePromptModal + AppSnackbarHost
+       └─ closeOnBackdrop={false}, closeOnEscape={false}, showCloseButton={false}, no "Maybe later" button (snoozeUpdate() is a no-op)
+```
+
+- **Expandable Release Notes Sheet (`apps/web/src/components/layout/UpdatePromptModal.tsx`):**
+  - **Compact mode (`expanded === false` → `AppSheet` `placement="center"` `size="sm"`):** Displays `AppStatusBadge` (`"Update Available"` `accent` vs `"Required Major Update"` `critical`), optional release date, tabular-nums version delta (`v{currentVersion} → v{targetVersion}`), brief `summary` + calm notice (minor/patch) or `bg-[var(--loss-soft)] border-[var(--loss-border)]` breaking-changes alert (major), `"Read more"` / `"Show less"` `AppPillButton` (`variant="ghost"` `size="xs"`), primary `"Update Now"` `AppPillButton` (`loading={isUpdating}`), and (when `!isMandatory`) a muted `"Maybe later"` text-link (`data-testid="update-maybe-later-btn"`).
+  - **Expanded mode (`expanded === true` → `AppSheet` `size="xl"`, dynamically scaled up to `max-w-4xl` / `max-h-[88vh]`):** Renders `latestRelease.markdown` inside `.lg-reading-well` using `react-markdown` + `remark-gfm`, plus a collapsible `"Earlier releases (N)"` (`aria-expanded`) disclosure listing skipped releases with `AppStatusBadge` version pills (`loss` for `forceUpdate`, `neutral` otherwise).
+- **Cookie-Safe Update Execution (`applyUpdate()`):** Records `meridian:pwaUpdatedTo` in `sessionStorage`, deletes **only** `/workbox-precache/i` CacheStorage buckets (preserving `HttpOnly` auth/unlock cookies and `localStorage`), and runs `updateSW(true)` or page reload; post-reload startup displays `"Updated to v<version>"` (`tone: 'gain'`) once via `showSnackbar`.
 
 ---
 

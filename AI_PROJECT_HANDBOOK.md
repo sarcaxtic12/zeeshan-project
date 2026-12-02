@@ -1,8 +1,8 @@
 # Meridian V2 — Exhaustive AI Project Handbook & Living Architecture Reference
 
-> **Current App Version:** `v2.0.0` → next release (auto-bumped by CI/CD on every push to `master`)
+> **Current App Version:** `v2.1.0` → next release (auto-bumped by CI/CD on every push to `master`)
 > **Last Updated:** `2026-12-02`
-> **Handbook facts last verified against code:** `2026-12-02` (`v2.0.0` + 100% Pill-First UI Uniformity & Full-Stack Theme/A11y Persistence)
+> **Handbook facts last verified against code:** `2026-12-02` (`v2.1.0` + Release Notes Manifest, Interactive PWA Update Popup & Mandatory Major Update Gate)
 > **Repository:** `https://github.com/<owner>/<repo>.git` (Private, default branch: `master`)
 > **Production Server:** `labserver` (`ssh lab` / `ssh -p 4422 <server-user>@<server-lan-ip>`, LAN URL `http://<server-lan-ip>:4100`)
 > **Local Private Reference (gitignored):** See [`LOCAL_SERVER_INFO.md`](./LOCAL_SERVER_INFO.md) on your local machine for the exact server IP, SSH user, deploy key names, local Windows path, and GitHub repo/runner names (never uploaded to GitHub).
@@ -141,11 +141,12 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
 
 ### Key Files & Functions
 - **`packages/shared/src/version.ts`** *(AUTO-MANAGED by `scripts/auto-version.mjs`)*:
-  Exports `APP_VERSION`, `APP_BUILD_SHA`, `APP_RELEASE_TYPE` (`'major' | 'minor' | 'patch' | 'initial'`), `APP_RELEASED_AT`. Consumed by backend `/api/health`, `/api/server/health`, and frontend `SettingsPage.tsx`.
+  Exports `APP_VERSION`, `APP_MIN_SUPPORTED_VERSION`, `APP_BUILD_SHA`, `APP_RELEASE_TYPE` (`'major' | 'minor' | 'patch' | 'initial'`), `APP_RELEASED_AT`. Consumed by backend `/api/health`, `/api/release`, `/api/server/health`, and frontend `SettingsPage.tsx` / `usePwaUpdate.ts`.
 - **`packages/shared/src/index.ts`**:
   - `TOP_12_BELLWETHERS`: `['NVDA','AAPL','MSFT','AMZN','GOOGL','META','TSLA','AVGO','BRK-B','JPM','LLY','AMD']`
   - `normalizeTickerSymbol(symbol)`: Uppercases and normalizes US share-class dots (`BRK.B` → `BRK-B`) while preserving `.TO` Canadian TSX suffixes (`XEQT.TO`, `VFV.TO`, `SHOP.TO`). **Bug-tracing note:** Always normalize tickers through this before DB/map lookups.
   - `getTickerProfile(symbol)`, `getFundProfileById(id)`, `getMacroSymbol(symbol)`, `getEntitiesForTicker(symbol)`: O(1) indexed lookups over static reference JSONs.
+  - `RELEASE_MANIFEST` & `getReleaseInfo()`: Typed release manifest (`packages/shared/data/releases.json`) and server release payload builder (`ReleaseInfoResponse`).
   - `DEFAULT_APP_SETTINGS`: Canonical defaults (`theme: 'daylight'`, `primaryCurrency: 'CAD'`, `defaultChartRange: '1Y'`, Discord categories, quiet hours, anomaly thresholds).
 - **`packages/shared/src/math/financial.ts`**:
   - Dual-currency conversion (`convertUsdToCad`, `convertCadToUsd`), `calcSma`, `calcMaxDrawdown`, `calcTopDrawdowns`, `calcTotalReturn`, `calcVolatility`, `computePortfolioPositionMetrics`, `computePortfolioSummary` (used identically on backend AND live client-side portfolio recalculation!), and rolling anomaly z-score / relative-volume helpers.
@@ -153,9 +154,9 @@ Entry point: `packages/shared/src/index.ts` (MUST be built first via `npm run bu
   - `getMarketStatus(date)`: Computes America/New_York NYSE/Nasdaq session (`open` | `pre` | `after` | `closed`), US holidays, and exact `countdownSec` to next session transition. Drives both the backend adaptive scheduler and the frontend header clock.
 - **`packages/shared/data/*.json`** *(curated reference metadata — NOT fake market prices)*:
   - `entity-graph.json`: 57 C-suite executives (e.g., Jensen Huang → NVDA), 13 supply-chain nodes (TSMC, ASML, CoWoS, SK Hynix, Foxconn), 17 products, 12 regulatory/macro nodes. Powers Command Palette executive search and News Stage-1 local entity scoring.
-  - `tickers.json` (tracked equity profiles + `^GSPC` benchmark), `funds.json` (13F institutional fund CIKs), `macro-symbols.json` (SPX, IXIC, DJI, TSX, US10Y, VIX, GOLD, WTI, DXY, BTC), `macro-calendar.json` (FOMC/CPI/macro event dates).
+  - `tickers.json` (tracked equity profiles + `^GSPC` benchmark), `funds.json` (13F institutional fund CIKs), `macro-symbols.json` (SPX, IXIC, DJI, TSX, US10Y, VIX, GOLD, WTI, DXY, BTC), `macro-calendar.json` (FOMC/CPI/macro event dates), `releases.json` *(AUTO-MANAGED by `scripts/auto-version.mjs`: `latestVersion`, `minSupportedVersion`, and capped `releases[]` structured notes)*.
 - **Type modules (`packages/shared/src/types/*.ts`)**:
-  `market.ts`, `news.ts`, `smartMoney.ts`, `user.ts` (`UserRole`, `UserStatus`, `UserAccount`, `AuthSessionResponse`, `UnlockStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, `AppSettings`, `ServerHealthMetrics`, `GeminiQuotaStatus`, `PortfolioSummary`, `WatchlistItem`, `AlertRule`, `AlertEvent`, `CustomWatchTopic`, `NoiseBlocklistEntry`), `ws.ts` (`WsServerMessage`, `WsClientMessage`, `StateSyncDomain`), `uiProps.ts`, `calendar.ts`.
+  `market.ts`, `news.ts`, `smartMoney.ts`, `release.ts` (`ReleaseType`, `ReleaseNotesSection`, `ReleaseEntry`, `ReleaseManifest`, `ReleaseInfoResponse`, `compareSemver`, `isMandatoryUpdate`), `user.ts` (`UserRole`, `UserStatus`, `UserAccount`, `AuthSessionResponse`, `UnlockStatus`, `AdminUserSummary`, `AdminUsersResponse`, `ActivityEventType`, `ActivityLogEntry`, `AdminActivityLogsResponse`, `AppSettings`, `ServerHealthMetrics`, `GeminiQuotaStatus`, `PortfolioSummary`, `WatchlistItem`, `AlertRule`, `AlertEvent`, `CustomWatchTopic`, `NoiseBlocklistEntry`), `ws.ts` (`WsServerMessage`, `WsClientMessage`, `StateSyncDomain`), `uiProps.ts`, `calendar.ts`.
 
 ---
 
@@ -231,7 +232,7 @@ Base URL: same-origin in production (`http://<server-lan-ip>:4100`).
 
 | Router File | Mount | Endpoints |
 |---|---|---|
-| `app.ts` | `/` | `GET /api/health` *(returns `ok`, `version`, `buildSha`, `releasedAt`, `uptimeSec`, `db`, `cache`, `wsClients`, `marketStatus`)*, `GET /api/stream` *(SSE fallback)* |
+| `app.ts` | `/` | `GET /api/health` *(returns `ok`, `version`, `releaseType`, `minSupportedVersion`, `buildSha`, `releasedAt`, `uptimeSec`, `db`, `cache`, `wsClients`, `marketStatus`)*, `GET /api/release` *(public, auth/unlock-exempt, `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`; returns `getReleaseInfo()`)*, `GET /api/stream` *(SSE fallback)* |
 | `routes/server.ts` | `/api/server` | `GET /health` *(full `ServerHealthMetrics` incl. `appVersion`, `buildSha`, RSS RAM, SQLite size, feed freshness, quota)*, `GET /quota`, `POST /backup` *(atomic `VACUUM INTO`)* |
 | `routes/market.ts` | `/api/market` | `GET /status`, `GET /fx`, `GET /tickers`, `GET /tickers/:symbol`, `GET /tickers/:symbol/history?range=...`, `GET /compare?symbols=...&range=...`, `GET /overview`, `GET /earnings` |
 | `routes/macro.ts` | `/api/macro` | `GET /` *(global macro pulse + live USD/CAD FX)* |
@@ -328,16 +329,19 @@ Once unlocked and approved, `AppShell.tsx` (6-tab Flat 2D pill dock: `Overview`,
   - `useSyncExternalStore` store for alert rules and alert event history via `/api/alerts`, subscribing to `onRealtimeAlert` and `onRealtimeStateSync`.
 - **`apps/web/src/hooks/usePwaInstall.ts`**:
   - Tracks standalone PWA display mode and captures `beforeinstallprompt` for the install prompt flow in `SettingsPage.tsx`.
-- **`apps/web/src/hooks/usePwaUpdate.ts`** *(wired into `AppShell.tsx`)*:
-  - Explicitly registers `dist/sw.js` via `registerSW` (`virtual:pwa-register`, stubbed in `apps/web/vitest.config.ts` for Vitest) and calls `registration.update()` on registration, `visibilitychange` (when `'visible'`), `window` `focus`/`online`, and a 15-minute interval.
-  - **Server Version-Mismatch Safety Net (30s throttle):** Fetches `/api/health` (`cache: 'no-store'`) on mount & resume and compares `data.version` with `APP_VERSION` (`@meridian/shared`). On mismatch, triggers `registration?.update()` and falls back to clearing **only** `/workbox-precache/i` caches (never `HttpOnly` cookies or `localStorage`) before reloading.
-  - **Loop Guard & UX (`showSnackbar`):** Uses `sessionStorage` (`meridian:pwaReloadAttempt`, `meridian:pwaUpdatedTo`) to prevent reload loops. Auto-applies on app open/resume (within 10s when no input/textarea/contenteditable is focused) and shows `"Updated to v<version>"` (`tone: 'gain'`) after reload; mid-session updates surface a `"New version v<version> available"` snackbar with `"Update Now"` (`durationMs: 12000`) or `"Reload"` if the loop guard already fired.
+- **`apps/web/src/hooks/usePwaUpdate.ts` & `apps/web/src/components/layout/UpdatePromptModal.tsx`** *(wired into `AppShell.tsx`)*:
+  - Explicitly registers `dist/sw.js` via `registerSW` (`virtual:pwa-register`, stubbed in `apps/web/vitest.config.ts` for Vitest) and calls `registration.update()` on registration, `visibilitychange` (when `'visible'`), `window` `focus`/`online`, and a 15-minute (`SW_UPDATE_INTERVAL_MS`) interval.
+  - **Release Compatibility & Version Check (`HEALTH_CHECK_THROTTLE_MS = 30s`):** Polls public `GET /api/release` (`cache: 'no-store'`, graceful `/api/health` fallback) on mount & resume and evaluates `compareSemver` / `isMandatoryUpdate(APP_VERSION, info)` from `@meridian/shared`. Exposes reactive `PwaUpdateState`: `updateAvailable`, `isMandatory`, `isModalOpen`, `isSnoozed`, `isUpdating`, `currentVersion`, `targetVersion`, `latestRelease`, `earlierReleases`, `applyUpdate`, `snoozeUpdate`, and `openUpdateModal`.
+  - **Optional (Minor/Patch) vs. Mandatory Major Gate:**
+    - Minor/patch updates open `UpdatePromptModal` (`AppSheet` `size="sm"` → `"Read more"` dynamic `size="xl"` `.lg-reading-well` with `react-markdown` + `remark-gfm` + collapsible `"Earlier releases (N)"`). `"Maybe later"` invokes `snoozeUpdate()` (hides modal for `SNOOZE_DURATION_MS = 15m` and clears snooze on next `visibilitychange` → `'visible'` resume), while `AppShell.tsx` keeps a compact `"Update"` `AppPillButton` in desktop `GlassPillDock` `rightSlot` (`data-testid="header-update-btn"`) and mobile header (`data-testid="mobile-header-update-btn"`).
+    - Mandatory updates (`serverMajor > clientMajor` or `client < minSupportedVersion`) hard-lock `AppShell.tsx` (omitting `<Outlet />` and navigation chrome) and render only the non-dismissible `UpdatePromptModal` (`closeOnBackdrop={false}`, `closeOnEscape={false}`, `showCloseButton={false}`, no `"Maybe later"`, `snoozeUpdate()` is a no-op).
+  - **Cookie-Safe Update Execution (`applyUpdate()`):** Records `meridian:pwaUpdatedTo` in `sessionStorage`, deletes **only** `/workbox-precache/i` CacheStorage buckets (preserving `HttpOnly` auth/unlock cookies and `localStorage`), runs `updateSW(true)` or reloads, and shows `"Updated to v<version>"` (`tone: 'gain'`) via `showSnackbar` on post-reload startup.
 - **`apps/web/src/lib/api.ts`**:
   - Typed HTTP client (`apiGet`, `apiPost`, `apiPut`, `apiDelete`, plus typed Auth/Unlock/Admin helpers `getUnlockStatus`, `unlockServer`, `loginAccount`, `getAdminUsers`, `approveAdminUser`, `suspendAdminUser`, `forceLogoutAdminUser`, `deleteAdminUser`, `getAdminActivityLogs`) relying strictly on `credentials: 'include'` (`HttpOnly` cookies, no raw passphrase persisted in `localStorage`), with offline `localStorage` fallback caching (`clearApiCache()`, `purgeClientCaches()` which also deletes Workbox `meridian-v2-api-cache`), global `registerAuthErrorHandler()` (`401`/`403` lockout/pending/suspended handling), and optional custom backend URL override (`getApiBaseUrlOverride()`).
 - **`apps/web/src/lib/format.ts`**:
   - Cached `Intl.NumberFormat` currency/percentage/number formatters and USD↔CAD formatting helpers (`convertUsdToCad`, `DataProvenance` display).
 - **PWA Service Worker (`vite-plugin-pwa`, `apps/web/vite.config.ts`):**
-  - Uses `registerType: 'prompt'`, `injectRegister: false` (explicitly managed by `usePwaUpdate.ts`), and `workbox.cleanupOutdatedCaches: true`. Generates `dist/sw.js` precaching built assets with `navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/]` (never intercepts API/WS navigations with `index.html`), Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock`, `/api/unlock/*`, `/api/admin/*`, `/api/health`, `/api/server/*`, `/api/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`, `statuses: [200]` only, purged on lock/logout/401/403) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** If an installed PWA still shows an older build mid-session, `usePwaUpdate.ts` surfaces `"Update Now"` or auto-updates on next app open/resume without clearing cookies or `localStorage`.
+  - Uses `registerType: 'prompt'`, `injectRegister: false` (explicitly managed by `usePwaUpdate.ts`), and `workbox.cleanupOutdatedCaches: true`. Generates `dist/sw.js` precaching built assets with `navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/]` (never intercepts API/WS navigations with `index.html`), Workbox `NetworkOnly` rules for `/api/auth/*`, `/api/unlock`, `/api/unlock/*`, `/api/admin/*`, `/api/health`, `/api/release`, `/api/server/*`, `/api/stream`, `/api/settings`, `/api/watchlist`, `/api/portfolio`, `/api/alerts`, `/api/topics`, and `/api/noise-blocklist`, and `StaleWhileRevalidate` (`meridian-v2-api-cache`, `statuses: [200]` only, purged on lock/logout/401/403) strictly for read-only market/news/SEC endpoints. **Bug-tracing note:** If an installed PWA still shows an older build mid-session, `usePwaUpdate.ts` surfaces `UpdatePromptModal` (plus the persistent top-bar `"Update"` pill button on minor/patch releases, or a non-dismissible hard-lock on major/mandatory releases) without clearing cookies or `localStorage`.
 
 ---
 
@@ -407,13 +411,14 @@ Before modifying integrations, adding packages, or upgrading versions, check the
 
 ## 8. CI/CD Pipeline & Automatic Semantic Versioning
 
-### 8.1 Automatic Semantic Versioning (`scripts/auto-version.mjs`)
-Every push to `master`/`main` automatically calculates and bumps the version across:
+### 8.1 Automatic Semantic Versioning & Release Notes (`scripts/auto-version.mjs`)
+Every push to `master`/`main` automatically calculates, bumps, and documents the release across:
 - `package.json`
 - `packages/shared/package.json`
 - `apps/backend/package.json`
 - `apps/web/package.json`
-- `packages/shared/src/version.ts`
+- `packages/shared/src/version.ts` *(includes `APP_MIN_SUPPORTED_VERSION`)*
+- `packages/shared/data/releases.json` *(structured `ReleaseManifest`, capped at 25 entries)*
 
 **Classification Rules (`classifyBumpLevel()` — tested in `packages/shared/src/__tests__/autoVersion.test.ts`):**
 - Excludes `package-lock.json` and `*.md` documentation files from code diff counts, and always ensures the base version is at least as high as the highest existing `v*` git tag.
@@ -427,10 +432,15 @@ Every push to `master`/`main` automatically calculates and bumps the version acr
 3. **`patch` (`0.0.X`)**:
    - Everything else (bug fixes, styling/UI tweaks, refactors, CI/docs/tests).
 
-Supports CLI flags: `--dry-run`, `--level <major|minor|patch>`, `--set <x.y.z>`, `--github-output`.
+**Release Notes & Mandatory Update Detection (`categorizeCommitsForReleaseNotes`, `detectForceUpdate`, `updateReleaseManifest`):**
+- Strips Conventional Commit prefixes (`feat(scope):`, `fix:`, etc.) and groups commits into `breaking` (`### Breaking Changes`), `features` (`### What's New`), `fixes` (`### Fixes & Improvements`), and `other` (`### Other Changes`) inside `packages/shared/data/releases.json` (`writeVersionFiles()`).
+- Emits the exact same `entry.markdown` into `GITHUB_OUTPUT` (`notes<<EOF`) so GitHub Releases and the in-app `UpdatePromptModal` match verbatim with zero runtime GitHub API calls or PATs.
+- `detectForceUpdate({ level, commits, cliForceUpdate })` marks `forceUpdate: true` and advances `APP_MIN_SUPPORTED_VERSION` / `minSupportedVersion` whenever `level === 'major'`, `--force-update` is passed, or any commit contains `[force-update]`, `BREAKING CHANGE`, `BREAKING-CHANGE`, or `!:`. Clients evaluate `isMandatoryUpdate(APP_VERSION, releaseInfo)` (`serverMajor > clientMajor` or `compareSemver(clientVersion, minSupportedVersion) < 0`).
+
+Supports CLI flags: `--dry-run`, `--level <major|minor|patch>`, `--set <x.y.z>`, `--force-update`, `--github-output`.
 
 ### 8.2 GitHub Actions 4-Job Pipeline (`.github/workflows/ci.yml`)
-Triggers on `push` to `master`/`main`, `pull_request`, and manual `workflow_dispatch` (with optional `bump_level` override and `skip_deploy` toggle).
+Triggers on `push` to `master`/`main`, `pull_request`, and manual `workflow_dispatch` (with optional `bump_level`, `force_update`, and `skip_deploy` inputs).
 Uses `concurrency: group: meridian-${{ github.ref }}` (`cancel-in-progress: true` on PRs, `false` on `master` so deploys serialize cleanly).
 Skips commits containing `[skip ci]` or starting with `chore(release):` to prevent infinite release loops!
 
@@ -441,8 +451,8 @@ Skips commits containing `[skip ci]` or starting with `chore(release):` to preve
 2. **Job 2 — `visual-e2e` (`ubuntu-latest`, `needs: ci`):**
    - Installs Playwright Chromium (`npx playwright install --with-deps chromium`), builds `@meridian/shared` + `@meridian/web`, runs `npm run test:e2e` (`scripts/run-e2e.mjs` + `apps/web/e2e/audit.spec.ts`), and uploads `apps/web/test-results/` and `apps/web/playwright-report/` as `playwright-visual-audit` artifacts (`retention-days: 14`, `if: always()`).
 3. **Job 3 — `release` (`ubuntu-latest`, `needs: ci`, `permissions: contents: write`):**
-   - Full checkout (`fetch-depth: 0`), runs `node scripts/auto-version.mjs --github-output`.
-   - Verifies `HEAD == origin/<branch>` (skipping cleanly if a newer push already superseded this run), commits the 5 version files as `github-actions[bot]` with `chore(release): vX.Y.Z (<bump>) [skip ci]`, pushes the branch commit **first**, then creates and pushes tag `vX.Y.Z` (preventing orphaned tags on non-fast-forward rejections), and creates a GitHub Release via `gh release create`.
+   - Full checkout (`fetch-depth: 0`), runs `node scripts/auto-version.mjs --github-output` (plus `--force-update` when `workflow_dispatch` `force_update` is true).
+   - Verifies `HEAD == origin/<branch>` (skipping cleanly if a newer push already superseded this run), commits the 6 version/release files (including `packages/shared/data/releases.json`) as `github-actions[bot]` with `chore(release): vX.Y.Z (<bump>) [skip ci]`, pushes the branch commit **first**, then creates and pushes tag `vX.Y.Z` (preventing orphaned tags on non-fast-forward rejections), and creates a GitHub Release via `gh release create` using `steps.bump.outputs.notes`.
 4. **Job 4 — `deploy` (`runs-on: [self-hosted, meridian-laptop]`, `needs: [ci, release]`):**
    - Runs on `labserver` with `PATH="$HOME/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"`.
    - `cd ~/meridian` → `git fetch origin master --tags` → `git checkout master` → `git reset --hard origin/master` (pulls the newly version-bumped commit!).
@@ -566,7 +576,7 @@ cd ~/meridian && ./ops/deploy-ubuntu.sh
 # Always pull latest auto-bumped release commit first
 git pull --ff-only origin master
 
-# Build shared contracts first, then typecheck, build, lint UI, and run all 130 Vitest tests
+# Build shared contracts first, then typecheck, build, lint UI, and run all 135 Vitest tests
 npm run build -w @meridian/shared
 npm run typecheck
 npm run build
@@ -597,10 +607,10 @@ npm run start:server
 Get-ChildItem -Recurse -Include *.test.ts,*.test.tsx apps,packages | ? { $_.FullName -notmatch 'node_modules' } | % { "$($_.Name): " + (Select-String $_.FullName -Pattern '^\s*(it|test)\(').Count }
 ```
 
-**Test Suites (130 Vitest unit/integration tests passing + Playwright E2E):**
-- `@meridian/shared` (20 tests): `financial.test.ts` (16), `autoVersion.test.ts` (4)
-- `@meridian/backend` (55 tests): `adminGate.test.ts` (7), `auth.test.ts` (9), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `v2Core.test.ts` (7)
-- `@meridian/web` (55 tests): `admin.test.tsx` (3), `auth.test.tsx` (8), `charts.test.tsx` (10), `core.test.tsx` (15), `designSystem.test.tsx` (10 — covers canonical Pill-First primitives incl. `AppPillSwitch` `inline` & `AppPillButton` `active`/`activeTone`, Two-Layer boundary, focus trap, 6s Undo snackbar, `EmptyState`, `InlineError`), `liquidGlass.test.tsx` (4 — tests compatibility wrappers & asserts zero blur/droplet/specular classes), `pwaUpdate.test.tsx` (5 — SW update triggers, `/api/health` version-mismatch cache clearing + loop guard, mid-session snackbar, post-update toast)
+**Test Suites (135 Vitest unit/integration tests passing + Playwright E2E):**
+- `@meridian/shared` (24 tests): `financial.test.ts` (16), `autoVersion.test.ts` (8 — incl. release note categorization, force-update detection, manifest updates, and `isMandatoryUpdate`)
+- `@meridian/backend` (55 tests): `adminGate.test.ts` (7), `auth.test.ts` (9), `market.test.ts` (8), `news.test.ts` (15), `smartMoney.test.ts` (9), `v2Core.test.ts` (7 — incl. public/remote-locked `/api/release` & `/api/health` version/minSupportedVersion checks)
+- `@meridian/web` (56 tests): `admin.test.tsx` (3), `auth.test.tsx` (8), `charts.test.tsx` (10), `core.test.tsx` (15), `designSystem.test.tsx` (10 — covers canonical Pill-First primitives incl. `AppPillSwitch` `inline` & `AppPillButton` `active`/`activeTone`, Two-Layer boundary, focus trap, 6s Undo snackbar, `EmptyState`, `InlineError`), `liquidGlass.test.tsx` (4 — tests compatibility wrappers & asserts zero blur/droplet/specular classes), `pwaUpdate.test.tsx` (6 — SW update triggers, minor popup + `"Maybe later"` 15m snooze + `visibilitychange` resume, `"Read more"` expansion + collapsible `"Earlier releases"`, `AppShell` header `"Update"` buttons + mandatory major hard-lock, `"Update Now"` precache purge + post-reload toast)
 - **Playwright Visual & Accessibility E2E (`npm run test:e2e` → `scripts/run-e2e.mjs`, `apps/web/e2e/audit.spec.ts`):** Runs across `desktop-1440`, `desktop-1024`, and `mobile-390` viewports (8 core route overflow checks in `daylight` & `twilight`, 200% font-scale zoom check, and chaos-data stress check).
 
 ---
@@ -648,6 +658,13 @@ Record notable external documentation checks, API limit verifications, or best-p
 ---
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
+
+- **`2026-12-02` (`v2.1.0` → next release, Automated Release Notes Pipeline, Interactive PWA Update Popup & Mandatory Major Update Gate):**
+  - Added release manifest & semver compatibility contracts in `packages/shared/src/types/release.ts` (`ReleaseType`, `ReleaseNotesSection`, `ReleaseEntry`, `ReleaseManifest`, `ReleaseInfoResponse`, `compareSemver`, `isMandatoryUpdate`), `packages/shared/src/version.ts` (`APP_MIN_SUPPORTED_VERSION`), `packages/shared/data/releases.json` (seeded `2.1.0` & `2.0.0`), and `packages/shared/src/index.ts` (`RELEASE_MANIFEST`, `getReleaseInfo()`).
+  - Enhanced `scripts/auto-version.mjs` (`categorizeCommitsForReleaseNotes`, `detectForceUpdate`, `updateReleaseManifest`, `--force-update` flag, `releases.json` generation, verbatim `notes<<EOF` output) and `.github/workflows/ci.yml` (`workflow_dispatch` `force_update` input + `git add packages/shared/data/releases.json`).
+  - Added public uncached `GET /api/release` (auth/unlock-exempt, `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`) and `releaseType` / `minSupportedVersion` on `GET /api/health` in `apps/backend/src/app.ts` (+ `routes/owner.ts`, `routes/auth.ts`), and added `/api/release` `NetworkOnly` rule in `apps/web/vite.config.ts`.
+  - Built interactive update UX (`apps/web/src/hooks/usePwaUpdate.ts`, `apps/web/src/components/layout/UpdatePromptModal.tsx`, `apps/web/src/components/layout/AppShell.tsx`): compact `AppSheet` (`size="sm"`) expandable to `size="xl"` `.lg-reading-well` markdown + collapsible `"Earlier releases (N)"`; minor/patch `"Maybe later"` 15m snooze + `visibilitychange` resume + persistent desktop/mobile header `"Update"` `AppPillButton`; mandatory major hard-lock omitting workspace `<Outlet />` and navigation chrome (`closeOnBackdrop={false}`, `closeOnEscape={false}`, `showCloseButton={false}`); cookie-safe `/workbox-precache/i` purge + `"Updated to v<version>"` toast.
+  - Updated tests (`packages/shared/src/__tests__/autoVersion.test.ts` +4, `apps/web/src/__tests__/pwaUpdate.test.tsx` 6 tests, `apps/backend/src/__tests__/v2Core.test.ts` — **135 Vitest tests total**: shared 24, backend 55, web 56) and updated `DESIGN.md` (§7.2, §7.6), `DECISIONS.md` (`ADR-V2-8`), `AGENTS.md` (Trigger #5 — Release notes & mandatory update workflow line), and `AI_PROJECT_HANDBOOK.md` (header `v2.1.0`, §3, §4.5, §5.3, §8.1–§8.2, §11, §15).
 
 - **`2026-12-02` (`v2.0.0` → next release, PWA Auto-Update & Cache-Busting for Installed Mobile PWAs):**
   - Switched `VitePWA` (`apps/web/vite.config.ts`) to `registerType: 'prompt'`, `injectRegister: false`, and `workbox.cleanupOutdatedCaches: true`, and added `vite-plugin-pwa/client` types (`apps/web/src/vite-env.d.ts`) + `stub-virtual-pwa-register` (`apps/web/vitest.config.ts`).

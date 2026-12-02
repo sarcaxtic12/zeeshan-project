@@ -1,0 +1,50 @@
+{
+  "latestVersion": "2.1.0",
+  "minSupportedVersion": "2.0.0",
+  "releases": [
+    {
+      "version": "2.1.0",
+      "tag": "v2.1.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-02T01:17:49.655Z",
+      "buildSha": "23218c8",
+      "forceUpdate": false,
+      "summary": "100% Pill-First UI component uniformity, full-stack settings sync, and automatic PWA update checks.",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "Added 100% component-level UI uniformity across switches, segmented controls, and pill toggle buttons",
+          "Added automatic PWA service-worker update detection and stale-precache safety net",
+          "Persisted OLED theme, high-contrast mode, colorblind palette, spacing density, and reduced-motion preferences in SQLite"
+        ],
+        "fixes": [
+          "Standardized chart mode, range, calculator, and news filter toggles onto canonical Pill-First primitives",
+          "Enforced no-store cache headers on sw.js, registerSW.js, manifest.webmanifest, and index.html"
+        ],
+        "other": []
+      },
+      "markdown": "### What's New\n- Added 100% component-level UI uniformity across switches, segmented controls, and pill toggle buttons\n- Added automatic PWA service-worker update detection and stale-precache safety net\n- Persisted OLED theme, high-contrast mode, colorblind palette, spacing density, and reduced-motion preferences in SQLite\n\n### Fixes & Improvements\n- Standardized chart mode, range, calculator, and news filter toggles onto canonical Pill-First primitives\n- Enforced no-store cache headers on sw.js, registerSW.js, manifest.webmanifest, and index.html"
+    },
+    {
+      "version": "2.0.0",
+      "tag": "v2.0.0",
+      "releaseType": "major",
+      "releasedAt": "2026-12-02T00:00:00.000Z",
+      "buildSha": "0000000",
+      "forceUpdate": true,
+      "summary": "Pill-First Financial Workstation UI overhaul with Two-Layer Elevation, W3C DTCG tokens, and accessibility modes.",
+      "sections": {
+        "breaking": [
+          "Replaced legacy Liquid Glass canvas with Pill-First Flat 2D content surfaces and scoped floating toolbar docks"
+        ],
+        "features": [
+          "Introduced W3C DTCG OKLCH design token pipeline with WCAG 2.2 AA and APCA contrast verification",
+          "Added Daylight Mist, Twilight Slate, OLED Black, High Contrast, and Blue/Orange CVD themes"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "markdown": "### Breaking Changes\n- Replaced legacy Liquid Glass canvas with Pill-First Flat 2D content surfaces and scoped floating toolbar docks\n\n### What's New\n- Introduced W3C DTCG OKLCH design token pipeline with WCAG 2.2 AA and APCA contrast verification\n- Added Daylight Mist, Twilight Slate, OLED Black, High Contrast, and Blue/Orange CVD themes"
+    }
+  ]
+}
