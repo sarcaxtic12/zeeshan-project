@@ -1,7 +1,27 @@
 {
-  "latestVersion": "2.3.0",
+  "latestVersion": "2.4.0",
   "minSupportedVersion": "2.0.0",
   "releases": [
+    {
+      "version": "2.4.0",
+      "tag": "v2.4.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-04T05:00:48.457Z",
+      "buildSha": "0d0bbd4",
+      "forceUpdate": false,
+      "summary": "remove top-bar logout, fix host helper response, add full service controls, fan mode tracking, and custom refresh interval",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "remove top-bar logout, fix host helper response, add full service controls, fan mode tracking, and custom refresh interval"
+        ],
+        "fixes": [
+          "update auth tests after removing top-bar logout button"
+        ],
+        "other": []
+      },
+      "markdown": "### What's New\n- remove top-bar logout, fix host helper response, add full service controls, fan mode tracking, and custom refresh interval\n\n### Fixes & Improvements\n- update auth tests after removing top-bar logout button"
+    },
     {
       "version": "2.3.0",
       "tag": "v2.3.0",
