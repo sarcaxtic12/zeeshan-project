@@ -1,7 +1,25 @@
 {
-  "latestVersion": "2.2.1",
+  "latestVersion": "2.3.0",
   "minSupportedVersion": "2.0.0",
   "releases": [
+    {
+      "version": "2.3.0",
+      "tag": "v2.3.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-04T04:31:52.878Z",
+      "buildSha": "d0bcc43",
+      "forceUpdate": false,
+      "summary": "overview overhaul, radar/stock news toggle, 7 WCAG themes, black system bars, and admin server health",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "overview overhaul, radar/stock news toggle, 7 WCAG themes, black system bars, and admin server health"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "markdown": "### What's New\n- overview overhaul, radar/stock news toggle, 7 WCAG themes, black system bars, and admin server health"
+    },
     {
       "version": "2.2.1",
       "tag": "v2.2.1",
