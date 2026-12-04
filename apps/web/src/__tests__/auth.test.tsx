@@ -367,10 +367,10 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     approved = true;
     fireEvent.click(screen.getByRole('button', { name: /Check Status/i }));
 
-    expect(await screen.findByTestId('header-logout-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('header-username-pill')).toHaveTextContent(
-      '@Alex',
-    );
+    expect(
+      await screen.findByTestId('header-username-pill'),
+    ).toHaveTextContent('@Alex');
+    expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
   });
 
   it('keeps AccessStatusPage mounted and renders status-check-feedback when clicking Check Status while still pending', async () => {
@@ -484,11 +484,15 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
 
-    const logoutBtn = await screen.findByTestId('header-logout-btn');
+    expect(
+      await screen.findByTestId('header-username-pill'),
+    ).toHaveTextContent('@owner_admin');
     expect(capturedSecret).toBe('top-secret-admin-key');
-    expect(screen.getByTestId('header-username-pill')).toHaveTextContent(
-      '@owner_admin',
-    );
+    expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
+
+    // Navigate to Settings -> Account to click Log Out
+    fireEvent.click(screen.getAllByRole('button', { name: /Settings/i })[0]);
+    const logoutBtn = await screen.findByRole('button', { name: 'Log Out' });
 
     localStorage.setItem('meridian:cache:/api/market/tickers', '{"data":{}}');
     localStorage.setItem('meridian:theme', 'twilight');
