@@ -19,6 +19,7 @@ import {
   computePortfolioPositionMetrics,
   convertUsdToCad,
   getEntitiesForTicker,
+  getMacroSymbol,
   getTickerProfile,
   normalizeTickerSymbol,
   type ChartCatalystMarker,
@@ -98,7 +99,20 @@ export const StockDetailPage: React.FC = () => {
   } = useWatchlist();
 
   const staticProfile = useMemo(() => getTickerProfile(symbol), [symbol]);
-  const entityMatches = useMemo(() => getEntitiesForTicker(symbol), [symbol]);
+  const macroDef = useMemo(() => getMacroSymbol(symbol), [symbol]);
+  const isMacroSymbol = Boolean(macroDef);
+  const entityMatches = useMemo(
+    () =>
+      isMacroSymbol
+        ? {
+            executives: [],
+            supplyChain: [],
+            products: [],
+            regulatoryMacro: [],
+          }
+        : getEntitiesForTicker(symbol),
+    [isMacroSymbol, symbol],
+  );
 
   const [profile, setProfile] = useState<CompanyProfile | null>(
     staticProfile ?? null,
@@ -149,10 +163,21 @@ export const StockDetailPage: React.FC = () => {
   useEffect(() => {
     const qTab = searchParams.get('tab')?.toLowerCase();
     if (qTab === 'news') setActiveTab('news');
-    else if (qTab === 'sec-8k' || qTab === '8k') setActiveTab('sec-8k');
-    else if (qTab === 'smart-money') setActiveTab('smart-money');
+    else if (!isMacroSymbol && (qTab === 'sec-8k' || qTab === '8k'))
+      setActiveTab('sec-8k');
+    else if (!isMacroSymbol && qTab === 'smart-money')
+      setActiveTab('smart-money');
     else if (qTab === 'overview') setActiveTab('overview');
-  }, [searchParams]);
+  }, [isMacroSymbol, searchParams]);
+
+  useEffect(() => {
+    if (
+      isMacroSymbol &&
+      (activeTab === 'sec-8k' || activeTab === 'smart-money')
+    ) {
+      setActiveTab('overview');
+    }
+  }, [activeTab, isMacroSymbol]);
 
   const [selectedCatalyst, setSelectedCatalyst] =
     useState<ChartCatalystMarker | null>(null);
@@ -200,15 +225,17 @@ export const StockDetailPage: React.FC = () => {
       });
 
     // Also check /api/portfolio if position was not embedded on ticker endpoint
-    apiGet<PortfolioSummary>('/api/portfolio', { signal: controller.signal })
-      .then((res) => {
-        if (!active || !res?.positions) return;
-        const found = res.positions.find(
-          (p) => normalizeTickerSymbol(p.position.symbol) === symbol,
-        );
-        if (found) setOwnedPosition(found.position);
-      })
-      .catch(() => {});
+    if (!isMacroSymbol) {
+      apiGet<PortfolioSummary>('/api/portfolio', { signal: controller.signal })
+        .then((res) => {
+          if (!active || !res?.positions) return;
+          const found = res.positions.find(
+            (p) => normalizeTickerSymbol(p.position.symbol) === symbol,
+          );
+          if (found) setOwnedPosition(found.position);
+        })
+        .catch(() => {});
+    }
 
     apiGet<TriageFeedResponse | { items: NewsTriageRecord[] }>(
       `/api/triage/feed?symbol=${encodeURIComponent(symbol)}&limit=15`,
@@ -221,39 +248,44 @@ export const StockDetailPage: React.FC = () => {
       })
       .catch(() => {});
 
-    apiGet<SentimentResponse>(
-      `/api/sentiment/${encodeURIComponent(symbol)}`,
-      { signal: controller.signal },
-    )
-      .then((res) => {
-        if (active && res && typeof res.mentionCount24h === 'number') {
-          setSentiment(res);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingSentiment(false);
-      });
+    if (isMacroSymbol) {
+      setLoadingSentiment(false);
+      setLoadingSmartMoney(false);
+    } else {
+      apiGet<SentimentResponse>(
+        `/api/sentiment/${encodeURIComponent(symbol)}`,
+        { signal: controller.signal },
+      )
+        .then((res) => {
+          if (active && res && typeof res.mentionCount24h === 'number') {
+            setSentiment(res);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setLoadingSentiment(false);
+        });
 
-    apiGet<SmartMoneyTickerResponse>(
-      `/api/smart-money/tickers/${encodeURIComponent(symbol)}`,
-      { signal: controller.signal },
-    )
-      .then((res) => {
-        if (active && res) {
-          setSmartMoney(res);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingSmartMoney(false);
-      });
+      apiGet<SmartMoneyTickerResponse>(
+        `/api/smart-money/tickers/${encodeURIComponent(symbol)}`,
+        { signal: controller.signal },
+      )
+        .then((res) => {
+          if (active && res) {
+            setSmartMoney(res);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setLoadingSmartMoney(false);
+        });
+    }
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [symbol]);
+  }, [isMacroSymbol, symbol]);
 
   // Fetch historical OHLCV bars & catalyst markers
   useEffect(() => {
@@ -541,11 +573,46 @@ export const StockDetailPage: React.FC = () => {
     return <StockDetailSkeleton />;
   }
 
+  const macroCategoryLabel = macroDef
+    ? macroDef.category === 'index'
+      ? 'Market Index'
+      : macroDef.category === 'yield'
+        ? 'Interest Rate'
+        : macroDef.category === 'volatility'
+          ? 'Volatility'
+          : macroDef.category === 'commodity'
+            ? 'Commodity'
+            : macroDef.category === 'fx'
+              ? 'Currency'
+              : 'Crypto'
+    : null;
+
+  const formatMacroValue = (val: number): string => {
+    if (!Number.isFinite(val) || val <= 0) return '—';
+    if (macroDef?.unit === '%') {
+      return `${val.toFixed(2)}%`;
+    }
+    if (macroDef?.unit === 'pts') {
+      return `${val.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })} pts`;
+    }
+    return formatCurrency(
+      primaryCurrency === 'CAD' ? convertUsdToCad(val, effectiveFxRate) : val,
+      primaryCurrency,
+    );
+  };
+
   const displayProfile: CompanyProfile = profile ?? {
     symbol,
-    name: symbol,
-    sector: symbol.endsWith('.TO') ? 'TSX Listed' : 'Equities',
-    industry: symbol.endsWith('.TO') ? 'Canadian Exchange' : 'U.S. Listed',
+    name: macroDef?.label ?? symbol,
+    sector:
+      macroCategoryLabel ??
+      (symbol.endsWith('.TO') ? 'TSX Listed' : 'Equities'),
+    industry:
+      macroDef?.shortLabel ??
+      (symbol.endsWith('.TO') ? 'Canadian Exchange' : 'U.S. Listed'),
     cik: '',
     description: '',
     aliases: [],
@@ -695,17 +762,43 @@ export const StockDetailPage: React.FC = () => {
             </div>
 
             <div className="mt-3.5 flex flex-wrap items-center gap-4">
-              <DualPrice
-                priceUsd={effectivePriceUsd}
-                fxRate={effectiveFxRate}
-                primaryCurrency={primaryCurrency}
-                changePct={effectiveQuote?.changePct}
-                changeUsd={effectiveQuote?.changeUsd}
-                size="xl"
-                flashDirection={flashDirection}
-                isStale={isStale || Boolean(effectiveQuote?.isStale)}
-                provenance={quoteProvenance}
-              />
+              {isMacroSymbol && macroDef && macroDef.unit !== 'USD' ? (
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="tabular-nums font-mono text-2xl font-bold tracking-tight text-primary sm:text-3xl">
+                    {effectivePriceUsd > 0
+                      ? formatMacroValue(effectivePriceUsd)
+                      : 'Unavailable'}
+                  </span>
+                  {effectiveQuote && effectivePriceUsd > 0 && (
+                    <GlassBadge
+                      size="sm"
+                      tone={
+                        effectiveQuote.changePct > 0.05
+                          ? 'gain'
+                          : effectiveQuote.changePct < -0.05
+                            ? 'loss'
+                            : 'neutral'
+                      }
+                    >
+                      {formatSignedPercent(effectiveQuote.changePct, {
+                        withArrow: true,
+                      })}
+                    </GlassBadge>
+                  )}
+                </div>
+              ) : (
+                <DualPrice
+                  priceUsd={effectivePriceUsd}
+                  fxRate={effectiveFxRate}
+                  primaryCurrency={primaryCurrency}
+                  changePct={effectiveQuote?.changePct}
+                  changeUsd={effectiveQuote?.changeUsd}
+                  size="xl"
+                  flashDirection={flashDirection}
+                  isStale={isStale || Boolean(effectiveQuote?.isStale)}
+                  provenance={quoteProvenance}
+                />
+              )}
 
               {/* "Your Position" P&L Glass Pill (shown automatically when owned in portfolio!) */}
               {ownedPosition && ownedMetrics && (
@@ -765,100 +858,131 @@ export const StockDetailPage: React.FC = () => {
           </div>
 
           {/* Key Fundamentals Calm Reading Well */}
-          <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[460px]">
-            <div className="col-span-2 sm:col-span-1">
-              <div className="text-xs text-muted">Today&apos;s Range</div>
-              <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
-                {effectiveQuote && effectiveQuote.lowUsd > 0
-                  ? `${formatCurrency(
-                      primaryCurrency === 'CAD'
-                        ? convertUsdToCad(effectiveQuote.lowUsd, effectiveFxRate)
-                        : effectiveQuote.lowUsd,
-                      primaryCurrency,
-                    )} – ${formatCurrency(
-                      primaryCurrency === 'CAD'
-                        ? convertUsdToCad(
-                            effectiveQuote.highUsd,
-                            effectiveFxRate,
-                          )
-                        : effectiveQuote.highUsd,
-                      primaryCurrency,
-                    )}`
-                  : '—'}
+          {isMacroSymbol ? (
+            <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs lg:w-[360px]">
+              <div className="col-span-2">
+                <div className="text-xs text-muted">Today&apos;s Range</div>
+                <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
+                  {effectiveQuote && effectiveQuote.lowUsd > 0
+                    ? `${formatMacroValue(effectiveQuote.lowUsd)} – ${formatMacroValue(effectiveQuote.highUsd)}`
+                    : '—'}
+                </div>
               </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted">Company Size</div>
-              <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
-                {displayProfile.marketCapBillions > 0
-                  ? formatMarketCap(displayProfile.marketCapBillions)
-                  : '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted">Price / Earnings</div>
-              <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
-                {displayProfile.peRatio !== null
-                  ? displayProfile.peRatio.toFixed(1)
-                  : '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted">Shares Traded</div>
-              <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
-                {effectiveQuote?.volume
-                  ? formatVolume(effectiveQuote.volume)
-                  : '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted">Dividend Yield</div>
-              <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
-                {displayProfile.dividendYield > 0
-                  ? `${displayProfile.dividendYield.toFixed(2)}%`
-                  : '0.00%'}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted">Next Earnings</div>
-              <div className="mt-0.5 font-mono font-medium text-primary">
-                {displayProfile.nextEarningsDate
-                  ? formatDateShort(displayProfile.nextEarningsDate)
-                  : '—'}
-              </div>
-            </div>
 
-            {effective52High > effective52Low && (
-              <div className="col-span-2 pt-1.5 sm:col-span-3">
-                <div className="tabular-nums flex justify-between gap-2 font-mono text-xs text-muted">
-                  <span>
-                    52W Low{' '}
-                    {formatCurrency(
-                      primaryCurrency === 'CAD'
-                        ? convertUsdToCad(effective52Low, effectiveFxRate)
-                        : effective52Low,
-                      primaryCurrency,
-                    )}
-                  </span>
-                  <span>
-                    52W High{' '}
-                    {formatCurrency(
-                      primaryCurrency === 'CAD'
-                        ? convertUsdToCad(effective52High, effectiveFxRate)
-                        : effective52High,
-                      primaryCurrency,
-                    )}
-                  </span>
+              {effective52High > effective52Low && (
+                <div className="col-span-2 pt-1.5">
+                  <div className="tabular-nums flex justify-between gap-2 font-mono text-xs text-muted">
+                    <span>52W Low {formatMacroValue(effective52Low)}</span>
+                    <span>52W High {formatMacroValue(effective52High)}</span>
+                  </div>
+                  <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--motion-spatial-default)] motion-reduce:transition-none"
+                      style={{ width: `${w52Pct}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-[var(--border-subtle)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--motion-spatial-default)] motion-reduce:transition-none"
-                    style={{ width: `${w52Pct}%` }}
-                  />
+              )}
+            </div>
+          ) : (
+            <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[460px]">
+              <div className="col-span-2 sm:col-span-1">
+                <div className="text-xs text-muted">Today&apos;s Range</div>
+                <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
+                  {effectiveQuote && effectiveQuote.lowUsd > 0
+                    ? `${formatCurrency(
+                        primaryCurrency === 'CAD'
+                          ? convertUsdToCad(
+                              effectiveQuote.lowUsd,
+                              effectiveFxRate,
+                            )
+                          : effectiveQuote.lowUsd,
+                        primaryCurrency,
+                      )} – ${formatCurrency(
+                        primaryCurrency === 'CAD'
+                          ? convertUsdToCad(
+                              effectiveQuote.highUsd,
+                              effectiveFxRate,
+                            )
+                          : effectiveQuote.highUsd,
+                        primaryCurrency,
+                      )}`
+                    : '—'}
                 </div>
               </div>
-            )}
-          </div>
+              <div>
+                <div className="text-xs text-muted">Company Size</div>
+                <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
+                  {displayProfile.marketCapBillions > 0
+                    ? formatMarketCap(displayProfile.marketCapBillions)
+                    : '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted">Price / Earnings</div>
+                <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
+                  {displayProfile.peRatio !== null
+                    ? displayProfile.peRatio.toFixed(1)
+                    : '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted">Shares Traded</div>
+                <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
+                  {effectiveQuote?.volume
+                    ? formatVolume(effectiveQuote.volume)
+                    : '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted">Dividend Yield</div>
+                <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
+                  {displayProfile.dividendYield > 0
+                    ? `${displayProfile.dividendYield.toFixed(2)}%`
+                    : '0.00%'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted">Next Earnings</div>
+                <div className="mt-0.5 font-mono font-medium text-primary">
+                  {displayProfile.nextEarningsDate
+                    ? formatDateShort(displayProfile.nextEarningsDate)
+                    : '—'}
+                </div>
+              </div>
+
+              {effective52High > effective52Low && (
+                <div className="col-span-2 pt-1.5 sm:col-span-3">
+                  <div className="tabular-nums flex justify-between gap-2 font-mono text-xs text-muted">
+                    <span>
+                      52W Low{' '}
+                      {formatCurrency(
+                        primaryCurrency === 'CAD'
+                          ? convertUsdToCad(effective52Low, effectiveFxRate)
+                          : effective52Low,
+                        primaryCurrency,
+                      )}
+                    </span>
+                    <span>
+                      52W High{' '}
+                      {formatCurrency(
+                        primaryCurrency === 'CAD'
+                          ? convertUsdToCad(effective52High, effectiveFxRate)
+                          : effective52High,
+                        primaryCurrency,
+                      )}
+                    </span>
+                  </div>
+                  <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--motion-spatial-default)] motion-reduce:transition-none"
+                      style={{ width: `${w52Pct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {displayProfile.description && (
@@ -872,24 +996,38 @@ export const StockDetailPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <GlassSegmentedPill
           ariaLabel="Stock intelligence tabs"
-          options={[
-            { value: 'overview', label: 'Price Chart & Sentiment' },
-            {
-              value: 'news',
-              label: 'AI News & Headlines',
-              count: triageRecords.length + newsClusters.length,
-            },
-            {
-              value: 'sec-8k',
-              label: 'Major Filings (8-K)',
-              count: sec8kEvents.length,
-            },
-            {
-              value: 'smart-money',
-              label: 'Insiders & Big Funds',
-              count: smartMoneyTotal,
-            },
-          ]}
+          options={
+            isMacroSymbol
+              ? [
+                  { value: 'overview' as DetailTab, label: 'Price Chart' },
+                  {
+                    value: 'news' as DetailTab,
+                    label: 'Related News',
+                    count: triageRecords.length + newsClusters.length,
+                  },
+                ]
+              : [
+                  {
+                    value: 'overview' as DetailTab,
+                    label: 'Price Chart & Sentiment',
+                  },
+                  {
+                    value: 'news' as DetailTab,
+                    label: 'AI News & Headlines',
+                    count: triageRecords.length + newsClusters.length,
+                  },
+                  {
+                    value: 'sec-8k' as DetailTab,
+                    label: 'Major Filings (8-K)',
+                    count: sec8kEvents.length,
+                  },
+                  {
+                    value: 'smart-money' as DetailTab,
+                    label: 'Insiders & Big Funds',
+                    count: smartMoneyTotal,
+                  },
+                ]
+          }
           value={activeTab}
           onChange={setActiveTab}
         />
@@ -960,8 +1098,14 @@ export const StockDetailPage: React.FC = () => {
               onRetry={() => setHistoryReloadKey((k) => k + 1)}
             />
           )}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-            <div className="xl:col-span-2">
+          <div
+            className={
+              isMacroSymbol
+                ? 'grid grid-cols-1 gap-5'
+                : 'grid grid-cols-1 gap-5 xl:grid-cols-3'
+            }
+          >
+            <div className={isMacroSymbol ? '' : 'xl:col-span-2'}>
               <GlassVessel
                 readingWell
                 padding="sm"
@@ -969,7 +1113,9 @@ export const StockDetailPage: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-primary">
-                        Price History &amp; Major Events
+                        {isMacroSymbol
+                          ? 'Price History'
+                          : 'Price History & Major Events'}
                       </span>
                       <GlassBadge
                         size="xs"
@@ -977,7 +1123,7 @@ export const StockDetailPage: React.FC = () => {
                         value={history?.provenance ?? quoteProvenance}
                       />
                     </div>
-                    {catalystMarkers.length > 0 && (
+                    {!isMacroSymbol && catalystMarkers.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs text-secondary">
                           Key events:
@@ -1009,7 +1155,7 @@ export const StockDetailPage: React.FC = () => {
                   showSma50={showMovingAverages}
                   showSma200={showMovingAverages}
                   showDrawdowns={showDrawdowns}
-                  catalysts={catalystMarkers}
+                  catalysts={isMacroSymbol ? [] : catalystMarkers}
                   onSelectCatalyst={setSelectedCatalyst}
                   compareData={compareData}
                   compareSymbols={compareSymbols}
@@ -1019,69 +1165,73 @@ export const StockDetailPage: React.FC = () => {
               </GlassVessel>
             </div>
 
-            <div className="space-y-4">
-              <PositionCalculator
-                symbol={symbol}
-                priceUsd={effectivePriceUsd}
-                fxRate={effectiveFxRate}
-                primaryCurrency={primaryCurrency}
-              />
+            {!isMacroSymbol && (
+              <div className="space-y-4">
+                <PositionCalculator
+                  symbol={symbol}
+                  priceUsd={effectivePriceUsd}
+                  fxRate={effectiveFxRate}
+                  primaryCurrency={primaryCurrency}
+                />
 
-              {/* Recent Catalyst Bubbles Summary List */}
-              <GlassVessel
-                padding="sm"
-                readingWell
-                header={
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-primary">
-                      Recent Catalyst Events ({catalystMarkers.length})
-                    </span>
-                    <Radar className="h-3.5 w-3.5 text-accent" />
-                  </div>
-                }
-              >
-                {catalystMarkers.length === 0 ? (
-                  <p className="py-3 text-xs text-secondary">
-                    No SEC 8-K, Form 4 cluster buy, or critical news catalyst
-                    recorded in this window.
-                  </p>
-                ) : (
-                  <div className="max-h-60 space-y-2 overflow-y-auto">
-                    {catalystMarkers.slice(0, 6).map((cat) => (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setSelectedCatalyst(cat)}
-                        className="block w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-2.5 text-left text-xs transition-colors hover:border-[var(--accent)]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <GlassBadge
-                            size="xs"
-                            variant="severity"
-                            value={cat.severity}
-                          />
-                          <span className="font-mono text-xs text-muted">
-                            {formatDateShort(cat.date)}
-                          </span>
-                        </div>
-                        <div className="mt-1 line-clamp-2 font-medium text-primary">
-                          {cat.title}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </GlassVessel>
-            </div>
+                {/* Recent Catalyst Bubbles Summary List */}
+                <GlassVessel
+                  padding="sm"
+                  readingWell
+                  header={
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-primary">
+                        Recent Catalyst Events ({catalystMarkers.length})
+                      </span>
+                      <Radar className="h-3.5 w-3.5 text-accent" />
+                    </div>
+                  }
+                >
+                  {catalystMarkers.length === 0 ? (
+                    <p className="py-3 text-xs text-secondary">
+                      No SEC 8-K, Form 4 cluster buy, or critical news catalyst
+                      recorded in this window.
+                    </p>
+                  ) : (
+                    <div className="max-h-60 space-y-2 overflow-y-auto">
+                      {catalystMarkers.slice(0, 6).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setSelectedCatalyst(cat)}
+                          className="block w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-2.5 text-left text-xs transition-colors hover:border-[var(--accent)]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <GlassBadge
+                              size="xs"
+                              variant="severity"
+                              value={cat.severity}
+                            />
+                            <span className="font-mono text-xs text-muted">
+                              {formatDateShort(cat.date)}
+                            </span>
+                          </div>
+                          <div className="mt-1 line-clamp-2 font-medium text-primary">
+                            {cat.title}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </GlassVessel>
+              </div>
+            )}
           </div>
 
-          <SentimentPanel
-            symbol={symbol}
-            sentiment={sentiment}
-            primaryCurrency={primaryCurrency}
-            fxRate={effectiveFxRate}
-            isLoading={loadingSentiment}
-          />
+          {!isMacroSymbol && (
+            <SentimentPanel
+              symbol={symbol}
+              sentiment={sentiment}
+              primaryCurrency={primaryCurrency}
+              fxRate={effectiveFxRate}
+              isLoading={loadingSentiment}
+            />
+          )}
         </div>
       )}
 
@@ -1189,7 +1339,7 @@ export const StockDetailPage: React.FC = () => {
       )}
 
       {/* TAB 3: Real SEC Form 8-K Material Filings */}
-      {activeTab === 'sec-8k' && (
+      {!isMacroSymbol && activeTab === 'sec-8k' && (
         <GlassVessel
           readingWell
           header={
@@ -1258,7 +1408,7 @@ export const StockDetailPage: React.FC = () => {
       )}
 
       {/* TAB 4: Real SEC Form 4 Insiders & On-Demand 13F Institutional Holdings */}
-      {activeTab === 'smart-money' && (
+      {!isMacroSymbol && activeTab === 'smart-money' && (
         <div className="space-y-5">
           {/* 45-Day SEC 13F Lag Notice */}
           <GlassVessel padding="sm" tone="warn">
@@ -1299,7 +1449,7 @@ export const StockDetailPage: React.FC = () => {
         </div>
       )}
       {/* Entity & Executive Watch Vessel (mounted below chart for quick news matching context) */}
-      {totalEntitiesCount > 0 && (
+      {!isMacroSymbol && totalEntitiesCount > 0 && (
         <GlassVessel
           padding="sm"
           data-testid="entity-watch-vessel"

@@ -205,7 +205,7 @@ describe('Meridian V2 Frontend Core', () => {
       document
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute('content'),
-    ).toBe('#0F1115');
+    ).toBe('#000000');
 
     // Switch to System (OS prefers light -> resolves daylight)
     fireEvent.click(screen.getByRole('button', { name: /System Match OS/i }));
@@ -327,7 +327,7 @@ describe('Meridian V2 Frontend Core', () => {
       '1.3842 CAD',
     );
     expect(screen.getByTestId('gemini-quota-orb')).toBeInTheDocument();
-    expect(screen.getByTestId('server-pulse-orb')).toBeInTheDocument();
+    expect(screen.queryByTestId('server-pulse-orb')).toBeNull();
 
     // Open CommandPalette with Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });

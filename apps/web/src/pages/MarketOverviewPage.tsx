@@ -2,11 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  Activity,
-  ArrowUpRight,
-  Briefcase,
   Calendar,
-  Radar,
   RefreshCw,
   Search,
   Sparkles,
@@ -46,6 +42,9 @@ import {
 import { DualPrice } from '../components/common/DualPrice';
 import { Sparkline } from '../components/common/Sparkline';
 import { MarketOverviewSkeleton } from '../components/layout/Skeletons';
+import { OverviewLiveNewsCard } from '../components/overview/OverviewLiveNewsCard';
+import { OverviewMarketsStrip } from '../components/overview/OverviewMarketsStrip';
+import { OverviewPortfolioCard } from '../components/overview/OverviewPortfolioCard';
 import {
   onRealtimeStateSync,
   onRealtimeTriage,
@@ -65,7 +64,6 @@ import {
   formatDateShort,
   formatMarketCap,
   formatRelativeSeconds,
-  formatSignedDollar,
   formatSignedPercent,
 } from '../lib/format';
 
@@ -78,23 +76,9 @@ function computeDaysUntil(dateStr: string): number {
   return Math.max(0, diffDays);
 }
 
-function formatMacroPrice(quote: MacroQuote): string {
-  if (!Number.isFinite(quote.price) || quote.price <= 0) return '—';
-  if (quote.unit === '%') {
-    return `${quote.price.toFixed(2)}%`;
-  }
-  if (quote.category === 'crypto' || quote.price >= 1000) {
-    return quote.price.toLocaleString('en-US', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    });
-  }
-  return quote.price.toFixed(2);
-}
-
 export const MarketOverviewPage: React.FC = () => {
   const navigate = useNavigate();
-  const { primaryCurrency } = useTheme();
+  const { primaryCurrency, settings, updateSettings } = useTheme();
   const {
     quotesBySymbol,
     fx,
@@ -500,21 +484,8 @@ export const MarketOverviewPage: React.FC = () => {
     return <MarketOverviewSkeleton />;
   }
 
-  const portfolioValuePrimary = portfolio
-    ? primaryCurrency === 'CAD'
-      ? portfolio.totalMarketValueCad
-      : portfolio.totalMarketValueUsd
-    : 0;
-  const portfolioValueSecondary = portfolio
-    ? primaryCurrency === 'CAD'
-      ? portfolio.totalMarketValueUsd
-      : portfolio.totalMarketValueCad
-    : 0;
-  const portfolioDayDeltaPrimary = portfolio
-    ? primaryCurrency === 'CAD'
-      ? portfolio.totalDayChangeCad
-      : portfolio.totalDayChangeUsd
-    : 0;
+  const overviewBubbleCount = settings.overviewBubbleCount ?? 8;
+  const overviewBubbleSymbols = settings.overviewBubbleSymbols ?? [];
 
   return (
     <div className="space-y-6">
@@ -530,13 +501,12 @@ export const MarketOverviewPage: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-              Market Overview
+              Overview
             </h1>
             <GlassBadge variant="provenance" value={overviewProvenance} />
           </div>
           <p className="mt-0.5 text-xs text-secondary">
-            Live prices for top market leaders &amp; your tracked stocks • Dual
-            USD &amp; CAD display
+            Live markets, breaking news, and your portfolio in USD &amp; CAD
           </p>
         </div>
 
@@ -559,394 +529,65 @@ export const MarketOverviewPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Global Market Pulse Capsule Strip */}
-      <section aria-label="Global Macro Pulse Strip">
-        <GlassVessel
-          padding="sm"
-          header={
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-accent" aria-hidden="true" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                  Key Indexes, Rates &amp; Commodities
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="tabular-nums font-mono text-xs font-medium text-secondary">
-                  USD/CAD{' '}
-                  <strong className="text-primary">
-                    {effectiveFxRate.toFixed(4)}
-                  </strong>{' '}
-                  ({fx.source || 'BoC'})
-                </span>
-                <GlassBadge
-                  size="xs"
-                  variant="provenance"
-                  value={macroPulse?.provenance ?? overviewProvenance}
-                />
-              </div>
-            </div>
-          }
-        >
-          <div
-            data-testid="macro-pulse-strip"
-            className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1 pt-0.5"
-          >
-            {macroStripItems.map((item) => {
-              const isGain = item.changePct > 0.05;
-              const isLoss = item.changePct < -0.05;
-              return (
-                <div
-                  key={item.symbol}
-                  data-testid={`macro-pill-${item.symbol}`}
-                  className="flex min-w-[146px] shrink-0 flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-primary">
-                      {item.shortLabel ?? item.label}
-                    </span>
-                    <span className="font-mono text-xs text-muted">
-                      {item.symbol}
-                    </span>
-                  </div>
+      {/* 1. Clickable Top Markets Strip */}
+      <OverviewMarketsStrip
+        items={macroStripItems}
+        fxRate={effectiveFxRate}
+        fxSource={fx.source}
+        provenance={macroPulse?.provenance ?? overviewProvenance}
+        onSelectSymbol={(sym) => navigate(`/stock/${encodeURIComponent(sym)}`)}
+      />
 
-                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                    <span className="tabular-nums font-mono text-sm font-bold text-primary">
-                      {item.provenance === 'unavailable'
-                        ? 'Unavailable'
-                        : formatMacroPrice(item)}
-                    </span>
-                    {item.provenance !== 'unavailable' && (
-                      <span
-                        className={`tabular-nums font-mono text-xs font-semibold ${
-                          isGain
-                            ? 'text-gain-text'
-                            : isLoss
-                              ? 'text-loss-text'
-                              : 'text-secondary'
-                        }`}
-                      >
-                        {formatSignedPercent(item.changePct, { withArrow: true })}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </GlassVessel>
-      </section>
-
-      {/* Top Grid: Live AI Breaking News + Personal Portfolio Summary */}
+      {/* 2. Top Grid: Live News (max 2) + High-Level Portfolio Summary */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* AI Breaking News (7 cols) */}
-        <GlassVessel
+        <OverviewLiveNewsCard
           className="xl:col-span-7"
-          readingWell
-          header={
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Radar className="h-4 w-4 text-accent" aria-hidden="true" />
-                <h2 className="text-sm font-semibold text-primary">
-                  AI Breaking News Alerts
-                </h2>
-                <GlassBadge
-                  size="xs"
-                  variant="provenance"
-                  value={triageProvenance}
-                />
-              </div>
-              <GlassButton
-                size="xs"
-                variant="subtle"
-                rightIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
-                onClick={() => navigate('/news')}
-              >
-                Open News Radar
-              </GlassButton>
-            </div>
+          items={triageItems}
+          provenance={triageProvenance}
+          onViewAllNews={() => navigate('/news')}
+          onSelectTicker={(sym) =>
+            navigate(`/stock/${encodeURIComponent(sym)}`)
           }
-        >
-          {triageItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <GlassOrb
-                size="md"
-                tone="accent"
-                pulseBead="gain"
-                label="24/7"
-                sublabel="Live"
-              />
-              <p className="mt-3 text-xs font-medium text-primary">
-                Watching news headlines &amp; company announcements around the clock.
-              </p>
-              <p className="mt-1 text-xs text-secondary">
-                Important market stories are summarized here as soon as they break.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {triageItems.slice(0, 4).map((item) => {
-                const isPending = item.analysisStatus === 'pending';
-                return (
-                  <div
-                    key={item.id}
-                    data-testid={`overview-triage-card-${item.id}`}
-                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3.5 transition-colors hover:border-[var(--border-strong)]"
-                  >
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {isPending ? (
-                            <div className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-medium text-accent">
-                              <GlassOrb
-                                size="xs"
-                                sizePx={22}
-                                loading
-                                loadingLabel="Analyzing story..."
-                              />
-                              <span>Analyzing with Gemini...</span>
-                            </div>
-                          ) : (
-                            <>
-                              <GlassBadge
-                                size="xs"
-                                variant="severity"
-                                value={item.severity}
-                              />
-                              <GlassBadge
-                                size="xs"
-                                variant="impact"
-                                value={item.impactDirection}
-                              />
-                              <GlassBadge
-                                size="xs"
-                                variant="relevancy"
-                                value={item.relevancyScore}
-                              />
-                              {item.surpriseFactor &&
-                                item.surpriseFactor !== 'unknown' && (
-                                  <GlassBadge
-                                    size="xs"
-                                    variant="surprise"
-                                    value={item.surpriseFactor}
-                                  />
-                                )}
-                            </>
-                          )}
+        />
 
-                          {item.affectedTickers.map((sym) => (
-                            <button
-                              key={sym}
-                              type="button"
-                              onClick={() =>
-                                navigate(`/stock/${encodeURIComponent(sym)}`)
-                              }
-                              className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-0.5 font-mono text-xs font-bold text-accent hover:border-[var(--accent)]"
-                            >
-                              {sym}
-                            </button>
-                          ))}
-
-                          {item.matchedEntities.slice(0, 2).map((entity) => (
-                            <GlassBadge
-                              key={entity}
-                              size="xs"
-                              variant="entity"
-                              value={entity}
-                            />
-                          ))}
-                        </div>
-
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1.5 block text-sm font-semibold text-primary hover:text-accent"
-                        >
-                          {item.headline}
-                        </a>
-
-                        {item.whyItMatters && (
-                          <p className="mt-1 text-xs leading-relaxed text-secondary">
-                            {item.whyItMatters}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center justify-between gap-2 font-mono text-xs text-muted sm:block sm:text-right">
-                        <div>{item.source}</div>
-                        <div className="sm:mt-0.5">
-                          {formatRelativeSeconds(item.createdAt)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </GlassVessel>
-
-        {/* Personal Portfolio Health Orb & Summary Vessel (5 cols) */}
-        <GlassVessel
+        <OverviewPortfolioCard
           className="xl:col-span-5"
-          readingWell
-          header={
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Briefcase
-                  className="h-4 w-4 text-accent"
-                  aria-hidden="true"
-                />
-                <h2 className="text-sm font-semibold text-primary">
-                  Personal Portfolio &amp; Exposure
-                </h2>
-              </div>
-              <GlassButton
-                size="xs"
-                variant="subtle"
-                rightIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
-                onClick={() => navigate('/portfolio')}
-              >
-                Manage Holdings
-              </GlassButton>
-            </div>
-          }
-        >
-          <div className="flex flex-col items-center gap-4 sm:flex-row">
-            <GlassOrb
-              size="xl"
-              tone={
-                (portfolio?.totalDayChangePct ?? 0) >= 0 ? 'gain' : 'loss'
-              }
-              progress={
-                portfolio && portfolio.totalPositionsCount > 0 ? 100 : 18
-              }
-              pulseBead={
-                (portfolio?.totalDayChangePct ?? 0) >= 0 ? 'gain' : 'loss'
-              }
-              onClick={() => navigate('/portfolio')}
-              ariaLabel="Open Portfolio Tracker"
-              label={
-                portfolio && portfolio.totalPositionsCount > 0
-                  ? formatCurrency(portfolioValuePrimary, primaryCurrency, {
-                      compact: true,
-                    })
-                  : '$0.00'
-              }
-              sublabel={
-                portfolio && portfolio.totalPositionsCount > 0
-                  ? formatSignedPercent(portfolio.totalDayChangePct, {
-                      withArrow: true,
-                    })
-                  : '0 Holdings'
-              }
-            />
-
-            <div className="min-w-0 flex-1 space-y-2 text-center sm:text-start">
-              <div>
-                <div className="text-xs font-medium uppercase tracking-wider text-muted">
-                  Total Portfolio Value ({primaryCurrency} /{' '}
-                  {primaryCurrency === 'CAD' ? 'USD' : 'CAD'})
-                </div>
-                <div className="tabular-nums mt-0.5 font-mono text-lg font-bold text-primary">
-                  {formatCurrency(portfolioValuePrimary, primaryCurrency)}
-                  <span className="ms-2 text-xs font-normal text-secondary">
-                    (
-                    {formatCurrency(
-                      portfolioValueSecondary,
-                      primaryCurrency === 'CAD' ? 'USD' : 'CAD',
-                    )}
-                    )
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2">
-                  <div className="text-xs text-muted">Today&apos;s Change</div>
-                  <div
-                    className={`tabular-nums font-mono text-xs font-semibold ${
-                      portfolioDayDeltaPrimary >= 0
-                        ? 'text-gain-text'
-                        : 'text-loss-text'
-                    }`}
-                  >
-                    {formatSignedDollar(
-                      portfolioDayDeltaPrimary,
-                      primaryCurrency,
-                    )}{' '}
-                    (
-                    {formatSignedPercent(portfolio?.totalDayChangePct ?? 0, {
-                      withArrow: true,
-                    })}
-                    )
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2">
-                  <div className="text-xs text-muted">Total Profit / Loss</div>
-                  <div
-                    className={`tabular-nums font-mono text-xs font-semibold ${
-                      (portfolio?.totalUnrealizedGainPct ?? 0) >= 0
-                        ? 'text-gain-text'
-                        : 'text-loss-text'
-                    }`}
-                  >
-                    {formatSignedPercent(
-                      portfolio?.totalUnrealizedGainPct ?? 0,
-                      { withArrow: true },
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {portfolio && portfolio.positions.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  {portfolio.positions.slice(0, 5).map((pos) => (
-                    <button
-                      key={pos.position.symbol}
-                      type="button"
-                      onClick={() =>
-                        navigate(
-                          `/stock/${encodeURIComponent(pos.position.symbol)}`,
-                        )
-                      }
-                      className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-medium text-primary hover:border-[var(--accent)]"
-                    >
-                      {pos.position.symbol} · {pos.weightPct.toFixed(0)}%
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-secondary">
-                  Add shares you own in USD or CAD to track profit/loss and highlight
-                  news matching your stocks.
-                </p>
-              )}
-            </div>
-          </div>
-        </GlassVessel>
+          portfolio={portfolio}
+          primaryCurrency={primaryCurrency}
+          onOpenPortfolio={() => navigate('/portfolio')}
+        />
       </div>
 
-      {/* 3. Interactive Market Size & Move Map */}
+      {/* 3. Interactive Market Map (Customizable 1-10 Bubbles) */}
       <section aria-label="Interactive Market Cap Bubble Map">
         <BubbleMarketMap
           items={bubbleMarketItems}
           mode={bubbleMode}
           onModeChange={setBubbleMode}
+          maxBubbles={overviewBubbleCount}
+          onMaxBubblesChange={(count) => {
+            const clamped = Math.min(10, Math.max(1, Math.round(count)));
+            updateSettings({
+              overviewBubbleCount: clamped,
+              overviewBubbleSymbols: overviewBubbleSymbols.slice(0, clamped),
+            });
+          }}
+          pinnedSymbols={overviewBubbleSymbols}
+          onPinnedSymbolsChange={(symbols) =>
+            updateSettings({ overviewBubbleSymbols: symbols })
+          }
           primaryCurrency={primaryCurrency}
           fxRate={effectiveFxRate}
           watchlistSymbols={Array.from(watchlistSymbolsSet)}
           onSelect={(item) =>
             navigate(`/stock/${encodeURIComponent(item.symbol)}`)
           }
-          title="Market Size & Move Map"
-          subtitle="Bigger circles show larger companies • Hover or tap any stock for USD & CAD prices"
+          title="Market Map"
+          subtitle="Size reflects market cap • Tap any stock for live chart & news"
         />
       </section>
 
-      {/* 4. Upcoming Earnings & Macro Event Countdown Orbs */}
+      {/* 4. Upcoming Events */}
       <section aria-label="Earnings and Macro Event Countdown Calendar">
         <GlassVessel
           padding="md"
@@ -958,12 +599,11 @@ export const MarketOverviewPage: React.FC = () => {
                   aria-hidden="true"
                 />
                 <h2 className="text-sm font-semibold text-primary">
-                  Upcoming Earnings &amp; Macro Countdown Orbs
+                  Upcoming Events
                 </h2>
               </div>
               <span className="text-xs text-secondary">
-                FOMC • US CPI • Non-Farm Payrolls • Bank of Canada • Tracked
-                Earnings
+                FOMC • CPI • Jobs • BoC • Earnings
               </span>
             </div>
           }

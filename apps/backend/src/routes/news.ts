@@ -5,10 +5,17 @@ import {
   type Response,
 } from 'express';
 import { z } from 'zod';
-import { normalizeTickerSymbol } from '@meridian/shared';
+import {
+  normalizeTickerSymbol,
+  type AnalystConsensusSummary,
+  type DataProvenance,
+  type SentimentResponse,
+  type StockNewsFeedResponse,
+} from '@meridian/shared';
 import type { NewsService } from '../types/container.js';
 import type { NewsServiceExtended } from '../pipelines/news/service.js';
 import { clusterArticles } from '../pipelines/news/dedup.js';
+import { fetchFmpAnalystConsensus } from '../adapters/market/fmpAnalyst.js';
 
 const sentimentEnum = z.enum(['bullish', 'neutral', 'bearish']);
 const impactTagEnum = z.enum([
@@ -59,6 +66,12 @@ const newsFeedQuerySchema = z.object({
 const countsQuerySchema = z.object({
   since: z.string().trim().optional(),
   ticker: z.string().trim().min(1).max(20).optional(),
+});
+
+const stockNewsQuerySchema = z.object({
+  symbol: z.string().trim().min(1).max(20).optional(),
+  symbols: z.string().trim().min(1).max(400).optional(),
+  limit: optionalInt(1, 100),
 });
 
 function getSingleQueryParam(value: unknown): string | undefined {
@@ -227,6 +240,134 @@ export function createNewsRouter(
   // Mount BOTH /api/news/sentiment/:symbol (V2 frontend) and /api/sentiment/:symbol
   router.get('/news/sentiment/:symbol', handleSentimentRequest);
   router.get('/sentiment/:symbol', handleSentimentRequest);
+
+  // GET /api/news/stock -> StockNewsFeedResponse (registered before /news/:id)
+  router.get(
+    '/news/stock',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = stockNewsQuerySchema.safeParse({
+          symbol: getSingleQueryParam(req.query.symbol),
+          symbols: getSingleQueryParam(req.query.symbols),
+          limit: getSingleQueryParam(req.query.limit),
+        });
+
+        if (!parsed.success) {
+          res.status(400).json({
+            error: 'Invalid stock news query parameters',
+            details: parsed.error.flatten().fieldErrors,
+          });
+          return;
+        }
+
+        const limit = parsed.data.limit ?? 40;
+        const requestedSymbols: string[] = [];
+
+        if (parsed.data.symbol) {
+          const norm = normalizeTickerSymbol(parsed.data.symbol);
+          if (norm) requestedSymbols.push(norm);
+        } else if (parsed.data.symbols) {
+          const parts = parsed.data.symbols
+            .split(',')
+            .map((s) => normalizeTickerSymbol(s))
+            .filter((s) => s.length > 0 && s.length <= 20);
+          requestedSymbols.push(...Array.from(new Set(parts)).slice(0, 50));
+        }
+
+        const singleSymbol =
+          requestedSymbols.length === 1 ? requestedSymbols[0] : null;
+        const symbolSet = new Set(requestedSymbols);
+
+        const feedPromise = newsService.getGlobalFeed({
+          ticker: singleSymbol ?? undefined,
+          limit: singleSymbol ? Math.min(limit * 2, 100) : 100,
+          offset: 0,
+        });
+
+        const [feedRes, sentimentRes, analystRes] = await Promise.allSettled([
+          feedPromise,
+          singleSymbol
+            ? newsService.getSentiment(singleSymbol)
+            : Promise.resolve<SentimentResponse | null>(null),
+          singleSymbol
+            ? fetchFmpAnalystConsensus(singleSymbol, process.env.FMP_API_KEY)
+            : Promise.resolve<AnalystConsensusSummary | null>(null),
+        ]);
+
+        if (feedRes.status === 'rejected') {
+          throw feedRes.reason;
+        }
+
+        const rawFeed = feedRes.value;
+        const strictClusters = rawFeed.clusters
+          .filter((cluster) => {
+            const clusterTickers = (cluster.tickers ?? []).map((t) =>
+              normalizeTickerSymbol(t),
+            );
+            if (clusterTickers.length === 0) return false;
+            if (symbolSet.size === 0) return true;
+            return clusterTickers.some((t) => symbolSet.has(t));
+          })
+          .slice(0, limit);
+
+        let sentiment: SentimentResponse | null = null;
+        if (sentimentRes.status === 'fulfilled') {
+          sentiment = sentimentRes.value;
+        } else if (singleSymbol) {
+          console.warn(
+            `[news/stock] Sentiment lookup failed for ${singleSymbol}:`,
+            sentimentRes.reason instanceof Error
+              ? sentimentRes.reason.message
+              : sentimentRes.reason,
+          );
+        }
+
+        let analystConsensus: AnalystConsensusSummary | null = null;
+        if (analystRes.status === 'fulfilled') {
+          analystConsensus = analystRes.value;
+        } else if (singleSymbol) {
+          console.warn(
+            `[news/stock] Analyst consensus lookup failed for ${singleSymbol}:`,
+            analystRes.reason instanceof Error
+              ? analystRes.reason.message
+              : analystRes.reason,
+          );
+        }
+
+        const rawProvenance =
+          'provenance' in rawFeed ? rawFeed.provenance : undefined;
+        const provenance: DataProvenance =
+          rawProvenance === 'live' ||
+          rawProvenance === 'cached' ||
+          rawProvenance === 'unavailable'
+            ? rawProvenance
+            : strictClusters.length > 0
+              ? 'live'
+              : 'unavailable';
+        const updatedAt = rawFeed.updatedAt ?? new Date().toISOString();
+        const rawAsOf = 'asOf' in rawFeed ? rawFeed.asOf : undefined;
+        const asOf =
+          typeof rawAsOf === 'string' && rawAsOf.length > 0
+            ? rawAsOf
+            : updatedAt;
+
+        const payload: StockNewsFeedResponse = {
+          symbol: singleSymbol,
+          symbols: requestedSymbols,
+          clusters: strictClusters,
+          sentiment,
+          analystConsensus,
+          provenance,
+          asOf,
+          updatedAt,
+        };
+
+        res.json(payload);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   // GET /api/news/:id -> { article, cluster }
   router.get(

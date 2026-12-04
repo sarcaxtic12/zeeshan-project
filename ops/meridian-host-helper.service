@@ -1,0 +1,22 @@
+[Unit]
+Description=Meridian Host Control Helper (Scoped Root Socket for Fan & Power Ops)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=meridian-host
+RuntimeDirectoryMode=0755
+Environment=MERIDIAN_HOST_HELPER_SOCKET=/run/meridian-host/control.sock
+Environment=MERIDIAN_HOST_HELPER_GROUP=__MERIDIAN_GROUP__
+ExecStart=__NODE_BIN__ __MERIDIAN_DIR__/ops/meridian-host-helper.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=40M
+CPUQuota=10%
+PrivateTmp=true
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

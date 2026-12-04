@@ -14,13 +14,13 @@ import {
 } from 'lucide-react';
 import type {
   CatalystType,
-  CriticalSeverity,
   DataProvenance,
   ImpactTag,
   NewsCluster,
   NewsFeedResponse,
   NewsTriageRecord,
   SentimentLabel,
+  StockNewsFeedResponse,
   TriageFeedbackAction,
   TriageFeedResponse,
 } from '@meridian/shared';
@@ -47,6 +47,7 @@ import {
   formatSignedPercent,
 } from '../lib/format';
 
+type NewsViewMode = 'radar' | 'stocks';
 type SignalFilter = 'ALL' | 'CRITICAL' | 'HIGH_PLUS' | 'TRACKED_ONLY';
 type CatalystFilter =
   | 'ALL'
@@ -85,6 +86,15 @@ export const NewsPage: React.FC = () => {
     useLiveQuotes();
   const { symbols: watchlistSymbols } = useWatchlist();
 
+  const viewMode: NewsViewMode =
+    searchParams.get('view') === 'stocks' ? 'stocks' : 'radar';
+
+  const handleViewModeChange = (nextView: NewsViewMode) => {
+    const copy = new URLSearchParams(searchParams);
+    copy.set('view', nextView);
+    setSearchParams(copy, { replace: true });
+  };
+
   const [triageItems, setTriageItems] = useState<NewsTriageRecord[]>([]);
   const [triageProvenance, setTriageProvenance] =
     useState<DataProvenance>('live');
@@ -93,6 +103,27 @@ export const NewsPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+
+  // Stock News tab state
+  const [selectedStockSymbol, setSelectedStockSymbol] = useState<string>(
+    () => (searchParams.get('ticker') ?? '').trim().toUpperCase(),
+  );
+  const [stockSearchInput, setStockSearchInput] = useState<string>(
+    () => (searchParams.get('ticker') ?? '').trim().toUpperCase(),
+  );
+  const [stockFeed, setStockFeed] = useState<StockNewsFeedResponse | null>(
+    null,
+  );
+  const [isStockLoading, setIsStockLoading] = useState<boolean>(false);
+  const [stockErrorMsg, setStockErrorMsg] = useState<string | null>(null);
+  const [stockSourceFilter, setStockSourceFilter] = useState<string>('all');
+  const [stockSentimentFilter, setStockSentimentFilter] = useState<
+    SentimentLabel | 'all'
+  >('all');
+  const [stockImpactFilter, setStockImpactFilter] = useState<
+    ImpactTag | 'all'
+  >('all');
+  const [stockTimeWindow, setStockTimeWindow] = useState<string>('all');
 
   const [signalFilter, setSignalFilter] = useState<SignalFilter>('ALL');
   const [catalystFilter, setCatalystFilter] = useState<CatalystFilter>('ALL');
@@ -206,6 +237,42 @@ export const NewsPage: React.FC = () => {
   useEffect(() => {
     void loadRadarAndFeed();
   }, [loadRadarAndFeed]);
+
+  const loadStockNews = useCallback(async () => {
+    setIsStockLoading(true);
+    setStockErrorMsg(null);
+    try {
+      const qs = new URLSearchParams({ limit: '50' });
+      const cleanSymbol = selectedStockSymbol.trim().toUpperCase();
+      if (cleanSymbol) {
+        qs.set('symbol', cleanSymbol);
+      } else if (watchlistSymbols.length > 0) {
+        qs.set(
+          'symbols',
+          watchlistSymbols.map((s) => s.toUpperCase()).join(','),
+        );
+      }
+
+      const data = await apiGet<StockNewsFeedResponse>(
+        `/api/news/stock?${qs.toString()}`,
+      );
+      setStockFeed(data);
+    } catch (err) {
+      setStockErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load company news right now.',
+      );
+    } finally {
+      setIsStockLoading(false);
+    }
+  }, [selectedStockSymbol, watchlistSymbols]);
+
+  useEffect(() => {
+    if (viewMode === 'stocks') {
+      void loadStockNews();
+    }
+  }, [viewMode, loadStockNews]);
 
   // Subscribe directly to live WebSocket triage_pending -> triage_complete, news & Discord state_sync
   useEffect(() => {
@@ -395,99 +462,195 @@ export const NewsPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               <Radar className="h-5 w-5 text-accent" aria-hidden="true" />
               <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-                News Radar &amp; Live Alerts
+                News
               </h1>
-              <GlassBadge variant="provenance" value={triageProvenance} />
-              {pendingCount > 0 && (
+              <GlassBadge
+                variant="provenance"
+                value={
+                  viewMode === 'stocks'
+                    ? (stockFeed?.provenance ?? 'live')
+                    : triageProvenance
+                }
+              />
+              {viewMode === 'radar' && pendingCount > 0 && (
                 <GlassBadge size="xs" tone="accent" pulse>
                   {pendingCount} Analyzing Live
                 </GlassBadge>
               )}
-              {criticalCount > 0 && (
+              {viewMode === 'radar' && criticalCount > 0 && (
                 <GlassBadge size="xs" variant="severity" value="CRITICAL">
                   {criticalCount} Urgent
                 </GlassBadge>
               )}
             </div>
             <p className="mt-1 text-xs text-secondary">
-              Breaking news &amp; filings • Stories about stocks you own or
-              watch appear first
+              {viewMode === 'stocks'
+                ? 'Company-specific stories, investor mood, and analyst consensus'
+                : 'Breaking news & filings • Stories about stocks you own or watch appear first'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={tickerFilter}
-                onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
-                placeholder="Ticker (e.g. NVDA)"
-                aria-label="Filter news by ticker"
-                className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
-              />
-            </div>
+            <GlassSegmentedPill
+              size="sm"
+              ariaLabel="News view mode"
+              options={[
+                { value: 'radar', label: 'Radar News' },
+                { value: 'stocks', label: 'Stock News' },
+              ]}
+              value={viewMode}
+              onChange={handleViewModeChange}
+            />
+
+            {viewMode === 'radar' && (
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={tickerFilter}
+                  onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
+                  placeholder="Ticker (e.g. NVDA)"
+                  aria-label="Filter news by ticker"
+                  className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
+                />
+              </div>
+            )}
 
             <GlassButton
               size="sm"
               variant="subtle"
               leftIcon={
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 ${
+                    (viewMode === 'stocks' ? isStockLoading : isLoading)
+                      ? 'animate-spin'
+                      : ''
+                  }`}
                 />
               }
-              onClick={() => void loadRadarAndFeed()}
+              onClick={() =>
+                viewMode === 'stocks'
+                  ? void loadStockNews()
+                  : void loadRadarAndFeed()
+              }
             >
               Refresh
             </GlassButton>
           </div>
         </div>
 
-        {/* Signal Level & Catalyst Category Selectors */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
-          <GlassSegmentedPill
-            size="sm"
-            ariaLabel="Critical signal filter"
-            options={[
-              { value: 'ALL', label: 'All Stories' },
-              { value: 'CRITICAL', label: 'Urgent Only' },
-              { value: 'HIGH_PLUS', label: 'High & Urgent' },
-              { value: 'TRACKED_ONLY', label: 'My Stocks Only' },
-            ]}
-            value={signalFilter}
-            onChange={setSignalFilter}
-          />
+        {/* Radar News: Signal Level & Catalyst Category Selectors */}
+        {viewMode === 'radar' && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+            <GlassSegmentedPill
+              size="sm"
+              ariaLabel="Critical signal filter"
+              options={[
+                { value: 'ALL', label: 'All Stories' },
+                { value: 'CRITICAL', label: 'Urgent Only' },
+                { value: 'HIGH_PLUS', label: 'High & Urgent' },
+                { value: 'TRACKED_ONLY', label: 'My Stocks Only' },
+              ]}
+              value={signalFilter}
+              onChange={setSignalFilter}
+            />
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'ALL', label: 'All Topics' },
-                { id: 'executive_conduct', label: 'Leadership' },
-                { id: 'sec_8k_material', label: 'Company Filings' },
-                { id: 'price_anomaly', label: 'Big Price Move' },
-                { id: 'supply_chain', label: 'Supply Chain' },
-                { id: 'macro_shock', label: 'Economy' },
-                { id: 'RAW_FEED', label: 'Verified Raw Feed' },
-              ] as const
-            ).map((cat) => {
-              const active = catalystFilter === cat.id;
-              return (
-                <GlassButton
-                  key={cat.id}
-                  size="sm"
-                  variant={active ? 'primary' : 'subtle'}
-                  active={active}
-                  onClick={() => setCatalystFilter(cat.id)}
-                >
-                  {cat.label}
-                </GlassButton>
-              );
-            })}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: 'All Topics' },
+                  { id: 'executive_conduct', label: 'Leadership' },
+                  { id: 'sec_8k_material', label: 'Company Filings' },
+                  { id: 'price_anomaly', label: 'Big Price Move' },
+                  { id: 'supply_chain', label: 'Supply Chain' },
+                  { id: 'macro_shock', label: 'Economy' },
+                  { id: 'RAW_FEED', label: 'Verified Raw Feed' },
+                ] as const
+              ).map((cat) => {
+                const active = catalystFilter === cat.id;
+                return (
+                  <GlassButton
+                    key={cat.id}
+                    size="sm"
+                    variant={active ? 'primary' : 'subtle'}
+                    active={active}
+                    onClick={() => setCatalystFilter(cat.id)}
+                  >
+                    {cat.label}
+                  </GlassButton>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Stock News: Watchlist Ticker Pill Bar + Ticker Search */}
+        {viewMode === 'stocks' && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <GlassButton
+                size="sm"
+                variant={selectedStockSymbol === '' ? 'primary' : 'subtle'}
+                active={selectedStockSymbol === ''}
+                onClick={() => {
+                  setSelectedStockSymbol('');
+                  setStockSearchInput('');
+                }}
+              >
+                All Tracked
+              </GlassButton>
+              {watchlistSymbols.map((sym) => {
+                const upper = sym.toUpperCase();
+                const active = selectedStockSymbol === upper;
+                return (
+                  <GlassButton
+                    key={upper}
+                    size="sm"
+                    variant={active ? 'primary' : 'subtle'}
+                    active={active}
+                    onClick={() => {
+                      setSelectedStockSymbol(upper);
+                      setStockSearchInput(upper);
+                    }}
+                  >
+                    {upper}
+                  </GlassButton>
+                );
+              })}
+            </div>
+
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSelectedStockSymbol(stockSearchInput.trim().toUpperCase());
+              }}
+            >
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={stockSearchInput}
+                  onChange={(e) =>
+                    setStockSearchInput(e.target.value.toUpperCase())
+                  }
+                  placeholder="Lookup ticker (e.g. NVDA)"
+                  aria-label="Lookup stock news by ticker"
+                  className="h-9 w-48 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-52"
+                />
+              </div>
+              <GlassButton size="sm" variant="primary" type="submit">
+                Go
+              </GlassButton>
+            </form>
+          </div>
+        )}
       </GlassVessel>
 
       {feedbackNotice && (
@@ -506,15 +669,261 @@ export const NewsPage: React.FC = () => {
         </div>
       )}
 
-      {errorMsg && (
+      {viewMode === 'radar' && errorMsg && (
         <InlineError
           message={errorMsg}
           onRetry={() => void loadRadarAndFeed()}
         />
       )}
 
+      {viewMode === 'stocks' && stockErrorMsg && (
+        <InlineError
+          message={stockErrorMsg}
+          onRetry={() => void loadStockNews()}
+        />
+      )}
+
+      {/* Stock News View */}
+      {viewMode === 'stocks' && (
+        <>
+          {selectedStockSymbol && (
+            <GlassVessel
+              padding="md"
+              header={
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-semibold text-primary">
+                      Analyst &amp; Investor Sentiment — {selectedStockSymbol}
+                    </h2>
+                  </div>
+                  <GlassButton
+                    size="xs"
+                    variant="subtle"
+                    onClick={() =>
+                      navigate(
+                        `/stock/${encodeURIComponent(selectedStockSymbol)}`,
+                      )
+                    }
+                  >
+                    Open {selectedStockSymbol} Page
+                  </GlassButton>
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* Investor Mood */}
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-primary">
+                      Investor Mood
+                    </h3>
+                    <GlassBadge
+                      size="xs"
+                      variant="provenance"
+                      value={stockFeed?.sentiment?.provenance ?? 'unavailable'}
+                    />
+                  </div>
+
+                  {stockFeed?.sentiment ? (
+                    <div className="mt-3 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <GlassBadge
+                          size="sm"
+                          tone={
+                            stockFeed.sentiment.overallLabel === 'bullish'
+                              ? 'gain'
+                              : stockFeed.sentiment.overallLabel === 'bearish'
+                                ? 'loss'
+                                : 'neutral'
+                          }
+                        >
+                          {stockFeed.sentiment.overallLabel === 'bullish'
+                            ? 'Bullish'
+                            : stockFeed.sentiment.overallLabel === 'bearish'
+                              ? 'Bearish'
+                              : 'Neutral'}
+                        </GlassBadge>
+                        <span className="font-mono text-sm font-semibold text-primary tabular-nums">
+                          Score:{' '}
+                          {stockFeed.sentiment.overallScore >= 0 ? '+' : ''}
+                          {Math.round(stockFeed.sentiment.overallScore)}
+                        </span>
+                        <span className="text-xs text-secondary tabular-nums">
+                          {stockFeed.sentiment.mentionCount24h} mentions (24h)
+                        </span>
+                      </div>
+
+                      {stockFeed.sentiment.breakdown.length > 0 && (
+                        <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+                          {stockFeed.sentiment.breakdown.map((src) => (
+                            <div
+                              key={src.source}
+                              className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <span className="font-medium text-primary">
+                                {src.source}
+                              </span>
+                              <div className="flex items-center gap-2 font-mono text-secondary tabular-nums">
+                                <span className="text-gain-text">
+                                  {Math.round(src.bullishPct)}% Bull
+                                </span>
+                                <span>{Math.round(src.neutralPct)}% Neut</span>
+                                <span className="text-loss-text">
+                                  {Math.round(src.bearishPct)}% Bear
+                                </span>
+                                <span className="text-muted">
+                                  ({src.mentionCount})
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-secondary">
+                      Investor mood data is unavailable for {selectedStockSymbol}{' '}
+                      right now.
+                    </p>
+                  )}
+                </div>
+
+                {/* Analyst Consensus */}
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-primary">
+                      Analyst Consensus
+                    </h3>
+                    <GlassBadge
+                      size="xs"
+                      variant="provenance"
+                      value={
+                        stockFeed?.analystConsensus?.provenance ?? 'unavailable'
+                      }
+                    />
+                  </div>
+
+                  {stockFeed?.analystConsensus &&
+                  stockFeed.analystConsensus.provenance !== 'unavailable' ? (
+                    <div className="mt-3 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {stockFeed.analystConsensus.ratingLabel && (
+                          <GlassBadge size="sm" tone="accent">
+                            {stockFeed.analystConsensus.ratingLabel}
+                          </GlassBadge>
+                        )}
+                        <span className="text-xs text-secondary tabular-nums">
+                          {stockFeed.analystConsensus.totalAnalysts}{' '}
+                          {stockFeed.analystConsensus.totalAnalysts === 1
+                            ? 'analyst'
+                            : 'analysts'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2.5 py-2">
+                          <div className="text-xs text-secondary">Buy</div>
+                          <div className="font-mono text-sm font-semibold text-gain-text tabular-nums">
+                            {stockFeed.analystConsensus.strongBuy +
+                              stockFeed.analystConsensus.buy}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2.5 py-2">
+                          <div className="text-xs text-secondary">Hold</div>
+                          <div className="font-mono text-sm font-semibold text-primary tabular-nums">
+                            {stockFeed.analystConsensus.hold}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2.5 py-2">
+                          <div className="text-xs text-secondary">Sell</div>
+                          <div className="font-mono text-sm font-semibold text-loss-text tabular-nums">
+                            {stockFeed.analystConsensus.sell +
+                              stockFeed.analystConsensus.strongSell}
+                          </div>
+                        </div>
+                      </div>
+
+                      {stockFeed.analystConsensus.targetPriceUsd !== null && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs">
+                          <span className="text-secondary">
+                            Consensus Target
+                          </span>
+                          <span className="font-mono font-semibold text-primary tabular-nums">
+                            {formatCurrency(
+                              stockFeed.analystConsensus.targetPriceUsd,
+                              'USD',
+                            )}
+                            {stockFeed.analystConsensus.targetLowUsd !== null &&
+                              stockFeed.analystConsensus.targetHighUsd !==
+                                null && (
+                                <span className="ms-2 font-normal text-muted">
+                                  (
+                                  {formatCurrency(
+                                    stockFeed.analystConsensus.targetLowUsd,
+                                    'USD',
+                                  )}{' '}
+                                  –{' '}
+                                  {formatCurrency(
+                                    stockFeed.analystConsensus.targetHighUsd,
+                                    'USD',
+                                  )}
+                                  )
+                                </span>
+                              )}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-secondary">
+                      Add free FMP_API_KEY in .env for structured Wall Street
+                      consensus
+                    </p>
+                  )}
+                </div>
+              </div>
+            </GlassVessel>
+          )}
+
+          <NewsFeed
+            clusters={stockFeed?.clusters ?? []}
+            activeSymbol={selectedStockSymbol || undefined}
+            pendingNewCount={0}
+            onLoadPendingNew={() => void loadStockNews()}
+            selectedSource={stockSourceFilter}
+            selectedSentiment={stockSentimentFilter}
+            selectedImpactTag={stockImpactFilter}
+            selectedTimeWindow={stockTimeWindow}
+            onFilterChange={(next) => {
+              if (next.source !== undefined) setStockSourceFilter(next.source);
+              if (next.sentiment !== undefined) {
+                setStockSentimentFilter(next.sentiment);
+              }
+              if (next.impactTag !== undefined) {
+                setStockImpactFilter(next.impactTag);
+              }
+              if (next.timeWindow !== undefined) {
+                setStockTimeWindow(next.timeWindow);
+              }
+            }}
+            onSelectTicker={(sym) =>
+              navigate(`/stock/${encodeURIComponent(sym)}`)
+            }
+            highlightedArticleId={highlightedArticleId}
+            onClearHighlight={() => {
+              if (searchParams.has('article')) {
+                const copy = new URLSearchParams(searchParams);
+                copy.delete('article');
+                setSearchParams(copy, { replace: true });
+              }
+            }}
+            isLoading={isStockLoading}
+          />
+        </>
+      )}
+
       {/* Live AI Analysis & Scored Stories */}
-      {catalystFilter !== 'RAW_FEED' && (
+      {viewMode === 'radar' && catalystFilter !== 'RAW_FEED' && (
         <GlassVessel
           readingWell
           header={
@@ -786,7 +1195,7 @@ export const NewsPage: React.FC = () => {
       )}
 
       {/* Verified Multi-Source RSS & Filing Raw Feed — only rendered under Verified Raw Feed */}
-      {catalystFilter === 'RAW_FEED' && (
+      {viewMode === 'radar' && catalystFilter === 'RAW_FEED' && (
         <NewsFeed
           clusters={clusters}
         activeSymbol={tickerFilter.trim() || undefined}

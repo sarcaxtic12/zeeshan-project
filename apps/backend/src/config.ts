@@ -39,6 +39,7 @@ export interface AppConfig {
   activityLogRetentionDays: number;
   secUserAgent: string;
   finnhubApiKey?: string;
+  fmpApiKey?: string;
   gemini: {
     apiKey?: string;
     triageModel: string;
@@ -56,6 +57,7 @@ export interface AppConfig {
   };
   providers: {
     finnhubApiKey?: string;
+    fmpApiKey?: string;
     secEdgarUserAgent: string;
   };
 }
@@ -126,6 +128,7 @@ export function loadConfig(): AppConfig {
     optionalEnv('SEC_EDGAR_USER_AGENT') ??
     'MeridianPersonalServer/2.0 (contact@meridian-research.example)';
   const finnhubApiKey = optionalEnv('FINNHUB_API_KEY');
+  const fmpApiKey = optionalEnv('FMP_API_KEY');
 
   return {
     repoRoot: REPO_ROOT,
@@ -150,6 +153,7 @@ export function loadConfig(): AppConfig {
     ),
     secUserAgent,
     finnhubApiKey,
+    fmpApiKey,
     gemini: {
       apiKey: optionalEnv('GEMINI_API_KEY'),
       triageModel,
@@ -170,6 +174,7 @@ export function loadConfig(): AppConfig {
     },
     providers: {
       finnhubApiKey,
+      fmpApiKey,
       secEdgarUserAgent: secUserAgent,
     },
   };

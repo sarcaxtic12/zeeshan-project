@@ -205,3 +205,31 @@ export interface SentimentResponse {
   asOf: string;
   updatedAt: string;
 }
+
+export interface AnalystConsensusSummary {
+  symbol: string;
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+  totalAnalysts: number;
+  ratingLabel: string | null;
+  targetPriceUsd: number | null;
+  targetHighUsd: number | null;
+  targetLowUsd: number | null;
+  source: string;
+  provenance: DataProvenance;
+  asOf: string;
+}
+
+export interface StockNewsFeedResponse {
+  symbol: string | null;
+  symbols: string[];
+  clusters: NewsCluster[];
+  sentiment: SentimentResponse | null;
+  analystConsensus: AnalystConsensusSummary | null;
+  provenance: DataProvenance;
+  asOf: string;
+  updatedAt: string;
+}

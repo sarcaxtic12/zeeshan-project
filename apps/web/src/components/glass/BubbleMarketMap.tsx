@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { GlassBadge } from './GlassBadge';
+import { GlassButton } from './GlassButton';
 import {
   GlassSegmentedPill,
   type GlassSegmentOption,
@@ -50,6 +52,10 @@ export interface BubbleMarketMapProps {
   onSelect?: (item: BubbleMarketItem) => void;
   selectedSymbol?: string | null;
   watchlistSymbols?: readonly string[];
+  maxBubbles?: number;
+  onMaxBubblesChange?: (count: number) => void;
+  pinnedSymbols?: readonly string[];
+  onPinnedSymbolsChange?: (symbols: string[]) => void;
   primaryCurrency?: 'USD' | 'CAD';
   fxRate?: number;
   title?: React.ReactNode;
@@ -344,6 +350,10 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
   onSelect,
   selectedSymbol = null,
   watchlistSymbols,
+  maxBubbles,
+  onMaxBubblesChange,
+  pinnedSymbols,
+  onPinnedSymbolsChange,
   primaryCurrency = 'USD',
   fxRate = 1.38,
   title = 'Market Field',
@@ -356,6 +366,7 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
   const activeMode = controlledMode ?? internalMode;
 
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const fieldRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>(
     {
@@ -403,16 +414,92 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
     return new Set(watchlistSymbols.map((s) => s.toUpperCase()));
   }, [watchlistSymbols]);
 
+  const effectiveMaxBubbles =
+    maxBubbles !== undefined || onMaxBubblesChange !== undefined
+      ? clamp(Math.round(maxBubbles ?? 10), 1, 10)
+      : null;
+
+  const normalizedPinned = useMemo(
+    () => (pinnedSymbols ?? []).map((s) => s.toUpperCase()),
+    [pinnedSymbols],
+  );
+
+  const pinnedSet = useMemo(
+    () => new Set(normalizedPinned),
+    [normalizedPinned],
+  );
+
   const filteredItems = useMemo(() => {
-    if (activeMode !== 'watchlist') return items;
-    const matches = items.filter(
-      (item) =>
-        item.isWatchlist ||
-        item.isPortfolio ||
-        (watchlistSet && watchlistSet.has(item.symbol.toUpperCase())),
-    );
-    return matches.length > 0 ? matches : items;
-  }, [activeMode, items, watchlistSet]);
+    let base: readonly BubbleMarketItem[] = items;
+    if (activeMode === 'watchlist') {
+      const matches = items.filter(
+        (item) =>
+          item.isWatchlist ||
+          item.isPortfolio ||
+          (watchlistSet && watchlistSet.has(item.symbol.toUpperCase())),
+      );
+      base = matches.length > 0 ? matches : items;
+    }
+
+    if (effectiveMaxBubbles === null) {
+      return base;
+    }
+
+    const bySymbol = new Map<string, BubbleMarketItem>();
+    for (const item of base) {
+      bySymbol.set(item.symbol.toUpperCase(), item);
+    }
+
+    const selected: BubbleMarketItem[] = [];
+    const seen = new Set<string>();
+
+    // Prioritize pinned symbols first
+    for (const sym of normalizedPinned) {
+      const match = bySymbol.get(sym);
+      if (match && !seen.has(sym)) {
+        selected.push(match);
+        seen.add(sym);
+        if (selected.length >= effectiveMaxBubbles) break;
+      }
+    }
+
+    // Fill remaining slots by largest market cap
+    if (selected.length < effectiveMaxBubbles) {
+      const remaining = [...base]
+        .filter((item) => !seen.has(item.symbol.toUpperCase()))
+        .sort((a, b) => {
+          const capDiff =
+            (b.marketCapBillions || 0) - (a.marketCapBillions || 0);
+          if (Math.abs(capDiff) > 1e-6) return capDiff;
+          return a.symbol.localeCompare(b.symbol);
+        });
+      for (const item of remaining) {
+        selected.push(item);
+        if (selected.length >= effectiveMaxBubbles) break;
+      }
+    }
+
+    return selected;
+  }, [activeMode, effectiveMaxBubbles, items, normalizedPinned, watchlistSet]);
+
+  const pickerCandidates = useMemo(() => {
+    return [...items].sort((a, b) => {
+      const capDiff = (b.marketCapBillions || 0) - (a.marketCapBillions || 0);
+      if (Math.abs(capDiff) > 1e-6) return capDiff;
+      return a.symbol.localeCompare(b.symbol);
+    });
+  }, [items]);
+
+  const handleTogglePin = (symbol: string) => {
+    if (!onPinnedSymbolsChange) return;
+    const upper = symbol.toUpperCase();
+    const limit = effectiveMaxBubbles ?? 10;
+    if (pinnedSet.has(upper)) {
+      onPinnedSymbolsChange(normalizedPinned.filter((s) => s !== upper));
+    } else if (normalizedPinned.length < limit) {
+      onPinnedSymbolsChange([...normalizedPinned, upper]);
+    }
+  };
 
   const packedNodes = useMemo(
     () =>
@@ -495,7 +582,59 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onMaxBubblesChange && effectiveMaxBubbles !== null && (
+              <div
+                data-testid="bubble-count-control"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-1.5 py-0.5"
+              >
+                <button
+                  type="button"
+                  aria-label="Decrease bubble count"
+                  disabled={effectiveMaxBubbles <= 1}
+                  onClick={() =>
+                    onMaxBubblesChange(clamp(effectiveMaxBubbles - 1, 1, 10))
+                  }
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-secondary transition-colors hover:bg-[var(--surface-hover)] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <span className="tabular-nums min-w-[54px] text-center font-mono text-xs font-semibold text-primary">
+                  {effectiveMaxBubbles}{' '}
+                  {effectiveMaxBubbles === 1 ? 'Bubble' : 'Bubbles'}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Increase bubble count"
+                  disabled={effectiveMaxBubbles >= 10}
+                  onClick={() =>
+                    onMaxBubblesChange(clamp(effectiveMaxBubbles + 1, 1, 10))
+                  }
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-secondary transition-colors hover:bg-[var(--surface-hover)] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {onPinnedSymbolsChange && (
+              <GlassButton
+                size="xs"
+                variant="subtle"
+                active={pickerOpen || normalizedPinned.length > 0}
+                data-testid="bubble-pick-stocks-toggle"
+                leftIcon={
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                }
+                onClick={() => setPickerOpen((prev) => !prev)}
+              >
+                Pick Stocks
+                {normalizedPinned.length > 0
+                  ? ` (${normalizedPinned.length})`
+                  : ''}
+              </GlassButton>
+            )}
+
             <GlassSegmentedPill
               ariaLabel="Bubble map grouping mode"
               data-testid="bubble-map-mode-selector"
@@ -533,6 +672,67 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
         ) : undefined
       }
     >
+      {pickerOpen && onPinnedSymbolsChange && (
+        <div
+          data-testid="bubble-pick-stocks-panel"
+          className="mb-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-primary">
+              Pin up to {effectiveMaxBubbles ?? 10} stocks (
+              {normalizedPinned.length}/{effectiveMaxBubbles ?? 10} pinned)
+            </span>
+            <div className="flex items-center gap-2">
+              {normalizedPinned.length > 0 && (
+                <GlassButton
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => onPinnedSymbolsChange([])}
+                >
+                  Reset
+                </GlassButton>
+              )}
+              <GlassButton
+                size="xs"
+                shape="circle"
+                variant="subtle"
+                aria-label="Close stock picker"
+                onClick={() => setPickerOpen(false)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </GlassButton>
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+            {pickerCandidates.map((candidate) => {
+              const upper = candidate.symbol.toUpperCase();
+              const isPinned = pinnedSet.has(upper);
+              const atLimit =
+                !isPinned &&
+                normalizedPinned.length >= (effectiveMaxBubbles ?? 10);
+              return (
+                <button
+                  key={upper}
+                  type="button"
+                  disabled={atLimit}
+                  onClick={() => handleTogglePin(upper)}
+                  aria-pressed={isPinned}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    isPinned
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-accent'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-primary hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  {isPinned && <Check className="h-3 w-3" aria-hidden="true" />}
+                  <span>{upper}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div
         ref={fieldRef}
         data-testid="bubble-market-field"

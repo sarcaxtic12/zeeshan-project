@@ -163,12 +163,36 @@ function asyncHandler(
 }
 
 const settingsPatchSchema = z.object({
-  theme: z.enum(['daylight', 'twilight', 'oled', 'system']).optional(),
+  theme: z
+    .enum([
+      'daylight',
+      'sand',
+      'twilight',
+      'midnight',
+      'emerald',
+      'obsidian',
+      'oled',
+      'system',
+    ])
+    .optional(),
   glassQuality: z.enum(['auto', 'ultra', 'balanced', 'reduced']).optional(),
   contrastLevel: z.enum(['standard', 'high']).optional(),
   colorblindPalette: z.enum(['default', 'blue_orange']).optional(),
   density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
   reducedMotionOverride: z.boolean().optional(),
+  alwaysBlackSystemBars: z.boolean().optional(),
+  overviewBubbleCount: z.number().int().min(1).max(10).optional(),
+  overviewBubbleSymbols: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(20)
+        .regex(/^[A-Za-z0-9.^_-]+$/),
+    )
+    .max(10)
+    .optional(),
   primaryCurrency: z.enum(['USD', 'CAD']).optional(),
   defaultChartRange: z
     .enum(['1D', '5D', '1M', '6M', 'YTD', '1Y', '5Y', 'MAX'])

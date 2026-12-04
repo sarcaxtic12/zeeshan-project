@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Dual WCAG 2.2 AA & APCA (Lc) Contrast Gate for Meridian V2 tokens.
- * Verifies every foreground/background semantic color pair across Light, Dark,
- * OLED, High-Contrast, and Colorblind-Safe (Blue/Orange) modes.
+ * Verifies every foreground/background semantic color pair across all 7 themes
+ * (Daylight, Sand, Twilight, Midnight, Emerald, Obsidian, OLED) and their
+ * High-Contrast and Colorblind-Safe (Blue/Orange) modes.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,11 @@ function readJson(fileName) {
 
 const primitive = readJson('primitive.tokens.json');
 const semanticLight = readJson('semantic.light.tokens.json');
+const semanticSand = readJson('semantic.sand.tokens.json');
 const semanticDark = readJson('semantic.dark.tokens.json');
+const semanticMidnight = readJson('semantic.midnight.tokens.json');
+const semanticEmerald = readJson('semantic.emerald.tokens.json');
+const semanticObsidian = readJson('semantic.obsidian.tokens.json');
 const semanticOled = readJson('semantic.oled.tokens.json');
 const semanticHc = readJson('semantic.high-contrast.tokens.json');
 const semanticCvd = readJson('semantic.cvd.tokens.json');
@@ -50,42 +55,54 @@ function flatten(obj, prefix = '') {
   return out;
 }
 
-const modes = {
-  light: flatten(semanticLight),
-  dark: flatten(semanticDark),
+const baseThemes = {
+  daylight: flatten(semanticLight),
+  sand: flatten(semanticSand),
+  twilight: flatten(semanticDark),
+  midnight: flatten(semanticMidnight),
+  emerald: flatten(semanticEmerald),
+  obsidian: flatten(semanticObsidian),
   oled: { ...flatten(semanticDark), ...flatten(semanticOled) },
-  light_hc: {
-    ...flatten(semanticLight),
-    'border.subtle': resolveColor(semanticHc.light.borderSubtle),
-    'border.strong': resolveColor(semanticHc.light.borderStrong),
-    'text.secondary': resolveColor(semanticHc.light.textSecondary),
-    'text.muted': resolveColor(semanticHc.light.textMuted),
-  },
-  dark_hc: {
-    ...flatten(semanticDark),
-    'border.subtle': resolveColor(semanticHc.dark.borderSubtle),
-    'border.strong': resolveColor(semanticHc.dark.borderStrong),
-    'text.secondary': resolveColor(semanticHc.dark.textSecondary),
-    'text.muted': resolveColor(semanticHc.dark.textMuted),
-  },
-  light_cvd: {
-    ...flatten(semanticLight),
-    'financial.gain': resolveColor(semanticCvd.light.gain),
-    'financial.gainText': resolveColor(semanticCvd.light.gainText),
-    'financial.gainSoft': resolveColor(semanticCvd.light.gainSoft),
-    'financial.loss': resolveColor(semanticCvd.light.loss),
-    'financial.lossText': resolveColor(semanticCvd.light.lossText),
-    'financial.lossSoft': resolveColor(semanticCvd.light.lossSoft),
-  },
-  dark_cvd: {
-    ...flatten(semanticDark),
-    'financial.gain': resolveColor(semanticCvd.dark.gain),
-    'financial.gainText': resolveColor(semanticCvd.dark.gainText),
-    'financial.gainSoft': resolveColor(semanticCvd.dark.gainSoft),
-    'financial.loss': resolveColor(semanticCvd.dark.loss),
-    'financial.lossText': resolveColor(semanticCvd.dark.lossText),
-    'financial.lossSoft': resolveColor(semanticCvd.dark.lossSoft),
-  },
+};
+
+function withHc(base, hcSection) {
+  return {
+    ...base,
+    'border.subtle': resolveColor(hcSection.borderSubtle),
+    'border.strong': resolveColor(hcSection.borderStrong),
+    'text.secondary': resolveColor(hcSection.textSecondary),
+    'text.muted': resolveColor(hcSection.textMuted),
+  };
+}
+
+function withCvd(base, cvdSection) {
+  return {
+    ...base,
+    'financial.gain': resolveColor(cvdSection.gain),
+    'financial.gainText': resolveColor(cvdSection.gainText),
+    'financial.gainSoft': resolveColor(cvdSection.gainSoft),
+    'financial.loss': resolveColor(cvdSection.loss),
+    'financial.lossText': resolveColor(cvdSection.lossText),
+    'financial.lossSoft': resolveColor(cvdSection.lossSoft),
+  };
+}
+
+const modes = {
+  ...baseThemes,
+  daylight_hc: withHc(baseThemes.daylight, semanticHc.light),
+  sand_hc: withHc(baseThemes.sand, semanticHc.light),
+  twilight_hc: withHc(baseThemes.twilight, semanticHc.dark),
+  midnight_hc: withHc(baseThemes.midnight, semanticHc.dark),
+  emerald_hc: withHc(baseThemes.emerald, semanticHc.dark),
+  obsidian_hc: withHc(baseThemes.obsidian, semanticHc.dark),
+  oled_hc: withHc(baseThemes.oled, semanticHc.dark),
+  daylight_cvd: withCvd(baseThemes.daylight, semanticCvd.light),
+  sand_cvd: withCvd(baseThemes.sand, semanticCvd.light),
+  twilight_cvd: withCvd(baseThemes.twilight, semanticCvd.dark),
+  midnight_cvd: withCvd(baseThemes.midnight, semanticCvd.dark),
+  emerald_cvd: withCvd(baseThemes.emerald, semanticCvd.dark),
+  obsidian_cvd: withCvd(baseThemes.obsidian, semanticCvd.dark),
+  oled_cvd: withCvd(baseThemes.oled, semanticCvd.dark),
 };
 
 const PAIRS = [

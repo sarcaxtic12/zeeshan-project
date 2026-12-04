@@ -1,6 +1,7 @@
 import type {
   ActivityEventType,
   AdminActivityLogsResponse,
+  AdminHostHealthResponse,
   AdminUsersResponse,
   AlertEvent,
   AlertRule,
@@ -18,6 +19,7 @@ import type {
   CurrencyCode,
   CustomWatchTopic,
   DataProvenance,
+  FanSpeedLevel,
   FundProfile,
   FundsListResponse,
   GeminiQuotaStatus,
@@ -1331,6 +1333,51 @@ export function getAdminActivityLogs(
   );
 }
 
+export async function getAdminHostHealth(
+  options?: ApiGetOptions,
+): Promise<AdminHostHealthResponse> {
+  return apiGet<AdminHostHealthResponse>('/api/admin/server/health', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export async function setAdminFanSpeed(
+  level: FanSpeedLevel,
+): Promise<{ ok: boolean; message: string; appliedLevel?: string }> {
+  return apiPost('/api/admin/server/fan', { level });
+}
+
+export async function triggerAdminBackup(): Promise<{
+  ok: boolean;
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+}> {
+  return apiPost('/api/admin/server/backup');
+}
+
+export async function restartMeridianService(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  return apiPost('/api/admin/server/restart-meridian', { confirm: 'RESTART' });
+}
+
+export async function rebootHostServer(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  return apiPost('/api/admin/server/reboot', { confirm: 'REBOOT' });
+}
+
+export async function shutdownHostServer(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  return apiPost('/api/admin/server/shutdown', { confirm: 'SHUTDOWN' });
+}
+
 export const api = {
   getHealth,
   getServerHealth,
@@ -1388,5 +1435,11 @@ export const api = {
   forceLogoutAdminUser,
   deleteAdminUser,
   getAdminActivityLogs,
+  getAdminHostHealth,
+  setAdminFanSpeed,
+  triggerAdminBackup,
+  restartMeridianService,
+  rebootHostServer,
+  shutdownHostServer,
   purgeClientCaches,
 };

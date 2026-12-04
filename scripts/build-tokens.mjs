@@ -23,7 +23,11 @@ function readJson(fileName) {
 
 const primitive = readJson('primitive.tokens.json');
 const semanticLight = readJson('semantic.light.tokens.json');
+const semanticSand = readJson('semantic.sand.tokens.json');
 const semanticDark = readJson('semantic.dark.tokens.json');
+const semanticMidnight = readJson('semantic.midnight.tokens.json');
+const semanticEmerald = readJson('semantic.emerald.tokens.json');
+const semanticObsidian = readJson('semantic.obsidian.tokens.json');
 const semanticOled = readJson('semantic.oled.tokens.json');
 const semanticHc = readJson('semantic.high-contrast.tokens.json');
 const semanticCvd = readJson('semantic.cvd.tokens.json');
@@ -96,7 +100,11 @@ function resolveColorMap(obj, prefix = '') {
 }
 
 const lightColors = resolveColorMap(semanticLight);
+const sandColors = resolveColorMap(semanticSand);
 const darkColors = resolveColorMap(semanticDark);
+const midnightColors = resolveColorMap(semanticMidnight);
+const emeraldColors = resolveColorMap(semanticEmerald);
+const obsidianColors = resolveColorMap(semanticObsidian);
 const oledColors = resolveColorMap(semanticOled);
 const hcLightColors = resolveColorMap(semanticHc.light);
 const hcDarkColors = resolveColorMap(semanticHc.dark);
@@ -256,11 +264,47 @@ ${emitColorBlock(":root, [data-theme='daylight'], [data-theme='light']", lightCo
   '--chart-area-opacity: 0.10;',
 ])}
 
+${emitColorBlock("[data-theme='sand']", sandColors, false, [
+  '--hairline-border: rgba(25, 20, 14, 0.08);',
+  '--hairline-border-hover: rgba(25, 20, 14, 0.14);',
+  '--control-toolbar-bg: rgba(254, 252, 249, 0.88);',
+  '--scrim-bg: rgba(25, 20, 14, 0.45);',
+  '--chart-grid: rgba(25, 20, 14, 0.08);',
+  '--chart-area-opacity: 0.10;',
+])}
+
 ${emitColorBlock("[data-theme='twilight'], [data-theme='dark']", darkColors, true, [
   '--hairline-border: rgba(255, 255, 255, 0.08);',
   '--hairline-border-hover: rgba(255, 255, 255, 0.13);',
   '--control-toolbar-bg: rgba(27, 31, 39, 0.88);',
   '--scrim-bg: rgba(0, 0, 0, 0.62);',
+  '--chart-grid: rgba(255, 255, 255, 0.08);',
+  '--chart-area-opacity: 0.15;',
+])}
+
+${emitColorBlock("[data-theme='midnight']", midnightColors, true, [
+  '--hairline-border: rgba(255, 255, 255, 0.08);',
+  '--hairline-border-hover: rgba(255, 255, 255, 0.14);',
+  '--control-toolbar-bg: rgba(24, 31, 46, 0.88);',
+  '--scrim-bg: rgba(0, 0, 0, 0.64);',
+  '--chart-grid: rgba(255, 255, 255, 0.08);',
+  '--chart-area-opacity: 0.15;',
+])}
+
+${emitColorBlock("[data-theme='emerald']", emeraldColors, true, [
+  '--hairline-border: rgba(255, 255, 255, 0.08);',
+  '--hairline-border-hover: rgba(255, 255, 255, 0.14);',
+  '--control-toolbar-bg: rgba(22, 35, 33, 0.88);',
+  '--scrim-bg: rgba(0, 0, 0, 0.64);',
+  '--chart-grid: rgba(255, 255, 255, 0.08);',
+  '--chart-area-opacity: 0.15;',
+])}
+
+${emitColorBlock("[data-theme='obsidian']", obsidianColors, true, [
+  '--hairline-border: rgba(255, 255, 255, 0.08);',
+  '--hairline-border-hover: rgba(255, 255, 255, 0.14);',
+  '--control-toolbar-bg: rgba(34, 31, 28, 0.88);',
+  '--scrim-bg: rgba(0, 0, 0, 0.64);',
   '--chart-grid: rgba(255, 255, 255, 0.08);',
   '--chart-area-opacity: 0.15;',
 ])}
@@ -274,26 +318,26 @@ ${emitColorBlock("[data-theme='oled']", { ...darkColors, ...oledColors }, true, 
   '--chart-area-opacity: 0.18;',
 ])}
 
-${emitColorBlock("[data-contrast='high']:is(:root, [data-theme='daylight'], [data-theme='light'])", hcLightColors, false, [
+${emitColorBlock("[data-contrast='high']:is(:root, [data-theme='daylight'], [data-theme='light'], [data-theme='sand'])", hcLightColors, false, [
   '--hairline-border: #737B88;',
   '--hairline-border-hover: #111318;',
   '--control-toolbar-bg: #FFFFFF;',
 ])}
 
-${emitColorBlock("[data-contrast='high']:is([data-theme='twilight'], [data-theme='dark'], [data-theme='oled'])", hcDarkColors, true, [
+${emitColorBlock("[data-contrast='high']:is([data-theme='twilight'], [data-theme='dark'], [data-theme='midnight'], [data-theme='emerald'], [data-theme='obsidian'], [data-theme='oled'])", hcDarkColors, true, [
   '--hairline-border: #6B7280;',
   '--hairline-border-hover: #B4BBC6;',
   '--control-toolbar-bg: #15181E;',
 ])}
 
 @media (prefers-contrast: more) {
-  :root, [data-theme='daylight'], [data-theme='light'] {
+  :root, [data-theme='daylight'], [data-theme='light'], [data-theme='sand'] {
     --border-subtle: ${hcLightColors.borderSubtle.hex};
     --border-strong: ${hcLightColors.borderStrong.hex};
     --hairline-border: ${hcLightColors.borderSubtle.hex};
     --control-toolbar-bg: #FFFFFF;
   }
-  [data-theme='twilight'], [data-theme='dark'], [data-theme='oled'] {
+  [data-theme='twilight'], [data-theme='dark'], [data-theme='midnight'], [data-theme='emerald'], [data-theme='obsidian'], [data-theme='oled'] {
     --border-subtle: ${hcDarkColors.borderSubtle.hex};
     --border-strong: ${hcDarkColors.borderStrong.hex};
     --hairline-border: ${hcDarkColors.borderSubtle.hex};
@@ -301,47 +345,47 @@ ${emitColorBlock("[data-contrast='high']:is([data-theme='twilight'], [data-theme
   }
 }
 
-${emitColorBlock("[data-palette='blue_orange']:is(:root, [data-theme='daylight'], [data-theme='light'])", cvdLightColors, false)}
+${emitColorBlock("[data-palette='blue_orange']:is(:root, [data-theme='daylight'], [data-theme='light'], [data-theme='sand'])", cvdLightColors, false)}
 
-${emitColorBlock("[data-palette='blue_orange']:is([data-theme='twilight'], [data-theme='dark'], [data-theme='oled'])", cvdDarkColors, true)}
+${emitColorBlock("[data-palette='blue_orange']:is([data-theme='twilight'], [data-theme='dark'], [data-theme='midnight'], [data-theme='emerald'], [data-theme='obsidian'], [data-theme='oled'])", cvdDarkColors, true)}
 `;
 
 const cssOutPath = path.join(REPO_ROOT, 'apps', 'web', 'src', 'styles', 'tokens.generated.css');
 fs.mkdirSync(path.dirname(cssOutPath), { recursive: true });
 fs.writeFileSync(cssOutPath, generatedCss, 'utf8');
 
+function emitSurfaceHexEntry(name, colors) {
+  return [
+    `  ${name}: {`,
+    `    canvas: '${colors['surface.canvas'].hex}',`,
+    `    card: '${colors['surface.default'].hex}',`,
+    `    lowest: '${colors['surface.lowest'].hex}',`,
+    `    low: '${colors['surface.low'].hex}',`,
+    `    high: '${colors['surface.high'].hex}',`,
+    `    highest: '${colors['surface.highest'].hex}',`,
+    `  },`,
+  ].join('\n');
+}
+
 const tsOut = `/* AUTO-GENERATED by scripts/build-tokens.mjs from tokens/*.tokens.json — DO NOT EDIT DIRECTLY */
 export const THEME_META_COLORS = {
   daylight: '${lightColors['surface.canvas'].hex}',
+  sand: '${sandColors['surface.canvas'].hex}',
   twilight: '${darkColors['surface.canvas'].hex}',
+  midnight: '${midnightColors['surface.canvas'].hex}',
+  emerald: '${emeraldColors['surface.canvas'].hex}',
+  obsidian: '${obsidianColors['surface.canvas'].hex}',
   oled: '${oledColors['surface.canvas'].hex}',
 } as const;
 
 export const TOKEN_SURFACE_HEX = {
-  daylight: {
-    canvas: '${lightColors['surface.canvas'].hex}',
-    card: '${lightColors['surface.default'].hex}',
-    lowest: '${lightColors['surface.lowest'].hex}',
-    low: '${lightColors['surface.low'].hex}',
-    high: '${lightColors['surface.high'].hex}',
-    highest: '${lightColors['surface.highest'].hex}',
-  },
-  twilight: {
-    canvas: '${darkColors['surface.canvas'].hex}',
-    card: '${darkColors['surface.default'].hex}',
-    lowest: '${darkColors['surface.lowest'].hex}',
-    low: '${darkColors['surface.low'].hex}',
-    high: '${darkColors['surface.high'].hex}',
-    highest: '${darkColors['surface.highest'].hex}',
-  },
-  oled: {
-    canvas: '${oledColors['surface.canvas'].hex}',
-    card: '${oledColors['surface.default'].hex}',
-    lowest: '${oledColors['surface.lowest'].hex}',
-    low: '${oledColors['surface.low'].hex}',
-    high: '${oledColors['surface.high'].hex}',
-    highest: '${oledColors['surface.highest'].hex}',
-  },
+${emitSurfaceHexEntry('daylight', lightColors)}
+${emitSurfaceHexEntry('sand', sandColors)}
+${emitSurfaceHexEntry('twilight', darkColors)}
+${emitSurfaceHexEntry('midnight', midnightColors)}
+${emitSurfaceHexEntry('emerald', emeraldColors)}
+${emitSurfaceHexEntry('obsidian', obsidianColors)}
+${emitSurfaceHexEntry('oled', oledColors)}
 } as const;
 
 export const DESIGN_RADII_PX = {

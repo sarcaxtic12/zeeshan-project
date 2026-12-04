@@ -14,7 +14,7 @@
     />
     <meta
       name="theme-color"
-      content="#0F1115"
+      content="#000000"
       media="(prefers-color-scheme: dark)"
     />
     <meta
@@ -44,9 +44,17 @@
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches;
             resolved = prefersDark ? 'twilight' : 'daylight';
-          } else if (stored === 'oled') {
-            resolved = 'oled';
-          } else if (stored === 'twilight' || stored === 'dark') {
+          } else if (
+            stored === 'sand' ||
+            stored === 'twilight' ||
+            stored === 'midnight' ||
+            stored === 'emerald' ||
+            stored === 'obsidian' ||
+            stored === 'oled' ||
+            stored === 'daylight'
+          ) {
+            resolved = stored;
+          } else if (stored === 'dark') {
             resolved = 'twilight';
           } else {
             resolved = 'daylight';
@@ -57,8 +65,14 @@
           var densityRaw = localStorage.getItem('meridian:density');
           var density = densityRaw === 'compact' || densityRaw === 'spacious' ? densityRaw : 'comfortable';
           var reducedMotion = localStorage.getItem('meridian:reducedMotion') === 'true';
+          var alwaysBlack = localStorage.getItem('meridian:alwaysBlackSystemBars') === 'true';
 
-          var isDark = resolved === 'twilight' || resolved === 'oled';
+          var isDark =
+            resolved === 'twilight' ||
+            resolved === 'midnight' ||
+            resolved === 'emerald' ||
+            resolved === 'obsidian' ||
+            resolved === 'oled';
           var root = document.documentElement;
           root.setAttribute('data-theme', resolved);
           root.setAttribute('data-contrast', contrast);
@@ -71,14 +85,20 @@
 
           var metaColors = {
             daylight: '#F7F8FA',
+            sand: '#F6F2EA',
             twilight: '#0F1115',
+            midnight: '#0A101D',
+            emerald: '#091412',
+            obsidian: '#12100E',
             oled: '#000000'
           };
           var resolvedBg = metaColors[resolved] || '#F7F8FA';
+          var useBlackBars = isDark || alwaysBlack;
+          var systemBarColor = useBlackBars ? '#000000' : resolvedBg;
           root.style.backgroundColor = resolvedBg;
           var metas = document.querySelectorAll('meta[name="theme-color"]');
           for (var i = 0; i < metas.length; i++) {
-            metas[i].setAttribute('content', resolvedBg);
+            metas[i].setAttribute('content', systemBarColor);
           }
           var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
           if (colorSchemeMeta) {
@@ -90,7 +110,7 @@
           if (appleStatus) {
             appleStatus.setAttribute(
               'content',
-              isDark ? 'black-translucent' : 'default',
+              useBlackBars ? 'black-translucent' : 'default',
             );
           }
           if (typeof requestAnimationFrame === 'function') {

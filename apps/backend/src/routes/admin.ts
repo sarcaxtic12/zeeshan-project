@@ -1,17 +1,38 @@
+import path from 'node:path';
 import {
   Router,
   type NextFunction,
   type Request,
   type Response,
 } from 'express';
+import { z } from 'zod';
 import type {
   ActivityEventType,
   AdminActivityLogsResponse,
+  AdminHostHealthResponse,
   AdminUsersResponse,
+  ServerHealthMetrics,
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
+import type { HostHealthService } from '../services/hostHealthService.js';
 import type { StorageAdapter } from '../types/container.js';
 import { getRequestClientIp } from '../utils/security.js';
+
+const fanSpeedSchema = z.object({
+  level: z.enum(['auto', 'off', 'low', 'medium', 'high']),
+});
+
+const restartSchema = z.object({
+  confirm: z.literal('RESTART'),
+});
+
+const rebootSchema = z.object({
+  confirm: z.literal('REBOOT'),
+});
+
+const shutdownSchema = z.object({
+  confirm: z.literal('SHUTDOWN'),
+});
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
@@ -47,11 +68,21 @@ export interface AdminRouterDeps {
   storage: StorageAdapter;
   config: AppConfig;
   realtimeHub?: { disconnectUser(userId: string): number };
+  hostHealth?: HostHealthService;
+  getServerHealth?: () => Promise<ServerHealthMetrics>;
+  onBackupCreated?: (info: { filename: string; sizeBytes: number }) => Promise<unknown>;
 }
 
 export function createAdminRouter(deps: AdminRouterDeps): Router {
   const router = Router();
-  const { storage, config, realtimeHub } = deps;
+  const {
+    storage,
+    config,
+    realtimeHub,
+    hostHealth,
+    getServerHealth,
+    onBackupCreated,
+  } = deps;
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -277,6 +308,195 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         maxRows: config.activityLogMaxRows,
       };
       res.json(payload);
+    }),
+  );
+
+  // GET /api/admin/server/health — Live host hardware, services, processes & Meridian health
+  router.get(
+    '/server/health',
+    asyncHandler(async (_req, res) => {
+      if (!hostHealth || !getServerHealth) {
+        res.status(503).json({
+          error: 'Host health monitoring is not initialized.',
+          code: 'HOST_HEALTH_UNAVAILABLE',
+        });
+        return;
+      }
+
+      const [appMetrics, hostSnap, svcData, topProcesses, capabilities] =
+        await Promise.all([
+          getServerHealth(),
+          hostHealth.collectHardwareSnapshot(),
+          hostHealth.collectServices(),
+          hostHealth.collectTopProcesses(15),
+          hostHealth.checkCapabilities(),
+        ]);
+
+      const payload: AdminHostHealthResponse = {
+        app: appMetrics,
+        host: hostSnap,
+        averages24h: hostHealth.getAverages24h(),
+        services: svcData.services,
+        runningServicesCount: svcData.runningServicesCount,
+        topProcesses,
+        capabilities,
+        checkedAt: new Date().toISOString(),
+      };
+      res.json(payload);
+    }),
+  );
+
+  // POST /api/admin/server/fan — Dell fan speed control via sandboxed host helper
+  router.post(
+    '/server/fan',
+    asyncHandler(async (req, res) => {
+      const parsed = fanSpeedSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid fan level. Allowed: auto, off, low, medium, high.',
+          code: 'INVALID_FAN_LEVEL',
+        });
+        return;
+      }
+      if (!hostHealth) {
+        res.status(503).json({
+          error: 'Host control service is not available.',
+          code: 'HOST_CONTROL_UNAVAILABLE',
+        });
+        return;
+      }
+      const result = await hostHealth.executeHostControl({
+        action: 'fan',
+        level: parsed.data.level,
+      });
+      recordAdminActivitySafe(
+        storage,
+        req,
+        'admin_fan_speed',
+        result.ok ? 200 : 503,
+        { level: parsed.data.level, ok: result.ok },
+      );
+      res.status(result.ok ? 200 : 503).json(result);
+    }),
+  );
+
+  // POST /api/admin/server/backup — Admin-only SQLite hot backup
+  router.post(
+    '/server/backup',
+    asyncHandler(async (req, res) => {
+      const backup = await storage.createHotBackup();
+      const filename = path.basename(backup.filePath);
+      if (onBackupCreated) {
+        void onBackupCreated({ filename, sizeBytes: backup.sizeBytes }).catch(
+          () => {},
+        );
+      }
+      recordAdminActivitySafe(storage, req, 'admin_backup', 200, {
+        filename,
+        sizeBytes: backup.sizeBytes,
+      });
+      res.json({
+        ok: true,
+        filename,
+        path: backup.filePath,
+        sizeBytes: backup.sizeBytes,
+        createdAt: backup.createdAt,
+      });
+    }),
+  );
+
+  // POST /api/admin/server/restart-meridian
+  router.post(
+    '/server/restart-meridian',
+    asyncHandler(async (req, res) => {
+      const parsed = restartSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Confirmation string "RESTART" is required.',
+          code: 'CONFIRMATION_REQUIRED',
+        });
+        return;
+      }
+      if (!hostHealth) {
+        res.status(503).json({
+          error: 'Host control service is not available.',
+          code: 'HOST_CONTROL_UNAVAILABLE',
+        });
+        return;
+      }
+      const result = await hostHealth.executeHostControl({
+        action: 'restart_meridian',
+      });
+      recordAdminActivitySafe(
+        storage,
+        req,
+        'admin_service_restart',
+        result.ok ? 200 : 503,
+        { service: 'meridian.service', ok: result.ok },
+      );
+      res.status(result.ok ? 200 : 503).json(result);
+    }),
+  );
+
+  // POST /api/admin/server/reboot
+  router.post(
+    '/server/reboot',
+    asyncHandler(async (req, res) => {
+      const parsed = rebootSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Confirmation string "REBOOT" is required.',
+          code: 'CONFIRMATION_REQUIRED',
+        });
+        return;
+      }
+      if (!hostHealth) {
+        res.status(503).json({
+          error: 'Host control service is not available.',
+          code: 'HOST_CONTROL_UNAVAILABLE',
+        });
+        return;
+      }
+      const result = await hostHealth.executeHostControl({ action: 'reboot' });
+      recordAdminActivitySafe(
+        storage,
+        req,
+        'admin_system_reboot',
+        result.ok ? 200 : 503,
+        { ok: result.ok },
+      );
+      res.status(result.ok ? 200 : 503).json(result);
+    }),
+  );
+
+  // POST /api/admin/server/shutdown
+  router.post(
+    '/server/shutdown',
+    asyncHandler(async (req, res) => {
+      const parsed = shutdownSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Confirmation string "SHUTDOWN" is required.',
+          code: 'CONFIRMATION_REQUIRED',
+        });
+        return;
+      }
+      if (!hostHealth) {
+        res.status(503).json({
+          error: 'Host control service is not available.',
+          code: 'HOST_CONTROL_UNAVAILABLE',
+        });
+        return;
+      }
+      const result = await hostHealth.executeHostControl({ action: 'shutdown' });
+      recordAdminActivitySafe(
+        storage,
+        req,
+        'admin_system_shutdown',
+        result.ok ? 200 : 503,
+        { ok: result.ok },
+      );
+      res.status(result.ok ? 200 : 503).json(result);
     }),
   );
 

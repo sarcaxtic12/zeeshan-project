@@ -7,6 +7,7 @@ import {
   LogOut,
   RefreshCw,
   Search,
+  Server,
   Shield,
   Trash2,
   Users,
@@ -26,6 +27,7 @@ import {
 } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
 import { EmptyState } from '../design-system';
+import { AdminServerHealthTab } from '../components/admin/AdminServerHealthTab';
 import {
   approveAdminUser,
   deleteAdminUser,
@@ -40,7 +42,7 @@ import {
   formatRelativeSeconds,
 } from '../lib/format';
 
-type AdminTab = 'users' | 'logs';
+type AdminTab = 'users' | 'server' | 'logs';
 type UserFilter = 'all' | UserStatus;
 
 const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -58,6 +60,11 @@ const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'admin_suspend', label: 'Admin Suspend' },
   { value: 'admin_force_logout', label: 'Admin Force Logout' },
   { value: 'admin_delete_user', label: 'Admin Delete User' },
+  { value: 'admin_fan_speed', label: 'Admin Fan Speed' },
+  { value: 'admin_service_restart', label: 'Admin Service Restart' },
+  { value: 'admin_system_reboot', label: 'Admin System Reboot' },
+  { value: 'admin_system_shutdown', label: 'Admin System Shutdown' },
+  { value: 'admin_backup', label: 'Admin Backup' },
   { value: 'portfolio_mutation', label: 'Portfolio Mutation' },
   { value: 'watchlist_mutation', label: 'Watchlist Mutation' },
   { value: 'settings_mutation', label: 'Settings Mutation' },
@@ -494,6 +501,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
               count: stats.total,
             },
             {
+              value: 'server',
+              label: 'Server Health',
+              icon: <Server className="h-3.5 w-3.5" aria-hidden="true" />,
+            },
+            {
               value: 'logs',
               label: 'Activity Logs',
               icon: <Activity className="h-3.5 w-3.5" aria-hidden="true" />,
@@ -526,6 +538,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
           {errorMessage}
         </div>
       )}
+
+      {/* Server Health Tab */}
+      {activeTab === 'server' && <AdminServerHealthTab />}
 
       {/* Users Tab */}
       {activeTab === 'users' && (

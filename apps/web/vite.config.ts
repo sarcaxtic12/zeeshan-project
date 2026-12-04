@@ -17,10 +17,10 @@ export default defineConfig({
         short_name: 'Meridian',
         description:
           'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and installable PWA.',
-        // Explicitly set undefined so vite-plugin-pwa does not inject its default #42b883
-        // and <meta name="theme-color"> controls Android Firefox & Samsung Internet dynamically.
-        theme_color: undefined,
-        background_color: '#F7F8FA',
+        // Blacked-out PWA manifest chrome & splash surface; light-mode runtime <meta name="theme-color">
+        // overrides dynamically when Always Black System Bars is off.
+        theme_color: '#000000',
+        background_color: '#000000',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',

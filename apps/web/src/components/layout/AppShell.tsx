@@ -6,11 +6,9 @@ import {
   Briefcase,
   Landmark,
   LogOut,
-  Moon,
   Radio,
   Search,
   Settings,
-  Sun,
 } from 'lucide-react';
 import {
   GlassOrb,
@@ -53,8 +51,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const location = useLocation();
   const { user, logout } = useAuth();
   const {
-    resolvedTheme,
-    setTheme,
     primaryCurrency,
     setPrimaryCurrency,
   } = useTheme();
@@ -63,8 +59,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     fx,
     marketStatus,
     quotaStatus,
-    serverHealthSummary,
-    isConnected,
     isStale,
     pendingNewsCount,
     refreshNow,
@@ -172,8 +166,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           ? 'accent'
           : 'gain';
 
-  const serverHealthy =
-    (serverHealthSummary?.ok ?? true) && (isConnected || !isStale);
   const fxTimeLocal = formatLocalTimeShort(fx.updatedAt);
   const nextTransitionLocal = formatLocalTimeShort(
     marketStatus.nextTransitionIso,
@@ -280,27 +272,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         data-testid="gemini-quota-orb"
       />
 
-      {/* Server & Alerts Health Orb */}
-      <GlassOrb
-        size="xs"
-        sizePx={32}
-        tone={serverHealthy ? 'gain' : 'warn'}
-        pulseBead={serverHealthy ? 'gain' : 'warn'}
-        onClick={() => navigate('/settings')}
-        ariaLabel="Live Server and Alert Status"
-        title={
-          serverHealthy
-            ? 'Live prices & alerts connected'
-            : 'Connection issue — tap to check status'
-        }
-        className="hidden lg:inline-flex"
-        data-testid="server-pulse-orb"
-      >
-        <span className="font-mono text-xs font-semibold text-[var(--text-secondary)]">
-          SRV
-        </span>
-      </GlassOrb>
-
       {pwaUpdate.updateAvailable && !pwaUpdate.isMandatory && (
         <AppPillButton
           size="xs"
@@ -312,32 +283,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           Update
         </AppPillButton>
       )}
-
-      {/* Daylight Mist / Twilight Slate Theme Toggle Orb */}
-      <GlassOrb
-        size="xs"
-        sizePx={28}
-        tone="neutral"
-        onClick={() =>
-          setTheme(resolvedTheme === 'twilight' ? 'daylight' : 'twilight')
-        }
-        ariaLabel={
-          resolvedTheme === 'twilight'
-            ? 'Switch to Daylight Mist theme'
-            : 'Switch to Twilight Slate theme'
-        }
-        title={
-          resolvedTheme === 'twilight'
-            ? 'Daylight Mist (Light)'
-            : 'Twilight Slate (Soft Dark)'
-        }
-      >
-        {resolvedTheme === 'twilight' ? (
-          <Sun className="h-3.5 w-3.5 text-[var(--warn)]" />
-        ) : (
-          <Moon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-        )}
-      </GlassOrb>
 
       {user && (
         <>
@@ -435,21 +380,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             ariaLabel="Search tickers, executives, or funds"
           >
             <Search className="h-3.5 w-3.5" />
-          </GlassOrb>
-
-          <GlassOrb
-            size="xs"
-            sizePx={34}
-            onClick={() =>
-              setTheme(resolvedTheme === 'twilight' ? 'daylight' : 'twilight')
-            }
-            ariaLabel="Toggle theme"
-          >
-            {resolvedTheme === 'twilight' ? (
-              <Sun className="h-3.5 w-3.5 text-[var(--warn)]" />
-            ) : (
-              <Moon className="h-3.5 w-3.5" />
-            )}
           </GlassOrb>
 
           {user && (

@@ -84,6 +84,7 @@ import {
 } from './routes/server.js';
 import { createSmartMoneyRouter } from './routes/smartMoney.js';
 import { createTriageRouter } from './routes/triage.js';
+import { HostHealthService } from './services/hostHealthService.js';
 import { createOwnerStateService } from './services/ownerStateService.js';
 import { createCache, createStorage } from './storage/index.js';
 import type {
@@ -860,6 +861,8 @@ export async function createApp(
     realtime.handleSse(req, res);
   });
 
+  const hostHealth = new HostHealthService();
+
   // Mount V2 REST Routers
   app.use(
     '/api/auth',
@@ -867,7 +870,14 @@ export async function createApp(
   );
   app.use(
     '/api/admin',
-    createAdminRouter({ storage, config: cfg, realtimeHub: realtime }),
+    createAdminRouter({
+      storage,
+      config: cfg,
+      realtimeHub: realtime,
+      hostHealth,
+      getServerHealth,
+      onBackupCreated: (info) => discordService.sendBackupNotification(info),
+    }),
   );
   app.use(
     '/api/server',

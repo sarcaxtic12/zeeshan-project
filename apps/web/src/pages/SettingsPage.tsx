@@ -581,6 +581,32 @@ export const SettingsPage: React.FC = () => {
             </span>
           </AppPillButton>
 
+          {/* Soft Sand (Warm Light) */}
+          <AppPillButton
+            variant="subtle"
+            active={theme === 'sand'}
+            activeTone="accent"
+            onClick={() => {
+              setTheme('sand');
+            }}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+          >
+            <span className="flex items-center gap-3 text-start">
+              <Sun
+                className="h-4 w-4 shrink-0 text-warn-text"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  Soft Sand
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Warm paper light
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
+
           {/* Twilight Slate (Soft Dark) */}
           <AppPillButton
             variant="subtle"
@@ -604,6 +630,84 @@ export const SettingsPage: React.FC = () => {
                 </span>
                 <span className="block text-xs font-normal text-secondary">
                   Soft dark slate
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
+
+          {/* Midnight Navy */}
+          <AppPillButton
+            variant="subtle"
+            active={theme === 'midnight'}
+            activeTone="accent"
+            onClick={() => {
+              setTheme('midnight');
+            }}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+          >
+            <span className="flex items-center gap-3 text-start">
+              <Moon
+                className="h-4 w-4 shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  Midnight Navy
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Deep midnight blue
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
+
+          {/* Emerald Slate */}
+          <AppPillButton
+            variant="subtle"
+            active={theme === 'emerald'}
+            activeTone="accent"
+            onClick={() => {
+              setTheme('emerald');
+            }}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+          >
+            <span className="flex items-center gap-3 text-start">
+              <Moon
+                className="h-4 w-4 shrink-0 text-gain-text"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  Emerald Slate
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Deep forest slate
+                </span>
+              </span>
+            </span>
+          </AppPillButton>
+
+          {/* Warm Obsidian */}
+          <AppPillButton
+            variant="subtle"
+            active={theme === 'obsidian'}
+            activeTone="accent"
+            onClick={() => {
+              setTheme('obsidian');
+            }}
+            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+          >
+            <span className="flex items-center gap-3 text-start">
+              <Moon
+                className="h-4 w-4 shrink-0 text-warn-text"
+                aria-hidden="true"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-primary">
+                  Warm Obsidian
+                </span>
+                <span className="block text-xs font-normal text-secondary">
+                  Warm dark charcoal
                 </span>
               </span>
             </span>
@@ -668,6 +772,15 @@ export const SettingsPage: React.FC = () => {
         </p>
 
         <div className="mt-4 space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
+          <AppPillSwitch
+            checked={Boolean(settings.alwaysBlackSystemBars)}
+            onChange={(checked) => {
+              updateSettings({ alwaysBlackSystemBars: checked });
+            }}
+            label="Always Black System Bars"
+            description="Keep mobile top status bar and bottom gesture bar black even on light themes"
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5">
             <div>
               <div className="text-sm font-medium text-primary">
@@ -1035,162 +1148,6 @@ export const SettingsPage: React.FC = () => {
             )}
           </div>
         </div>
-      </GlassVessel>
-
-      {/* 4. Server & Daily AI Status */}
-      <GlassVessel
-        padding="md"
-        readingWell
-        header={
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-accent" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Server &amp; Daily AI Status
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <GlassButton
-                size="xs"
-                variant="subtle"
-                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                onClick={() => void loadDiagnosticsAndSettings()}
-              >
-                Refresh Status
-              </GlassButton>
-              <GlassButton
-                size="xs"
-                variant="primary"
-                leftIcon={<HardDrive className="h-3.5 w-3.5" />}
-                onClick={() => void handleTriggerBackup()}
-              >
-                Save Backup
-              </GlassButton>
-            </div>
-          </div>
-        }
-      >
-        {/* 3 Circular Telemetry Orbs */}
-        <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-3">
-          <div className="flex flex-col items-center text-center">
-            <GlassOrb
-              size="lg"
-              tone={
-                triageRemainingPct === null
-                  ? 'neutral'
-                  : triageRemainingPct > 20
-                    ? 'gain'
-                    : 'warn'
-              }
-              progress={triageRemainingPct ?? 0}
-              pulseBead={
-                triageRemainingPct === null
-                  ? undefined
-                  : triageRemainingPct > 20
-                    ? 'gain'
-                    : 'warn'
-              }
-              label={
-                triageRemainingPct !== null ? `${triageRemainingPct}%` : '—'
-              }
-              sublabel="Left Today"
-            />
-            <div className="mt-2 text-xs font-semibold text-primary">
-              Daily AI Usage
-            </div>
-            <div className="tabular-nums font-mono text-xs text-secondary">
-              {activeQuota
-                ? `${activeQuota.triageUsedToday} / ${activeQuota.triageCapDaily} calls`
-                : 'Daily AI summary quota'}
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center text-center">
-            <GlassOrb
-              size="lg"
-              tone={
-                ramMb === null ? 'neutral' : ramMb <= 250 ? 'gain' : 'warn'
-              }
-              progress={
-                ramMb !== null
-                  ? Math.min(100, Math.round((ramMb / 350) * 100))
-                  : 0
-              }
-              label={ramMb !== null ? `${ramMb}MB` : '—'}
-              sublabel="/ 350MB Cap"
-            />
-            <div className="mt-2 text-xs font-semibold text-primary">
-              App Memory
-            </div>
-            <div className="font-mono text-xs text-secondary">
-              Lightweight Server Mode
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center text-center">
-            <GlassOrb
-              size="lg"
-              tone={
-                !serverHealth
-                  ? 'neutral'
-                  : serverHealth.dbOk !== false
-                    ? 'gain'
-                    : 'loss'
-              }
-              progress={serverHealth ? 100 : 0}
-              pulseBead={
-                serverHealth?.discordConnected ? 'gain' : 'neutral'
-              }
-              label={dbSizeMb !== null ? `${dbSizeMb}MB` : '—'}
-              sublabel="Database"
-            />
-            <div className="mt-2 text-xs font-semibold text-primary">
-              Database &amp; Alert Bot
-            </div>
-            <div className="font-mono text-xs text-secondary">
-              {serverHealth?.discordConnected
-                ? serverHealth.discordLatencyMs !== null &&
-                  serverHealth.discordLatencyMs !== undefined
-                  ? `Discord Online (${serverHealth.discordLatencyMs}ms)`
-                  : 'Discord Online'
-                : 'Local Database Active'}
-            </div>
-          </div>
-        </div>
-
-        {backupNotice && (
-          <p className="mt-3 text-center text-xs font-medium text-gain-text">
-            {backupNotice}
-          </p>
-        )}
-
-        {/* Feed Freshness Map */}
-        {serverHealth?.feeds && serverHealth.feeds.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-            <span className="text-xs font-semibold text-secondary">
-              Data Feed Freshness:
-            </span>
-            {serverHealth.feeds.map((feed) => (
-              <GlassBadge
-                key={feed.name}
-                size="xs"
-                tone={
-                  feed.status === 'healthy'
-                    ? 'gain'
-                    : feed.status === 'degraded'
-                      ? 'warn'
-                      : 'loss'
-                }
-              >
-                {feed.name}:{' '}
-                {feed.lastSuccessAt
-                  ? formatRelativeSeconds(feed.lastSuccessAt)
-                  : feed.status}
-              </GlassBadge>
-            ))}
-          </div>
-        )}
       </GlassVessel>
 
       {/* 5. Install App (Home Screen PWA) */}

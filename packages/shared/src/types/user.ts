@@ -52,6 +52,11 @@ export type ActivityEventType =
   | 'admin_suspend'
   | 'admin_force_logout'
   | 'admin_delete_user'
+  | 'admin_fan_speed'
+  | 'admin_service_restart'
+  | 'admin_system_reboot'
+  | 'admin_system_shutdown'
+  | 'admin_backup'
   | 'portfolio_mutation'
   | 'watchlist_mutation'
   | 'settings_mutation'
@@ -76,7 +81,15 @@ export interface AdminActivityLogsResponse {
   maxRows: number;
 }
 
-export type ThemeMode = 'daylight' | 'twilight' | 'oled' | 'system';
+export type ThemeMode =
+  | 'daylight'
+  | 'sand'
+  | 'twilight'
+  | 'midnight'
+  | 'emerald'
+  | 'obsidian'
+  | 'oled'
+  | 'system';
 
 export type ContrastLevel = 'standard' | 'high';
 
@@ -113,6 +126,9 @@ export interface AppSettings {
   colorblindPalette?: ColorblindPalette;
   density?: InformationDensity;
   reducedMotionOverride?: boolean;
+  alwaysBlackSystemBars?: boolean;
+  overviewBubbleCount?: number;
+  overviewBubbleSymbols?: string[];
   primaryCurrency: CurrencyCode;
   defaultChartRange: ChartRange;
   showMovingAverages: boolean;
@@ -300,5 +316,70 @@ export interface ServerHealthMetrics {
   trackedTickersCount: number;
   feeds: FeedFreshnessEntry[];
   quota: GeminiQuotaStatus;
+  checkedAt: string;
+}
+
+export type FanSpeedLevel = 'auto' | 'off' | 'low' | 'medium' | 'high';
+
+export interface HostHardwareSnapshot {
+  cpuLoadPct: number;
+  ramUsedBytes: number;
+  ramTotalBytes: number;
+  ramUsedPct: number;
+  diskUsedBytes: number | null;
+  diskTotalBytes: number | null;
+  diskUsedPct: number | null;
+  cpuPackageTempC: number | null;
+  cpuCoreAvgTempC: number | null;
+  fanRpm: number | null;
+  gpuLoadPct: number | null;
+  vramUsedPct: number | null;
+  batteryPct: number | null;
+  acConnected: boolean | null;
+  hostUptimeSec: number;
+  hostname: string;
+  platform: string;
+  capturedAt: string;
+}
+
+export interface HostHardwareAverages {
+  sampleCount: number;
+  cpuLoadPct: number | null;
+  ramUsedPct: number | null;
+  cpuPackageTempC: number | null;
+  cpuCoreAvgTempC: number | null;
+  fanRpm: number | null;
+  gpuLoadPct: number | null;
+  vramUsedPct: number | null;
+}
+
+export interface HostServiceStatus {
+  name: string;
+  label: string;
+  state: 'active' | 'inactive' | 'failed' | 'not-found' | 'unknown';
+  subState?: string | null;
+}
+
+export interface HostProcessInfo {
+  pid: number;
+  name: string;
+  cpuPct: number;
+  ramMb: number;
+}
+
+export interface HostControlCapabilities {
+  hostControlAvailable: boolean;
+  fanControlSupported: boolean;
+  reason?: string | null;
+}
+
+export interface AdminHostHealthResponse {
+  app: ServerHealthMetrics;
+  host: HostHardwareSnapshot;
+  averages24h: HostHardwareAverages;
+  services: HostServiceStatus[];
+  runningServicesCount: number | null;
+  topProcesses: HostProcessInfo[];
+  capabilities: HostControlCapabilities;
   checkedAt: string;
 }

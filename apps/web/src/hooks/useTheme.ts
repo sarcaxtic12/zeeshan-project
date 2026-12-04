@@ -16,13 +16,21 @@ import { getSettings, updateSettings as apiUpdateSettings } from '../lib/api';
 const THEME_STORAGE_KEY = 'meridian:theme';
 const CURRENCY_STORAGE_KEY = 'meridian:primaryCurrency';
 const REDUCED_MOTION_STORAGE_KEY = 'meridian:reducedMotion';
+const ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY = 'meridian:alwaysBlackSystemBars';
 const SETTINGS_STORAGE_KEY = 'meridian:appSettings';
 const CONTRAST_STORAGE_KEY = 'meridian:contrast';
 const PALETTE_STORAGE_KEY = 'meridian:palette';
 const DENSITY_STORAGE_KEY = 'meridian:density';
 
 export type LocalThemeMode = ThemeMode;
-export type ResolvedTheme = 'daylight' | 'twilight' | 'oled';
+export type ResolvedTheme =
+  | 'daylight'
+  | 'sand'
+  | 'twilight'
+  | 'midnight'
+  | 'emerald'
+  | 'obsidian'
+  | 'oled';
 export type { ContrastLevel, ColorblindPalette, InformationDensity };
 
 export interface PreferencesState {
@@ -39,6 +47,9 @@ export interface PreferencesState {
   showDrawdowns: boolean;
   showCatalystMarkers: boolean;
   reducedMotionOverride: boolean;
+  alwaysBlackSystemBars: boolean;
+  overviewBubbleCount: number;
+  overviewBubbleSymbols: string[];
   syncedFromServer: boolean;
 }
 
@@ -70,18 +81,61 @@ function getSystemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
+export function isDarkResolvedTheme(resolved: ResolvedTheme): boolean {
+  return (
+    resolved === 'twilight' ||
+    resolved === 'midnight' ||
+    resolved === 'emerald' ||
+    resolved === 'obsidian' ||
+    resolved === 'oled'
+  );
+}
+
 export function normalizeThemeMode(raw?: string | null): LocalThemeMode {
-  if (raw === 'oled') return 'oled';
+  if (raw === 'sand') return 'sand';
   if (raw === 'twilight' || raw === 'dark') return 'twilight';
+  if (raw === 'midnight') return 'midnight';
+  if (raw === 'emerald') return 'emerald';
+  if (raw === 'obsidian') return 'obsidian';
+  if (raw === 'oled') return 'oled';
   if (raw === 'system') return 'system';
   return 'daylight';
 }
 
 export function resolveThemeMode(mode: LocalThemeMode | string): ResolvedTheme {
-  if (mode === 'oled') return 'oled';
+  if (mode === 'sand') return 'sand';
   if (mode === 'twilight' || mode === 'dark') return 'twilight';
+  if (mode === 'midnight') return 'midnight';
+  if (mode === 'emerald') return 'emerald';
+  if (mode === 'obsidian') return 'obsidian';
+  if (mode === 'oled') return 'oled';
   if (mode === 'daylight' || mode === 'light') return 'daylight';
   return getSystemPrefersDark() ? 'twilight' : 'daylight';
+}
+
+function normalizeOverviewBubbleCount(raw?: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.min(10, Math.max(1, Math.round(raw)));
+  }
+  return DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8;
+}
+
+function normalizeOverviewBubbleSymbols(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const cleaned = entry.trim().toUpperCase();
+    if (!cleaned || cleaned.length > 20 || !/^[A-Z0-9.^_-]+$/.test(cleaned)) {
+      continue;
+    }
+    if (seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 function normalizeContrast(raw?: string | null): ContrastLevel {
@@ -133,6 +187,19 @@ function loadInitialState(): PreferencesState {
       ? rawReducedMotion === 'true'
       : Boolean(savedSettings.reducedMotionOverride);
 
+  const rawAlwaysBlack = safeGet(ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY);
+  const alwaysBlackSystemBars =
+    rawAlwaysBlack !== null
+      ? rawAlwaysBlack === 'true'
+      : Boolean(savedSettings.alwaysBlackSystemBars);
+
+  const overviewBubbleCount = normalizeOverviewBubbleCount(
+    savedSettings.overviewBubbleCount,
+  );
+  const overviewBubbleSymbols = normalizeOverviewBubbleSymbols(
+    savedSettings.overviewBubbleSymbols,
+  );
+
   const mergedSettings: AppSettings = {
     ...DEFAULT_APP_SETTINGS,
     ...savedSettings,
@@ -142,6 +209,9 @@ function loadInitialState(): PreferencesState {
     colorblindPalette,
     density,
     reducedMotionOverride,
+    alwaysBlackSystemBars,
+    overviewBubbleCount,
+    overviewBubbleSymbols,
     primaryCurrency,
     discordCategories: {
       ...DEFAULT_APP_SETTINGS.discordCategories,
@@ -164,6 +234,9 @@ function loadInitialState(): PreferencesState {
     showDrawdowns: mergedSettings.showDrawdowns,
     showCatalystMarkers: mergedSettings.showCatalystMarkers,
     reducedMotionOverride,
+    alwaysBlackSystemBars,
+    overviewBubbleCount,
+    overviewBubbleSymbols,
     syncedFromServer: false,
   };
 }
@@ -174,22 +247,25 @@ const listeners = new Set<() => void>();
 function applyDomTheme(next: PreferencesState): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const isDark =
-    next.resolvedTheme === 'twilight' || next.resolvedTheme === 'oled';
+  const isDark = isDarkResolvedTheme(next.resolvedTheme);
   root.setAttribute('data-theme', next.resolvedTheme);
   root.setAttribute('data-contrast', next.contrastLevel);
   root.setAttribute('data-palette', next.colorblindPalette);
   root.setAttribute('data-density', next.density);
   root.style.colorScheme = isDark ? 'dark' : 'light';
-  const metaColor = THEME_META_COLORS[next.resolvedTheme];
-  root.style.backgroundColor = metaColor;
+  const canvasColor = THEME_META_COLORS[next.resolvedTheme];
+  const useBlackSystemBars = isDark || next.alwaysBlackSystemBars;
+  const systemBarColor = useBlackSystemBars
+    ? THEME_META_COLORS.oled
+    : canvasColor;
+  root.style.backgroundColor = canvasColor;
   root.classList.toggle('dark', isDark);
   root.classList.toggle('light', !isDark);
   root.classList.toggle('reduced-motion', Boolean(next.reducedMotionOverride));
 
   const metas = document.querySelectorAll('meta[name="theme-color"]');
   for (const meta of metas) {
-    meta.setAttribute('content', metaColor);
+    meta.setAttribute('content', systemBarColor);
   }
   const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
   if (colorSchemeMeta) {
@@ -201,7 +277,7 @@ function applyDomTheme(next: PreferencesState): void {
   if (appleStatus) {
     appleStatus.setAttribute(
       'content',
-      isDark ? 'black-translucent' : 'default',
+      useBlackSystemBars ? 'black-translucent' : 'default',
     );
   }
 }
@@ -226,6 +302,10 @@ function emitState(
   safeSet(
     REDUCED_MOTION_STORAGE_KEY,
     next.reducedMotionOverride ? 'true' : 'false',
+  );
+  safeSet(
+    ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY,
+    next.alwaysBlackSystemBars ? 'true' : 'false',
   );
   safeSet(SETTINGS_STORAGE_KEY, JSON.stringify(next.settings));
   applyDomTheme(next);
@@ -305,6 +385,18 @@ export async function syncPreferencesFromServer(): Promise<void> {
       serverSettings.reducedMotionOverride !== undefined
         ? Boolean(serverSettings.reducedMotionOverride)
         : state.reducedMotionOverride;
+    const alwaysBlackSystemBars =
+      serverSettings.alwaysBlackSystemBars !== undefined
+        ? Boolean(serverSettings.alwaysBlackSystemBars)
+        : state.alwaysBlackSystemBars;
+    const overviewBubbleCount =
+      serverSettings.overviewBubbleCount !== undefined
+        ? normalizeOverviewBubbleCount(serverSettings.overviewBubbleCount)
+        : state.overviewBubbleCount;
+    const overviewBubbleSymbols =
+      serverSettings.overviewBubbleSymbols !== undefined
+        ? normalizeOverviewBubbleSymbols(serverSettings.overviewBubbleSymbols)
+        : state.overviewBubbleSymbols;
     const glassQuality: GlassQualityTier = 'reduced';
     const primaryCurrency =
       serverSettings.primaryCurrency ?? state.primaryCurrency;
@@ -317,6 +409,9 @@ export async function syncPreferencesFromServer(): Promise<void> {
       colorblindPalette,
       density,
       reducedMotionOverride,
+      alwaysBlackSystemBars,
+      overviewBubbleCount,
+      overviewBubbleSymbols,
       primaryCurrency,
       discordCategories: {
         ...state.settings.discordCategories,
@@ -338,6 +433,9 @@ export async function syncPreferencesFromServer(): Promise<void> {
       showDrawdowns: merged.showDrawdowns,
       showCatalystMarkers: merged.showCatalystMarkers,
       reducedMotionOverride,
+      alwaysBlackSystemBars,
+      overviewBubbleCount,
+      overviewBubbleSymbols,
       syncedFromServer: true,
     };
     emitState(next);
@@ -366,6 +464,7 @@ export function resetPreferencesOnLogout(): void {
       localStorage.removeItem(PALETTE_STORAGE_KEY);
       localStorage.removeItem(DENSITY_STORAGE_KEY);
       localStorage.removeItem(REDUCED_MOTION_STORAGE_KEY);
+      localStorage.removeItem(ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY);
     }
   } catch {
     // ignore
@@ -382,6 +481,7 @@ export function resetPreferencesOnLogout(): void {
 export interface LocalUiPreferencesPatch {
   theme?: LocalThemeMode | 'light' | 'dark';
   reducedMotionOverride?: boolean;
+  alwaysBlackSystemBars?: boolean;
   contrastLevel?: ContrastLevel;
   colorblindPalette?: ColorblindPalette;
   density?: InformationDensity;
@@ -407,6 +507,9 @@ export function useTheme() {
     ) => {
       const {
         reducedMotionOverride: nextReducedMotion,
+        alwaysBlackSystemBars: nextAlwaysBlack,
+        overviewBubbleCount: nextBubbleCount,
+        overviewBubbleSymbols: nextBubbleSymbols,
         contrastLevel: nextContrast,
         colorblindPalette: nextPalette,
         density: nextDensity,
@@ -431,6 +534,27 @@ export function useTheme() {
           : state.reducedMotionOverride;
       if (nextReducedMotion !== undefined) {
         backendPatch.reducedMotionOverride = resolvedReducedMotion;
+      }
+      const resolvedAlwaysBlack =
+        nextAlwaysBlack !== undefined
+          ? Boolean(nextAlwaysBlack)
+          : state.alwaysBlackSystemBars;
+      if (nextAlwaysBlack !== undefined) {
+        backendPatch.alwaysBlackSystemBars = resolvedAlwaysBlack;
+      }
+      const resolvedBubbleCount =
+        nextBubbleCount !== undefined
+          ? normalizeOverviewBubbleCount(nextBubbleCount)
+          : state.overviewBubbleCount;
+      if (nextBubbleCount !== undefined) {
+        backendPatch.overviewBubbleCount = resolvedBubbleCount;
+      }
+      const resolvedBubbleSymbols =
+        nextBubbleSymbols !== undefined
+          ? normalizeOverviewBubbleSymbols(nextBubbleSymbols)
+          : state.overviewBubbleSymbols;
+      if (nextBubbleSymbols !== undefined) {
+        backendPatch.overviewBubbleSymbols = resolvedBubbleSymbols;
       }
       const resolvedContrast =
         nextContrast !== undefined
@@ -463,6 +587,9 @@ export function useTheme() {
         colorblindPalette: resolvedPalette,
         density: resolvedDensity,
         reducedMotionOverride: resolvedReducedMotion,
+        alwaysBlackSystemBars: resolvedAlwaysBlack,
+        overviewBubbleCount: resolvedBubbleCount,
+        overviewBubbleSymbols: resolvedBubbleSymbols,
         primaryCurrency: nextCurrency,
         discordCategories: {
           ...state.settings.discordCategories,
@@ -487,6 +614,9 @@ export function useTheme() {
           showDrawdowns: nextSettings.showDrawdowns,
           showCatalystMarkers: nextSettings.showCatalystMarkers,
           reducedMotionOverride: resolvedReducedMotion,
+          alwaysBlackSystemBars: resolvedAlwaysBlack,
+          overviewBubbleCount: resolvedBubbleCount,
+          overviewBubbleSymbols: resolvedBubbleSymbols,
         },
         backendPatch,
       );
@@ -536,6 +666,32 @@ export function useTheme() {
     [updateSettings],
   );
 
+  const setAlwaysBlackSystemBars = useCallback(
+    (alwaysBlackSystemBars: boolean) => {
+      updateSettings({ alwaysBlackSystemBars: Boolean(alwaysBlackSystemBars) });
+    },
+    [updateSettings],
+  );
+
+  const setOverviewBubbleCount = useCallback(
+    (overviewBubbleCount: number) => {
+      updateSettings({
+        overviewBubbleCount: normalizeOverviewBubbleCount(overviewBubbleCount),
+      });
+    },
+    [updateSettings],
+  );
+
+  const setOverviewBubbleSymbols = useCallback(
+    (overviewBubbleSymbols: string[]) => {
+      updateSettings({
+        overviewBubbleSymbols:
+          normalizeOverviewBubbleSymbols(overviewBubbleSymbols),
+      });
+    },
+    [updateSettings],
+  );
+
   return useMemo(
     () => ({
       settings: snap.settings,
@@ -557,6 +713,12 @@ export function useTheme() {
       showDrawdowns: snap.showDrawdowns,
       showCatalystMarkers: snap.showCatalystMarkers,
       reducedMotionOverride: snap.reducedMotionOverride,
+      alwaysBlackSystemBars: snap.alwaysBlackSystemBars,
+      setAlwaysBlackSystemBars,
+      overviewBubbleCount: snap.overviewBubbleCount,
+      setOverviewBubbleCount,
+      overviewBubbleSymbols: snap.overviewBubbleSymbols,
+      setOverviewBubbleSymbols,
       updateSettings,
       syncFromServer: syncPreferencesFromServer,
     }),
@@ -568,6 +730,9 @@ export function useTheme() {
       setDensity,
       setGlassQuality,
       setPrimaryCurrency,
+      setAlwaysBlackSystemBars,
+      setOverviewBubbleCount,
+      setOverviewBubbleSymbols,
       updateSettings,
     ],
   );
