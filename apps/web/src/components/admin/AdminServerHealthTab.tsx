@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BatteryCharging,
@@ -8,10 +8,15 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  Search,
   Server,
   Thermometer,
 } from 'lucide-react';
-import type { AdminHostHealthResponse, FanSpeedLevel } from '@meridian/shared';
+import type {
+  AdminHostHealthResponse,
+  FanSpeedLevel,
+  HostServiceControlAction,
+} from '@meridian/shared';
 import {
   AppPillButton,
   AppPillSegmentedControl,
@@ -23,6 +28,7 @@ import {
 } from '../../design-system';
 import { GlassOrb } from '../glass';
 import {
+  controlAdminService,
   getAdminHostHealth,
   rebootHostServer,
   restartMeridianService,
@@ -32,9 +38,17 @@ import {
 } from '../../lib/api';
 import { formatRelativeSeconds } from '../../lib/format';
 
-type PollInterval = 'off' | '5s' | '15s';
+type PollInterval = 'off' | '5s' | '15s' | 'custom';
 type MetricWindow = 'live' | '24h';
 type PowerModalKind = 'restart' | 'reboot' | 'shutdown' | null;
+
+const FAN_MODE_LABELS: Record<FanSpeedLevel, string> = {
+  auto: 'Auto',
+  off: 'Off',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+};
 
 const FAN_LEVELS: ReadonlyArray<{ value: FanSpeedLevel; label: string }> = [
   { value: 'auto', label: 'Auto (BIOS)' },
@@ -64,8 +78,17 @@ export const AdminServerHealthTab: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pollInterval, setPollInterval] = useState<PollInterval>('15s');
+  const [customRefreshSec, setCustomRefreshSec] = useState<string>('10');
   const [metricWindow, setMetricWindow] = useState<MetricWindow>('live');
   const [fanBusy, setFanBusy] = useState<FanSpeedLevel | null>(null);
+  const [currentFanMode, setCurrentFanMode] = useState<FanSpeedLevel | null>(null);
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [serviceBusyKey, setServiceBusyKey] = useState<string | null>(null);
+  const [confirmServiceAction, setConfirmServiceAction] = useState<{
+    unit: string;
+    label: string;
+    action: HostServiceControlAction;
+  } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [powerModal, setPowerModal] = useState<PowerModalKind>(null);
   const [confirmText, setConfirmText] = useState('');
@@ -76,6 +99,9 @@ export const AdminServerHealthTab: React.FC = () => {
     try {
       const res = await getAdminHostHealth();
       setData(res);
+      if (res.currentFanMode) {
+        setCurrentFanMode(res.currentFanMode);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not load server health.',
@@ -91,17 +117,24 @@ export const AdminServerHealthTab: React.FC = () => {
 
   useEffect(() => {
     if (pollInterval === 'off') return;
-    const ms = pollInterval === '5s' ? 5000 : 15000;
+    let sec = pollInterval === '5s' ? 5 : 15;
+    if (pollInterval === 'custom') {
+      const parsed = Number.parseInt(customRefreshSec, 10);
+      sec = Number.isFinite(parsed) ? Math.max(2, Math.min(300, parsed)) : 10;
+    }
     const timer = window.setInterval(() => {
       void loadHealth();
-    }, ms);
+    }, sec * 1000);
     return () => window.clearInterval(timer);
-  }, [pollInterval, loadHealth]);
+  }, [pollInterval, customRefreshSec, loadHealth]);
 
   const handleFanChange = async (level: FanSpeedLevel) => {
     setFanBusy(level);
     try {
       const res = await setAdminFanSpeed(level);
+      if (res.ok) {
+        setCurrentFanMode(res.currentFanMode ?? level);
+      }
       showSnackbar({
         message: res.message,
         tone: res.ok ? 'gain' : 'loss',
@@ -117,6 +150,41 @@ export const AdminServerHealthTab: React.FC = () => {
       setFanBusy(null);
     }
   };
+
+  const handleServiceControl = async (
+    unit: string,
+    action: HostServiceControlAction,
+  ) => {
+    const key = `${unit}:${action}`;
+    setServiceBusyKey(key);
+    try {
+      const res = await controlAdminService(unit, action);
+      showSnackbar({
+        message: res.message,
+        tone: res.ok ? 'gain' : 'loss',
+      });
+      setConfirmServiceAction(null);
+      void loadHealth();
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : `Failed to ${action} ${unit}.`,
+        tone: 'loss',
+      });
+    } finally {
+      setServiceBusyKey(null);
+    }
+  };
+
+  const filteredServices = useMemo(() => {
+    const list = data?.services ?? [];
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (s) =>
+        s.label.toLowerCase().includes(q) || s.name.toLowerCase().includes(q),
+    );
+  }, [data?.services, serviceSearch]);
 
   const handleBackup = async () => {
     setBackupBusy(true);
@@ -240,8 +308,23 @@ export const AdminServerHealthTab: React.FC = () => {
                 { value: 'off', label: 'Manual' },
                 { value: '5s', label: '5s' },
                 { value: '15s', label: '15s' },
+                { value: 'custom', label: 'Custom' },
               ]}
             />
+            {pollInterval === 'custom' && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-secondary">
+                <input
+                  type="number"
+                  min={2}
+                  max={300}
+                  value={customRefreshSec}
+                  onChange={(e) => setCustomRefreshSec(e.target.value)}
+                  aria-label="Custom refresh interval in seconds"
+                  className="tabular-nums h-8 w-16 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-2.5 text-center font-mono text-base md:text-xs text-primary"
+                />
+                <span>sec</span>
+              </label>
+            )}
             <AppPillButton
               size="xs"
               variant="subtle"
@@ -317,7 +400,11 @@ export const AdminServerHealthTab: React.FC = () => {
             {fanRpmDisplay !== null ? `${Math.round(fanRpmDisplay)} RPM` : '—'}
           </div>
           <div className="text-xs text-secondary">
-            {caps?.fanControlSupported ? 'Control ready' : 'Read-only'}
+            {currentFanMode
+              ? `Mode: ${FAN_MODE_LABELS[currentFanMode]}`
+              : caps?.fanControlSupported
+                ? 'Control ready'
+                : 'Read-only'}
           </div>
         </FlatDataCard>
 
@@ -388,6 +475,8 @@ export const AdminServerHealthTab: React.FC = () => {
               key={opt.value}
               size="sm"
               variant="subtle"
+              active={currentFanMode === opt.value}
+              activeTone="accent"
               loading={fanBusy === opt.value}
               disabled={!caps?.hostControlAvailable || fanBusy !== null}
               onClick={() => void handleFanChange(opt.value)}
@@ -524,30 +613,97 @@ export const AdminServerHealthTab: React.FC = () => {
           }
         >
           {data?.services && data.services.length > 0 ? (
-            <div className="space-y-2">
-              {data.services.map((svc) => (
-                <div
-                  key={svc.name}
-                  className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2 text-xs"
-                >
-                  <div>
-                    <div className="font-semibold text-primary">{svc.label}</div>
-                    <div className="font-mono text-muted">{svc.name}</div>
-                  </div>
-                  <AppStatusBadge
-                    size="xs"
-                    tone={
-                      svc.state === 'active'
-                        ? 'gain'
-                        : svc.state === 'failed'
-                          ? 'loss'
-                          : 'neutral'
-                    }
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
+                  placeholder="Filter services…"
+                  aria-label="Filter running services"
+                  className="h-9 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 text-base md:text-xs text-primary placeholder:text-muted"
+                />
+              </div>
+
+              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                {filteredServices.map((svc) => (
+                  <div
+                    key={svc.name}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2 text-xs"
                   >
-                    {svc.state}
-                  </AppStatusBadge>
-                </div>
-              ))}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold text-primary">
+                        {svc.label}
+                      </div>
+                      <div className="truncate font-mono text-muted">
+                        {svc.name}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <AppStatusBadge
+                        size="xs"
+                        tone={
+                          svc.state === 'active'
+                            ? 'gain'
+                            : svc.state === 'failed'
+                              ? 'loss'
+                              : 'neutral'
+                        }
+                      >
+                        {svc.state}
+                      </AppStatusBadge>
+                      {caps?.hostControlAvailable && (
+                        <>
+                          <AppPillButton
+                            size="xs"
+                            variant="subtle"
+                            loading={serviceBusyKey === `${svc.name}:restart`}
+                            disabled={serviceBusyKey !== null}
+                            onClick={() =>
+                              void handleServiceControl(svc.name, 'restart')
+                            }
+                          >
+                            Restart
+                          </AppPillButton>
+                          <AppPillButton
+                            size="xs"
+                            variant="warn"
+                            disabled={serviceBusyKey !== null}
+                            onClick={() =>
+                              setConfirmServiceAction({
+                                unit: svc.name,
+                                label: svc.label,
+                                action: 'stop',
+                              })
+                            }
+                          >
+                            Stop
+                          </AppPillButton>
+                          <AppPillButton
+                            size="xs"
+                            variant="loss"
+                            disabled={serviceBusyKey !== null}
+                            onClick={() =>
+                              setConfirmServiceAction({
+                                unit: svc.name,
+                                label: svc.label,
+                                action: 'kill',
+                              })
+                            }
+                          >
+                            Kill
+                          </AppPillButton>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : (
             <p className="text-xs text-secondary">
@@ -652,6 +808,61 @@ export const AdminServerHealthTab: React.FC = () => {
           </AppPillButton>
         </div>
       </FlatDataCard>
+
+      {/* Service Stop / Kill Confirmation Modal */}
+      <AppSheet
+        isOpen={confirmServiceAction !== null}
+        onClose={() => setConfirmServiceAction(null)}
+        title={
+          confirmServiceAction?.action === 'kill'
+            ? `Kill ${confirmServiceAction.label}`
+            : `Stop ${confirmServiceAction?.label ?? 'Service'}`
+        }
+        subtitle={confirmServiceAction?.unit}
+        placement="center"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-secondary">
+            Are you sure you want to{' '}
+            <strong className="text-primary">
+              {confirmServiceAction?.action}
+            </strong>{' '}
+            <span className="font-mono text-primary">
+              {confirmServiceAction?.unit}
+            </span>
+            ?
+          </p>
+          <div className="flex justify-end gap-2">
+            <AppPillButton
+              size="sm"
+              variant="ghost"
+              onClick={() => setConfirmServiceAction(null)}
+            >
+              Cancel
+            </AppPillButton>
+            <AppPillButton
+              size="sm"
+              variant="loss"
+              loading={
+                confirmServiceAction !== null &&
+                serviceBusyKey ===
+                  `${confirmServiceAction.unit}:${confirmServiceAction.action}`
+              }
+              onClick={() => {
+                if (confirmServiceAction) {
+                  void handleServiceControl(
+                    confirmServiceAction.unit,
+                    confirmServiceAction.action,
+                  );
+                }
+              }}
+            >
+              Confirm {confirmServiceAction?.action === 'kill' ? 'Kill' : 'Stop'}
+            </AppPillButton>
+          </div>
+        </div>
+      </AppSheet>
 
       {/* Typed Confirmation Modal */}
       <AppSheet

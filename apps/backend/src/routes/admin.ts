@@ -22,6 +22,14 @@ const fanSpeedSchema = z.object({
   level: z.enum(['auto', 'off', 'low', 'medium', 'high']),
 });
 
+const serviceControlSchema = z.object({
+  unit: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9@_.-]+\.service$/),
+  action: z.enum(['restart', 'stop', 'kill']),
+});
+
 const restartSchema = z.object({
   confirm: z.literal('RESTART'),
 });
@@ -323,13 +331,14 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         return;
       }
 
-      const [appMetrics, hostSnap, svcData, topProcesses, capabilities] =
+      const [appMetrics, hostSnap, svcData, topProcesses, capabilities, currentFanMode] =
         await Promise.all([
           getServerHealth(),
           hostHealth.collectHardwareSnapshot(),
           hostHealth.collectServices(),
           hostHealth.collectTopProcesses(15),
           hostHealth.checkCapabilities(),
+          hostHealth.syncFanModeFromHelper(),
         ]);
 
       const payload: AdminHostHealthResponse = {
@@ -340,6 +349,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         runningServicesCount: svcData.runningServicesCount,
         topProcesses,
         capabilities,
+        currentFanMode,
         checkedAt: new Date().toISOString(),
       };
       res.json(payload);
@@ -375,6 +385,41 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         'admin_fan_speed',
         result.ok ? 200 : 503,
         { level: parsed.data.level, ok: result.ok },
+      );
+      res.status(result.ok ? 200 : 503).json(result);
+    }),
+  );
+
+  // POST /api/admin/server/service — Restart / Stop / Kill any systemd service
+  router.post(
+    '/server/service',
+    asyncHandler(async (req, res) => {
+      const parsed = serviceControlSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Valid .service unit name and action (restart, stop, kill) required.',
+          code: 'INVALID_SERVICE_ACTION',
+        });
+        return;
+      }
+      if (!hostHealth) {
+        res.status(503).json({
+          error: 'Host control service is not available.',
+          code: 'HOST_CONTROL_UNAVAILABLE',
+        });
+        return;
+      }
+      const result = await hostHealth.executeHostControl({
+        action: 'service_control',
+        unit: parsed.data.unit,
+        op: parsed.data.action,
+      });
+      recordAdminActivitySafe(
+        storage,
+        req,
+        'admin_service_control',
+        result.ok ? 200 : 503,
+        { unit: parsed.data.unit, op: parsed.data.action, ok: result.ok },
       );
       res.status(result.ok ? 200 : 503).json(result);
     }),

@@ -67,10 +67,15 @@ Design tokens live in `tokens/*.tokens.json` using W3C Design Tokens Community G
 Managed via `apps/web/src/hooks/useTheme.ts` and pre-applied before first paint in `apps/web/index.html` (`[data-booting="true"]` disables transitions on cold start to prevent flash):
 
 - **Theme Modes (`data-theme`):**
-  - **Daylight Mist (`daylight`, default):** Clean light canvas (`#F7F8FA` meta theme-color).
+  - **Daylight Mist (`daylight`, default):** Clean light canvas (`#F7F8FA`).
+  - **Soft Sand (`sand`):** Warm light paper canvas (`#F6F2EA`).
   - **Twilight Slate (`twilight`):** Soft dark slate (`#0F1115`).
+  - **Midnight Navy (`midnight`):** Deep navy dark canvas (`#0A101D`).
+  - **Emerald Slate (`emerald`):** Deep forest slate (`#091412`).
+  - **Warm Obsidian (`obsidian`):** Warm charcoal (`#12100E`).
   - **OLED Black (`oled`):** Pure black canvas (`#000000`) with stepped dark cards.
   - **System Match OS (`system`):** Dynamically resolves to `daylight` or `twilight` via `prefers-color-scheme: dark`.
+  - **Mobile System Bars:** PWA manifest defaults `theme_color` and `background_color` to `#000000`; all dark themes force `#000000` top/bottom system bars, with an opt-in `alwaysBlackSystemBars` switch in Settings for light themes.
 - **High Contrast (`data-contrast="high"` & `@media (prefers-contrast: more)`):** Strengthens subtle/strong borders, elevates secondary/muted ink contrast, and forces `.control-toolbar-surface` to 100% opaque `--surface-default`.
 - **Colorblind-Safe Financial Palette (`data-palette="blue_orange"`):** Replaces green/red gain/loss tokens with blue (`#1D4ED8` light / `#7DD3FC` dark) and orange (`#C2410C` light / `#FDBA74` dark) across badges, deltas, and charts.
 - **Spacing Density (`data-density`):** `compact` (`12px` pad / `12px` gap / `6px` row py), `comfortable` (default `16px` / `20px` / `10px`), and `spacious` (`24px` / `28px` / `14px`).
@@ -274,6 +279,6 @@ apps/web/src/hooks/usePwaUpdate.ts (polls on mount, visibilitychange 'visible', 
 ## 8. Automated UI & Visual Quality Gates
 
 - **`npm run tokens:build` (`scripts/build-tokens.mjs`):** Compiles `tokens/*.tokens.json` into `tokens.generated.css` and `design-system/tokens.ts`.
-- **`npm run tokens:check` (`scripts/check-contrast.mjs`):** Verifies WCAG 2.2 AA and APCA Lc contrast across all 7 theme/accessibility matrices (**98/98** pairs passing).
+- **`npm run tokens:check` (`scripts/check-contrast.mjs`):** Verifies WCAG 2.2 AA and APCA Lc contrast across all 21 theme/accessibility matrices (**294/294** pairs passing).
 - **`npm run lint:ui` (`scripts/lint-ui-tokens.mjs`):** Enforces hardcoded hex ban, raw Tailwind palette ban, `transition-all` ban, arbitrary `rounded-[...]` ban, sub-12px font ban, `backdrop-filter` boundary check (`.control-toolbar-surface` only), Stylelint on `tokens.css` & `tokens.generated.css`, and the contrast gate.
 - **`npm run test:e2e` (`scripts/run-e2e.mjs` + `apps/web/e2e/audit.spec.ts`):** Serves `apps/web/dist` locally and runs Playwright across `desktop-1440`, `desktop-1024`, and `mobile-390` viewports covering core routes in `daylight` and `twilight` themes, 200% font-scale zoom, and chaos-data stress checks.

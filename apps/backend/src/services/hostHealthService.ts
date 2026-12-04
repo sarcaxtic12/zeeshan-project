@@ -10,6 +10,7 @@ import type {
   HostHardwareAverages,
   HostHardwareSnapshot,
   HostProcessInfo,
+  HostServiceControlAction,
   HostServiceStatus,
 } from '@meridian/shared';
 
@@ -17,17 +18,22 @@ const execFileAsync = promisify(execFile);
 
 export const DEFAULT_HOST_HELPER_SOCKET = '/run/meridian-host/control.sock';
 
-const MONITORED_SERVICES: ReadonlyArray<{ name: string; label: string }> = [
-  { name: 'meridian.service', label: 'Meridian Server' },
-  { name: 'meridian-host-helper.service', label: 'Host Control Helper' },
-  { name: 'pihole-FTL.service', label: 'Pi-hole DNS' },
-  { name: 'tailscaled.service', label: 'Tailscale VPN' },
-  { name: 'docker.service', label: 'Docker' },
-  { name: 'smbd.service', label: 'Samba File Share' },
-];
+const SERVICE_FRIENDLY_LABELS: Record<string, string> = {
+  'meridian.service': 'Meridian Server',
+  'meridian-host-helper.service': 'Host Control Helper',
+  'devbot.service': 'Auto-Git-Commits Bot',
+  'pihole-FTL.service': 'Pi-hole DNS',
+  'tailscaled.service': 'Tailscale VPN',
+  'docker.service': 'Docker',
+  'smbd.service': 'Samba File Share',
+  'actions.runner.sarcaxtic12-zeeshan-project.labserver-meridian.service':
+    'GitHub Actions Runner',
+};
 
 export type HostControlAction =
   | { action: 'fan'; level: FanSpeedLevel }
+  | { action: 'get_state' }
+  | { action: 'service_control'; unit: string; op: HostServiceControlAction }
   | { action: 'restart_meridian' }
   | { action: 'reboot' }
   | { action: 'shutdown' };
@@ -36,6 +42,7 @@ export interface HostControlResult {
   ok: boolean;
   message: string;
   appliedLevel?: string;
+  currentFanMode?: FanSpeedLevel;
 }
 
 interface TelemetrySample {
@@ -134,6 +141,7 @@ export class HostHealthService {
   private readonly socketPath: string;
   private readonly samples: TelemetrySample[] = [];
   private prevCpuSample: { idle: number; total: number } | null = null;
+  private lastKnownFanMode: FanSpeedLevel | null = null;
 
   constructor(socketPath = process.env.MERIDIAN_HOST_HELPER_SOCKET || DEFAULT_HOST_HELPER_SOCKET) {
     this.socketPath = socketPath;
@@ -422,56 +430,68 @@ export class HostHealthService {
       return { services: [], runningServicesCount: null };
     }
 
-    const services = await Promise.all(
-      MONITORED_SERVICES.map(async (svc): Promise<HostServiceStatus> => {
-        try {
-          const { stdout } = await execFileAsync(
-            'systemctl',
-            ['show', svc.name, '--property=LoadState,ActiveState,SubState'],
-            { timeout: 2500, maxBuffer: 16 * 1024 },
-          );
-          const map = new Map<string, string>();
-          for (const line of stdout.trim().split('\n')) {
-            const [k, v] = line.split('=');
-            if (k && v !== undefined) map.set(k.trim(), v.trim());
-          }
-          const loadState = map.get('LoadState') ?? '';
-          const activeState = map.get('ActiveState') ?? '';
-          const subState = map.get('SubState') ?? null;
-          if (loadState === 'not-found') {
-            return { name: svc.name, label: svc.label, state: 'not-found', subState };
-          }
-          const state: HostServiceStatus['state'] =
+    try {
+      const { stdout } = await execFileAsync(
+        'systemctl',
+        ['list-units', '--type=service', '--state=running', '--no-legend', '--no-pager', '--plain'],
+        { timeout: 3000, maxBuffer: 512 * 1024 },
+      );
+      const lines = stdout
+        .trim()
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+
+      const services: HostServiceStatus[] = [];
+      for (const line of lines) {
+        const parts = line.split(/\s+/);
+        const unitName = parts[0];
+        if (!unitName || !unitName.endsWith('.service')) continue;
+        const activeState = parts[2] ?? 'active';
+        const subState = parts[3] ?? 'running';
+        const desc = parts.slice(4).join(' ').trim();
+        const friendly =
+          SERVICE_FRIENDLY_LABELS[unitName] ??
+          (desc || unitName.replace(/\.service$/, ''));
+        services.push({
+          name: unitName,
+          label: friendly,
+          state:
             activeState === 'active'
               ? 'active'
               : activeState === 'failed'
                 ? 'failed'
                 : activeState === 'inactive'
                   ? 'inactive'
-                  : 'unknown';
-          return { name: svc.name, label: svc.label, state, subState };
-        } catch {
-          return { name: svc.name, label: svc.label, state: 'unknown', subState: null };
-        }
-      }),
-    );
+                  : 'unknown',
+          subState,
+        });
+      }
 
-    let runningServicesCount: number | null = null;
-    try {
-      const { stdout } = await execFileAsync(
-        'systemctl',
-        ['list-units', '--type=service', '--state=running', '--no-legend', '--no-pager'],
-        { timeout: 2500, maxBuffer: 256 * 1024 },
-      );
-      runningServicesCount = stdout
-        .trim()
-        .split('\n')
-        .filter((l) => l.trim().length > 0).length;
+      // Put pinned key services first, then alphabetical
+      services.sort((a, b) => {
+        const aPinned = a.name in SERVICE_FRIENDLY_LABELS ? 0 : 1;
+        const bPinned = b.name in SERVICE_FRIENDLY_LABELS ? 0 : 1;
+        if (aPinned !== bPinned) return aPinned - bPinned;
+        return a.label.localeCompare(b.label);
+      });
+
+      return { services, runningServicesCount: services.length };
     } catch {
-      runningServicesCount = null;
+      return { services: [], runningServicesCount: null };
     }
+  }
 
-    return { services, runningServicesCount };
+  getLastKnownFanMode(): FanSpeedLevel | null {
+    return this.lastKnownFanMode;
+  }
+
+  async syncFanModeFromHelper(): Promise<FanSpeedLevel | null> {
+    const res = await this.executeHostControl({ action: 'get_state' });
+    if (res.ok && res.currentFanMode) {
+      this.lastKnownFanMode = res.currentFanMode;
+    }
+    return this.lastKnownFanMode;
   }
 
   async collectTopProcesses(limit = 15): Promise<HostProcessInfo[]> {
@@ -551,6 +571,11 @@ export class HostHealthService {
       socket.on('end', () => {
         try {
           const parsed = JSON.parse(raw.trim()) as Partial<HostControlResult>;
+          if (parsed.ok && cmd.action === 'fan') {
+            this.lastKnownFanMode = cmd.level;
+          } else if (parsed.ok && parsed.currentFanMode) {
+            this.lastKnownFanMode = parsed.currentFanMode;
+          }
           finish({
             ok: Boolean(parsed.ok),
             message:
@@ -560,6 +585,7 @@ export class HostHealthService {
                   ? 'Command completed.'
                   : 'Command failed.',
             appliedLevel: parsed.appliedLevel,
+            currentFanMode: parsed.currentFanMode ?? this.lastKnownFanMode ?? undefined,
           });
         } catch {
           finish({ ok: false, message: 'Invalid response from host control helper.' });

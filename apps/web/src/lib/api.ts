@@ -20,6 +20,7 @@ import type {
   CustomWatchTopic,
   DataProvenance,
   FanSpeedLevel,
+  HostServiceControlAction,
   FundProfile,
   FundsListResponse,
   GeminiQuotaStatus,
@@ -1344,8 +1345,20 @@ export async function getAdminHostHealth(
 
 export async function setAdminFanSpeed(
   level: FanSpeedLevel,
-): Promise<{ ok: boolean; message: string; appliedLevel?: string }> {
+): Promise<{
+  ok: boolean;
+  message: string;
+  appliedLevel?: string;
+  currentFanMode?: FanSpeedLevel;
+}> {
   return apiPost('/api/admin/server/fan', { level });
+}
+
+export async function controlAdminService(
+  unit: string,
+  action: HostServiceControlAction,
+): Promise<{ ok: boolean; message: string }> {
+  return apiPost('/api/admin/server/service', { unit, action });
 }
 
 export async function triggerAdminBackup(): Promise<{
@@ -1437,6 +1450,7 @@ export const api = {
   getAdminActivityLogs,
   getAdminHostHealth,
   setAdminFanSpeed,
+  controlAdminService,
   triggerAdminBackup,
   restartMeridianService,
   rebootHostServer,

@@ -24,6 +24,10 @@ const SOCKET_PATH =
 const SOCKET_GROUP = process.env.MERIDIAN_HOST_HELPER_GROUP || '';
 
 const ALLOWED_FAN_LEVELS = new Set(['auto', 'off', 'low', 'medium', 'high']);
+const ALLOWED_SERVICE_OPS = new Set(['restart', 'stop', 'kill']);
+const SERVICE_UNIT_REGEX = /^[a-zA-Z0-9@_.-]+\.service$/;
+
+let currentFanMode = 'auto';
 
 const FAN_SPEED_MAP = {
   off: '0',
@@ -63,9 +67,11 @@ export async function handleCommand(payload) {
       if (level === 'auto') {
         try {
           await execFileAsync(biosTool, ['enable'], { timeout: 8000 });
+          currentFanMode = 'auto';
           return {
             ok: true,
             appliedLevel: 'auto',
+            currentFanMode,
             message: 'Fan control set to Auto (BIOS managed).',
           };
         } catch (err) {
@@ -93,9 +99,11 @@ export async function handleCommand(payload) {
           i8kLevel = '2';
           try {
             await execFileAsync('i8kfan', [i8kLevel, i8kLevel], { timeout: 8000 });
+            currentFanMode = 'high';
             return {
               ok: true,
               appliedLevel: 'high (level 2 max)',
+              currentFanMode,
               message: 'Fan speed set to High (level 2 max supported on this laptop).',
             };
           } catch (fallbackErr) {
@@ -111,11 +119,47 @@ export async function handleCommand(payload) {
         };
       }
 
+      currentFanMode = level;
       return {
         ok: true,
         appliedLevel: level,
+        currentFanMode,
         message: `Fan speed set to ${level}.`,
       };
+    }
+
+    case 'get_state': {
+      return {
+        ok: true,
+        currentFanMode,
+        message: 'State retrieved.',
+      };
+    }
+
+    case 'service_control': {
+      const unit = String(payload.unit || '').trim();
+      const op = String(payload.op || '').toLowerCase().trim();
+      if (!SERVICE_UNIT_REGEX.test(unit)) {
+        return { ok: false, message: 'Invalid systemd service unit name.' };
+      }
+      if (!ALLOWED_SERVICE_OPS.has(op)) {
+        return { ok: false, message: 'Invalid operation. Allowed: restart, stop, kill.' };
+      }
+      if (unit === 'meridian.service' && op === 'restart') {
+        setTimeout(() => {
+          execFile('systemctl', ['restart', unit], { timeout: 10000 }, () => {});
+        }, 250);
+        return { ok: true, message: `Restarting ${unit}…` };
+      }
+      try {
+        await execFileAsync('systemctl', [op, unit], { timeout: 10000 });
+        return { ok: true, message: `Executed ${op} on ${unit}.` };
+      } catch (err) {
+        return {
+          ok: false,
+          message: `Failed to ${op} ${unit}: ${err.stderr?.trim() || err.message}`,
+        };
+      }
     }
 
     case 'restart_meridian': {
@@ -151,7 +195,7 @@ function startServer() {
     fs.unlinkSync(SOCKET_PATH);
   }
 
-  const server = net.createServer((socket) => {
+  const server = net.createServer({ allowHalfOpen: true }, (socket) => {
     let raw = '';
     socket.setTimeout(5000, () => socket.destroy());
     socket.on('data', (chunk) => {

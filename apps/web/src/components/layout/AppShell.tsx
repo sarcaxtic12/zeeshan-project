@@ -5,7 +5,6 @@ import {
   Bookmark,
   Briefcase,
   Landmark,
-  LogOut,
   Radio,
   Search,
   Settings,
@@ -49,7 +48,7 @@ function resolveActiveDockId(pathname: string): string {
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const {
     primaryCurrency,
     setPrimaryCurrency,
@@ -285,26 +284,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       )}
 
       {user && (
-        <>
-          <span
-            data-testid="header-username-pill"
-            title={`Signed in as @${user.username}`}
-            className="lg-surface lg-surface-subtle hidden h-7 max-w-[140px] shrink-0 items-center truncate rounded-full px-2.5 text-xs font-medium text-[var(--text-secondary)] xl:inline-flex"
-          >
-            @{user.username}
-          </span>
-          <GlassOrb
-            size="xs"
-            sizePx={28}
-            tone="neutral"
-            onClick={() => void logout()}
-            ariaLabel="Log out"
-            title={`Log out (@${user.username})`}
-            data-testid="header-logout-btn"
-          >
-            <LogOut className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-          </GlassOrb>
-        </>
+        <span
+          data-testid="header-username-pill"
+          title={`Signed in as @${user.username}`}
+          className="lg-surface lg-surface-subtle hidden h-7 max-w-[140px] shrink-0 items-center truncate rounded-full px-2.5 text-xs font-medium text-[var(--text-secondary)] xl:inline-flex"
+        >
+          @{user.username}
+        </span>
       )}
     </div>
   );
@@ -381,20 +367,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           >
             <Search className="h-3.5 w-3.5" />
           </GlassOrb>
-
-          {user && (
-            <GlassOrb
-              size="xs"
-              sizePx={34}
-              tone="neutral"
-              onClick={() => void logout()}
-              ariaLabel="Log out"
-              title={`Log out (@${user.username})`}
-              data-testid="mobile-header-logout-btn"
-            >
-              <LogOut className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-            </GlassOrb>
-          )}
         </div>
       </div>
 

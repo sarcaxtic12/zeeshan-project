@@ -54,6 +54,7 @@ export type ActivityEventType =
   | 'admin_delete_user'
   | 'admin_fan_speed'
   | 'admin_service_restart'
+  | 'admin_service_control'
   | 'admin_system_reboot'
   | 'admin_system_shutdown'
   | 'admin_backup'
@@ -321,6 +322,8 @@ export interface ServerHealthMetrics {
 
 export type FanSpeedLevel = 'auto' | 'off' | 'low' | 'medium' | 'high';
 
+export type HostServiceControlAction = 'restart' | 'stop' | 'kill';
+
 export interface HostHardwareSnapshot {
   cpuLoadPct: number;
   ramUsedBytes: number;
@@ -381,5 +384,6 @@ export interface AdminHostHealthResponse {
   runningServicesCount: number | null;
   topProcesses: HostProcessInfo[];
   capabilities: HostControlCapabilities;
+  currentFanMode?: FanSpeedLevel | null;
   checkedAt: string;
 }
