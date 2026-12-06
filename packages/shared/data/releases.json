@@ -1,7 +1,25 @@
 {
-  "latestVersion": "2.4.0",
-  "minSupportedVersion": "2.0.0",
+  "latestVersion": "3.0.0",
+  "minSupportedVersion": "3.0.0",
   "releases": [
+    {
+      "version": "3.0.0",
+      "tag": "v3.0.0",
+      "releaseType": "major",
+      "releasedAt": "2026-12-06T01:21:45.191Z",
+      "buildSha": "120da3e",
+      "forceUpdate": true,
+      "summary": "global concentric UX/radius system, compositor motion, expanding translucent pill nav, and customizable homepage",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "global concentric UX/radius system, compositor motion, expanding translucent pill nav, and customizable homepage"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "markdown": "### What's New\n- global concentric UX/radius system, compositor motion, expanding translucent pill nav, and customizable homepage"
+    },
     {
       "version": "2.4.0",
       "tag": "v2.4.0",
