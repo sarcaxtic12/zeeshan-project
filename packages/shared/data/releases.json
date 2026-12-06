@@ -1,7 +1,25 @@
 {
-  "latestVersion": "4.0.0",
+  "latestVersion": "4.1.0",
   "minSupportedVersion": "4.0.0",
   "releases": [
+    {
+      "version": "4.1.0",
+      "tag": "v4.1.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-06T21:36:23.064Z",
+      "buildSha": "3dd576f",
+      "forceUpdate": false,
+      "summary": "fix scroll-lock yank, add magnetic draggable nav pill with title preview, scrollable pill shell, calm color restraint, and full PWA cache purge",
+      "sections": {
+        "breaking": [],
+        "features": [],
+        "fixes": [
+          "fix scroll-lock yank, add magnetic draggable nav pill with title preview, scrollable pill shell, calm color restraint, and full PWA cache purge"
+        ],
+        "other": []
+      },
+      "markdown": "### Fixes & Improvements\n- fix scroll-lock yank, add magnetic draggable nav pill with title preview, scrollable pill shell, calm color restraint, and full PWA cache purge"
+    },
     {
       "version": "4.0.0",
       "tag": "v4.0.0",
