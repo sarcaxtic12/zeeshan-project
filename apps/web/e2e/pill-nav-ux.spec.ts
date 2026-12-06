@@ -38,7 +38,7 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
       fullPage: false,
     });
 
-    // Check stronger control toolbar blur(15px) & translucency (~0.70 alpha) vs opaque content layer
+    // Check control toolbar blur(18px) & translucency (~0.50 alpha) vs opaque content layer
     const elevationMetrics = await page.evaluate(() => {
       const dockNav = document.querySelector<HTMLElement>(
         '[data-testid="glass-pill-dock-mobile"] .control-toolbar-surface',
@@ -64,8 +64,8 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
     });
 
     expect(elevationMetrics).not.toBeNull();
-    expect(elevationMetrics?.backdropFilter).toContain('blur(15px)');
-    expect(elevationMetrics?.alpha).toBeLessThan(0.8);
+    expect(elevationMetrics?.backdropFilter).toContain('blur(18px)');
+    expect(elevationMetrics?.alpha).toBeLessThan(0.6);
     expect(elevationMetrics?.cardBackdrop).toBe('none');
 
     let previousClipPath = '';
