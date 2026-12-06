@@ -1,7 +1,25 @@
 {
-  "latestVersion": "4.2.0",
+  "latestVersion": "4.2.1",
   "minSupportedVersion": "4.0.0",
   "releases": [
+    {
+      "version": "4.2.1",
+      "tag": "v4.2.1",
+      "releaseType": "patch",
+      "releasedAt": "2026-12-06T22:05:29.029Z",
+      "buildSha": "913493f",
+      "forceUpdate": false,
+      "summary": "update toolbar backdrop-filter assertion to blur(18px) and 0.50 alpha",
+      "sections": {
+        "breaking": [],
+        "features": [],
+        "fixes": [],
+        "other": [
+          "update toolbar backdrop-filter assertion to blur(18px) and 0.50 alpha"
+        ]
+      },
+      "markdown": "### Other Changes\n- update toolbar backdrop-filter assertion to blur(18px) and 0.50 alpha"
+    },
     {
       "version": "4.2.0",
       "tag": "v4.2.0",
