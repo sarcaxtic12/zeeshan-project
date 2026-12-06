@@ -1,7 +1,25 @@
 {
-  "latestVersion": "3.0.0",
-  "minSupportedVersion": "3.0.0",
+  "latestVersion": "4.0.0",
+  "minSupportedVersion": "4.0.0",
   "releases": [
+    {
+      "version": "4.0.0",
+      "tag": "v4.0.0",
+      "releaseType": "major",
+      "releasedAt": "2026-12-06T20:53:16.621Z",
+      "buildSha": "222bcd7",
+      "forceUpdate": true,
+      "summary": "draggable motion pill dock, directional page transitions, global density wiring, calm UI restraint, and feature-module isolation",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "draggable motion pill dock, directional page transitions, global density wiring, calm UI restraint, and feature-module isolation"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "markdown": "### What's New\n- draggable motion pill dock, directional page transitions, global density wiring, calm UI restraint, and feature-module isolation"
+    },
     {
       "version": "3.0.0",
       "tag": "v3.0.0",
