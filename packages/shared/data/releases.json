@@ -1,7 +1,25 @@
 {
-  "latestVersion": "4.1.0",
+  "latestVersion": "4.2.0",
   "minSupportedVersion": "4.0.0",
   "releases": [
+    {
+      "version": "4.2.0",
+      "tag": "v4.2.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-06T22:00:17.704Z",
+      "buildSha": "aa688ac",
+      "forceUpdate": false,
+      "summary": "cache homepage across tab switches, restore magnetic glass nav drag, 0.50 translucency, and concentric orb alignment",
+      "sections": {
+        "breaking": [],
+        "features": [],
+        "fixes": [
+          "cache homepage across tab switches, restore magnetic glass nav drag, 0.50 translucency, and concentric orb alignment"
+        ],
+        "other": []
+      },
+      "markdown": "### Fixes & Improvements\n- cache homepage across tab switches, restore magnetic glass nav drag, 0.50 translucency, and concentric orb alignment"
+    },
     {
       "version": "4.1.0",
       "tag": "v4.1.0",
