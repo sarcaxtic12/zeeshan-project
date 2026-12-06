@@ -38,9 +38,10 @@ export interface RouteTransitionProps {
 /**
  * Directional compositor route transition inside `<main>`.
  * Mounts incoming routes immediately (never blocking redirects or rapid tab
- * switches behind an exit lock) with a crisp ±10px horizontal slide + opacity
- * enter (160ms enter) inside an `overflow-x-clip` wrapper, falling back to an
- * opacity-only 110ms dissolve when reduced motion is active.
+ * switches behind an exit lock) with a crisp ±12px horizontal slide + opacity
+ * enter (180ms) inside an `overflow-x-clip` wrapper, skipping animation only on
+ * the initial cold mount and falling back to an opacity-only 110ms dissolve
+ * when reduced motion is active.
  */
 export const RouteTransition: React.FC<RouteTransitionProps> = ({
   routeKey,
@@ -51,10 +52,10 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({
   const reducedMotion = useReducedMotion();
   const prevRouteKeyRef = useRef(routeKey);
   const directionRef = useRef(0);
-  const hasNavigatedRef = useRef(false);
+  const isColdMountRef = useRef(true);
 
   if (prevRouteKeyRef.current !== routeKey) {
-    hasNavigatedRef.current = true;
+    isColdMountRef.current = false;
     if (typeof direction === 'number') {
       directionRef.current = Math.sign(direction);
     } else {
@@ -69,26 +70,25 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({
   }
 
   useEffect(() => {
+    isColdMountRef.current = false;
     prevRouteKeyRef.current = routeKey;
   }, [routeKey]);
 
   const effectiveDirection =
     typeof direction === 'number' ? Math.sign(direction) : directionRef.current;
-  const slideOffset = reducedMotion ? 0 : effectiveDirection * 10;
+  const slideOffset = reducedMotion ? 0 : effectiveDirection * 12;
 
-  const initial = !hasNavigatedRef.current
+  const initial = isColdMountRef.current
     ? false
     : reducedMotion
       ? { opacity: 0 }
       : { opacity: 0, x: slideOffset };
 
-  const animate = reducedMotion
-    ? { opacity: 1, transition: { duration: 0.11, ease: 'easeOut' as const } }
-    : {
-        opacity: 1,
-        x: 0,
-        transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] as const },
-      };
+  const animate = reducedMotion ? { opacity: 1 } : { opacity: 1, x: 0 };
+
+  const transition = reducedMotion
+    ? { duration: 0.11, ease: 'easeOut' as const }
+    : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const };
 
   return (
     <div className="overflow-x-clip">
@@ -96,6 +96,7 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({
         key={routeKey}
         initial={initial}
         animate={animate}
+        transition={transition}
         className={cn(className)}
       >
         {children}

@@ -14,37 +14,23 @@ import {
   LoginPage,
   UnlockPage,
 } from './features/auth';
+import { HomePage } from './features/home';
+import { NewsPage } from './features/news';
+import { PortfolioPage } from './features/portfolio';
+import { SettingsPage } from './features/settings';
+import { SmartMoneyPage } from './features/smart-money';
+import { WatchlistAlertsPage } from './features/watchlist';
 import { useAuth } from './hooks/useAuth';
 
-const HomePage = lazy(() =>
-  import('./features/home').then((m) => ({ default: m.HomePage })),
-);
-const NewsPage = lazy(() =>
-  import('./features/news').then((m) => ({ default: m.NewsPage })),
-);
-const PortfolioPage = lazy(() =>
-  import('./features/portfolio').then((m) => ({ default: m.PortfolioPage })),
-);
-const SmartMoneyPage = lazy(() =>
-  import('./features/smart-money').then((m) => ({ default: m.SmartMoneyPage })),
-);
 const FundProfilePage = lazy(() =>
   import('./features/smart-money').then((m) => ({
     default: m.FundProfilePage,
-  })),
-);
-const WatchlistAlertsPage = lazy(() =>
-  import('./features/watchlist').then((m) => ({
-    default: m.WatchlistAlertsPage,
   })),
 );
 const StockDetailPage = lazy(() =>
   import('./features/stock-detail').then((m) => ({
     default: m.StockDetailPage,
   })),
-);
-const SettingsPage = lazy(() =>
-  import('./features/settings').then((m) => ({ default: m.SettingsPage })),
 );
 
 const RouteLoadingFallback: React.FC = () => (
@@ -97,8 +83,8 @@ export const App: React.FC = () => {
             resetKey={routeKey}
             onNavigateHome={() => navigate('/')}
           >
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <RouteTransition routeKey={routeKey}>
+            <RouteTransition routeKey={routeKey}>
+              <Suspense fallback={<RouteLoadingFallback />}>
                 <Routes location={location}>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/stock/:symbol" element={<StockDetailPage />} />
@@ -124,8 +110,8 @@ export const App: React.FC = () => {
                   />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
-              </RouteTransition>
-            </Suspense>
+              </Suspense>
+            </RouteTransition>
           </ErrorBoundary>
         </AppShell>
       )}

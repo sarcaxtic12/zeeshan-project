@@ -106,8 +106,9 @@ const DesktopDockItems: React.FC<{
             data-pill-id={item.id}
             onClick={() => onSelect(item.id, item)}
             aria-current={active ? 'page' : undefined}
+            style={{ touchAction: 'none' }}
             className={cn(
-              'coarse-hit-target relative z-10 inline-flex h-9 items-center gap-1.5 px-3.5 text-sm font-semibold whitespace-nowrap data-[drag-target=true]:text-[var(--accent-fg)]',
+              'coarse-hit-target relative z-10 inline-flex h-9 items-center justify-center gap-1.5 px-3.5 text-sm font-semibold leading-none whitespace-nowrap touch-none select-none data-[drag-target=true]:text-[var(--accent-fg)]',
               uxRadius('pill'),
               uxMotion('fast'),
               active
@@ -162,8 +163,9 @@ const MobileDockItems: React.FC<{
             aria-current={active ? 'page' : undefined}
             aria-label={accessibleLabel}
             title={item.label}
+            style={{ touchAction: 'none' }}
             className={cn(
-              'coarse-hit-target relative z-10 inline-flex h-10 shrink-0 items-center justify-center px-3 text-xs font-semibold whitespace-nowrap data-[drag-target=true]:text-[var(--accent-fg)]',
+              'coarse-hit-target relative z-10 inline-flex h-10 shrink-0 items-center justify-center px-3 text-xs font-semibold leading-none whitespace-nowrap touch-none select-none data-[drag-target=true]:text-[var(--accent-fg)]',
               uxRadius('pill'),
               uxMotion('fast'),
               active

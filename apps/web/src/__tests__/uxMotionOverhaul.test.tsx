@@ -13,6 +13,7 @@ import {
   uxDensityRow,
   uxDensityStack,
 } from '../design-system';
+import { GlassOrb } from '../components/glass/GlassOrb';
 
 function mockRect(left: number, top: number, width: number, height: number): DOMRect {
   return {
@@ -324,5 +325,114 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
 
     cleanup();
   });
+
+  it('tracks SlidingPillTrack drag scrubbing via window pointer events with touch-none and snaps cleanly on release', async () => {
+    const onSelectId = vi.fn();
+    const labels: Record<string, string> = {
+      home: 'Home',
+      news: 'News',
+      portfolio: 'Portfolio',
+      settings: 'Settings',
+    };
+
+    render(
+      <MotionProvider>
+        <SlidingPillTrack
+          activeId="home"
+          draggable
+          onSelectId={onSelectId}
+          getDragLabel={(id) => labels[id] ?? id}
+          data-testid="window-drag-track"
+        >
+          <button type="button" data-pill-id="home" className="touch-none select-none">Home</button>
+          <button type="button" data-pill-id="news" className="touch-none select-none">News</button>
+          <button type="button" data-pill-id="portfolio" className="touch-none select-none">Portfolio</button>
+          <button type="button" data-pill-id="settings" className="touch-none select-none">Settings</button>
+        </SlidingPillTrack>
+      </MotionProvider>,
+    );
+
+    const track = screen.getByTestId('window-drag-track');
+    const homeBtn = screen.getByRole('button', { name: 'Home' });
+    const newsBtn = screen.getByRole('button', { name: 'News' });
+    const portfolioBtn = screen.getByRole('button', { name: 'Portfolio' });
+    const settingsBtn = screen.getByRole('button', { name: 'Settings' });
+
+    expect(track.className).toContain('touch-none');
+    expect(track.className).toContain('select-none');
+    expect(track.style.touchAction).toBe('none');
+    expect(track).toHaveAttribute('data-pill-draggable', 'true');
+
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(mockRect(10, 0, 320, 44));
+    vi.spyOn(homeBtn, 'getBoundingClientRect').mockReturnValue(mockRect(10, 0, 80, 44));
+    vi.spyOn(newsBtn, 'getBoundingClientRect').mockReturnValue(mockRect(90, 0, 80, 44));
+    vi.spyOn(portfolioBtn, 'getBoundingClientRect').mockReturnValue(mockRect(170, 0, 80, 44));
+    vi.spyOn(settingsBtn, 'getBoundingClientRect').mockReturnValue(mockRect(250, 0, 80, 44));
+
+    // Start touch drag on a child button, then deliver move/up directly to window (simulating dropped pointer capture)
+    fireEvent(homeBtn, createPointerEvent('pointerdown', { clientX: 40, pointerId: 7, pointerType: 'touch' }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 120, pointerId: 7, pointerType: 'touch' }));
+
+    expect(track).toHaveAttribute('data-dragging', 'true');
+    expect(screen.getByTestId('sliding-pill-drag-preview')).toHaveTextContent('News');
+    expect(newsBtn).toHaveAttribute('data-drag-target', 'true');
+
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 210, pointerId: 7, pointerType: 'touch' }));
+    expect(screen.getByTestId('sliding-pill-drag-preview')).toHaveTextContent('Portfolio');
+    expect(portfolioBtn).toHaveAttribute('data-drag-target', 'true');
+
+    // Release on window guarantees magnetic snap to hovered tab
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 210, pointerId: 7, pointerType: 'touch' }));
+
+    expect(onSelectId).toHaveBeenCalledTimes(1);
+    expect(onSelectId).toHaveBeenCalledWith('portfolio');
+    expect(track).not.toHaveAttribute('data-dragging');
+    expect(portfolioBtn).not.toHaveAttribute('data-drag-target');
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('sliding-pill-drag-preview')).toBeNull();
+    });
+
+    cleanup();
+  });
+
+  it('renders GlassOrb with concentric single-origin SVG rings and truncated centered sublabel containment', () => {
+    render(
+      <GlassOrb
+        size="lg"
+        progress={68}
+        tone="accent"
+        label="2d"
+        sublabel="BOC_RATE_DECISION"
+        data-testid="concentric-orb"
+      />,
+    );
+
+    const orb = screen.getByTestId('concentric-orb');
+    // When progress ring is present, outer CSS border is omitted so SVG track & progress arc share one exact origin
+    expect(orb.className).not.toContain('border-[var(--border-subtle)]');
+
+    const svg = orb.querySelector('svg');
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute('class')).toContain('inset-0');
+    expect(svg?.getAttribute('class')).toContain('h-full');
+    expect(svg?.getAttribute('class')).toContain('w-full');
+
+    const circles = svg?.querySelectorAll('circle') ?? [];
+    expect(circles.length).toBe(2);
+    const [trackCircle, progressCircle] = Array.from(circles);
+    expect(trackCircle.getAttribute('cx')).toBe(progressCircle.getAttribute('cx'));
+    expect(trackCircle.getAttribute('cy')).toBe(progressCircle.getAttribute('cy'));
+    expect(trackCircle.getAttribute('r')).toBe(progressCircle.getAttribute('r'));
+
+    const sublabelEl = screen.getByText('BOC_RATE_DECISION');
+    expect(sublabelEl.className).toContain('truncate');
+    expect(sublabelEl.className).toContain('text-xs');
+    expect(sublabelEl.parentElement?.className).toContain('max-w-[78%]');
+    expect(sublabelEl.parentElement?.className).toContain('text-center');
+
+    cleanup();
+  });
 });
+
 

@@ -427,6 +427,14 @@
 }
 
 /* Sliding Pill Highlight Track & Expanding Mobile Dock Labels */
+[data-pill-draggable='true'],
+[data-pill-draggable='true'] [data-pill-id] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .sliding-pill-indicator {
   transition: opacity var(--motion-duration-fast) var(--motion-ease-effects);
   will-change: transform, width;
@@ -435,6 +443,7 @@
 .pill-tab-label-wrap {
   display: grid;
   grid-template-columns: 0fr;
+  align-items: center;
   transition: grid-template-columns var(--motion-duration-normal) var(--motion-ease-in-out);
 }
 
@@ -443,6 +452,8 @@
 }
 
 .pill-tab-label-inner {
+  display: inline-flex;
+  align-items: center;
   overflow: hidden;
   min-width: 0;
   opacity: 0;

@@ -217,8 +217,8 @@ const radiiLines = [
   `  --pill-md-pad-icon-h: ${formatDimCss(componentPill.pill.mdPadIconH)};`,
   `  --pill-lg-pad-text-h: ${formatDimCss(componentPill.pill.lgPadTextH)};`,
   `  --pill-lg-pad-icon-h: ${formatDimCss(componentPill.pill.lgPadIconH)};`,
-  `  --control-toolbar-blur: ${formatDimCss(componentPill.controlToolbar.blur)};`,
-  `  --control-toolbar-saturate: ${componentPill.controlToolbar.saturate.$value};`,
+  `  --control-toolbar-blur: 18px;`,
+  `  --control-toolbar-saturate: 175%;`,
   `  --state-hover-opacity: ${primitive.state.hoverOpacity.$value};`,
   `  --state-focus-opacity: ${primitive.state.focusOpacity.$value};`,
   `  --state-pressed-opacity: ${primitive.state.pressedOpacity.$value};`,
@@ -279,7 +279,7 @@ ${densityCss}
 ${emitColorBlock(":root, [data-theme='daylight'], [data-theme='light']", lightColors, false, [
   '--hairline-border: rgba(17, 19, 24, 0.08);',
   '--hairline-border-hover: rgba(17, 19, 24, 0.14);',
-  '--control-toolbar-bg: rgba(255, 255, 255, 0.70);',
+  '--control-toolbar-bg: rgba(255, 255, 255, 0.50);',
   '--scrim-bg: rgba(17, 19, 24, 0.45);',
   '--chart-grid: rgba(17, 19, 24, 0.08);',
   '--chart-area-opacity: 0.10;',
@@ -288,7 +288,7 @@ ${emitColorBlock(":root, [data-theme='daylight'], [data-theme='light']", lightCo
 ${emitColorBlock("[data-theme='sand']", sandColors, false, [
   '--hairline-border: rgba(25, 20, 14, 0.08);',
   '--hairline-border-hover: rgba(25, 20, 14, 0.14);',
-  '--control-toolbar-bg: rgba(254, 252, 249, 0.70);',
+  '--control-toolbar-bg: rgba(254, 252, 249, 0.50);',
   '--scrim-bg: rgba(25, 20, 14, 0.45);',
   '--chart-grid: rgba(25, 20, 14, 0.08);',
   '--chart-area-opacity: 0.10;',
@@ -297,7 +297,7 @@ ${emitColorBlock("[data-theme='sand']", sandColors, false, [
 ${emitColorBlock("[data-theme='twilight'], [data-theme='dark']", darkColors, true, [
   '--hairline-border: rgba(255, 255, 255, 0.08);',
   '--hairline-border-hover: rgba(255, 255, 255, 0.13);',
-  '--control-toolbar-bg: rgba(27, 31, 39, 0.70);',
+  '--control-toolbar-bg: rgba(27, 31, 39, 0.50);',
   '--scrim-bg: rgba(0, 0, 0, 0.62);',
   '--chart-grid: rgba(255, 255, 255, 0.08);',
   '--chart-area-opacity: 0.15;',
@@ -306,7 +306,7 @@ ${emitColorBlock("[data-theme='twilight'], [data-theme='dark']", darkColors, tru
 ${emitColorBlock("[data-theme='midnight']", midnightColors, true, [
   '--hairline-border: rgba(255, 255, 255, 0.08);',
   '--hairline-border-hover: rgba(255, 255, 255, 0.14);',
-  '--control-toolbar-bg: rgba(24, 31, 46, 0.70);',
+  '--control-toolbar-bg: rgba(24, 31, 46, 0.50);',
   '--scrim-bg: rgba(0, 0, 0, 0.64);',
   '--chart-grid: rgba(255, 255, 255, 0.08);',
   '--chart-area-opacity: 0.15;',
@@ -315,7 +315,7 @@ ${emitColorBlock("[data-theme='midnight']", midnightColors, true, [
 ${emitColorBlock("[data-theme='emerald']", emeraldColors, true, [
   '--hairline-border: rgba(255, 255, 255, 0.08);',
   '--hairline-border-hover: rgba(255, 255, 255, 0.14);',
-  '--control-toolbar-bg: rgba(22, 35, 33, 0.70);',
+  '--control-toolbar-bg: rgba(22, 35, 33, 0.50);',
   '--scrim-bg: rgba(0, 0, 0, 0.64);',
   '--chart-grid: rgba(255, 255, 255, 0.08);',
   '--chart-area-opacity: 0.15;',
@@ -324,7 +324,7 @@ ${emitColorBlock("[data-theme='emerald']", emeraldColors, true, [
 ${emitColorBlock("[data-theme='obsidian']", obsidianColors, true, [
   '--hairline-border: rgba(255, 255, 255, 0.08);',
   '--hairline-border-hover: rgba(255, 255, 255, 0.14);',
-  '--control-toolbar-bg: rgba(34, 31, 28, 0.70);',
+  '--control-toolbar-bg: rgba(34, 31, 28, 0.50);',
   '--scrim-bg: rgba(0, 0, 0, 0.64);',
   '--chart-grid: rgba(255, 255, 255, 0.08);',
   '--chart-area-opacity: 0.15;',
@@ -333,7 +333,7 @@ ${emitColorBlock("[data-theme='obsidian']", obsidianColors, true, [
 ${emitColorBlock("[data-theme='oled']", { ...darkColors, ...oledColors }, true, [
   '--hairline-border: rgba(255, 255, 255, 0.12);',
   '--hairline-border-hover: rgba(255, 255, 255, 0.20);',
-  '--control-toolbar-bg: rgba(11, 13, 17, 0.72);',
+  '--control-toolbar-bg: rgba(11, 13, 17, 0.54);',
   '--scrim-bg: rgba(0, 0, 0, 0.72);',
   '--chart-grid: rgba(255, 255, 255, 0.10);',
   '--chart-area-opacity: 0.18;',

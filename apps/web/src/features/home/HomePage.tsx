@@ -1,5 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  QueryClient,
+  QueryClientContext,
+  useQuery,
+} from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Calendar,
@@ -105,6 +117,136 @@ interface SectionDescriptor {
   render: (isPaired: boolean) => React.ReactNode;
 }
 
+interface HomeCommandCenterData {
+  overview: MarketOverview | null;
+  macroPulse: MacroPulseResponse | null;
+  triageItems: NewsTriageRecord[];
+  triageProvenance: DataProvenance;
+  portfolio: PortfolioSummary | null;
+  calendarEvents: CalendarEvent[];
+  loadError: string | null;
+}
+
+const HOME_COMMAND_CENTER_QUERY_KEY = ['home', 'command-center'] as const;
+const HOME_STALE_TIME_MS = 60_000;
+const HOME_GC_TIME_MS = 10 * 60_000;
+
+const EMPTY_HOME_COMMAND_CENTER: HomeCommandCenterData = {
+  overview: null,
+  macroPulse: null,
+  triageItems: [],
+  triageProvenance: 'live',
+  portfolio: null,
+  calendarEvents: [],
+  loadError: null,
+};
+
+const fallbackHomeQueryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: HOME_STALE_TIME_MS,
+      gcTime: HOME_GC_TIME_MS,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+async function fetchHomeCommandCenter(
+  signal: AbortSignal | undefined,
+  force: boolean,
+  previous?: HomeCommandCenterData,
+): Promise<HomeCommandCenterData> {
+  const reqOpts = force ? { signal, skipCache: true } : { signal };
+  const [overviewRes, macroRes, triageRes, portfolioRes, calendarRes] =
+    await Promise.allSettled([
+      apiGet<MarketOverview>('/api/market/overview', reqOpts),
+      apiGet<MacroPulseResponse>('/api/macro', reqOpts),
+      apiGet<TriageFeedResponse | { items: NewsTriageRecord[] }>(
+        '/api/triage/feed?limit=6',
+        reqOpts,
+      ),
+      apiGet<PortfolioSummary>('/api/portfolio', reqOpts),
+      apiGet<CalendarResponse | { events: CalendarEvent[] }>(
+        '/api/calendar',
+        reqOpts,
+      ),
+    ]);
+
+  let overview = previous?.overview ?? null;
+  let loadError: string | null = null;
+  if (overviewRes.status === 'fulfilled' && overviewRes.value) {
+    overview = overviewRes.value;
+  } else if (overviewRes.status === 'rejected') {
+    loadError =
+      'Could not refresh market data. Showing any saved prices below.';
+  }
+
+  const macroPulse =
+    macroRes.status === 'fulfilled' && macroRes.value
+      ? macroRes.value
+      : (previous?.macroPulse ?? null);
+
+  let triageItems = previous?.triageItems ?? [];
+  let triageProvenance: DataProvenance = previous?.triageProvenance ?? 'live';
+  if (triageRes.status === 'fulfilled' && triageRes.value) {
+    triageItems = Array.isArray(triageRes.value.items)
+      ? triageRes.value.items
+      : [];
+    if ('provenance' in triageRes.value && triageRes.value.provenance) {
+      triageProvenance = triageRes.value.provenance;
+    }
+  }
+
+  const portfolio =
+    portfolioRes.status === 'fulfilled' && portfolioRes.value
+      ? portfolioRes.value
+      : (previous?.portfolio ?? null);
+
+  const calendarEvents =
+    calendarRes.status === 'fulfilled' && calendarRes.value
+      ? Array.isArray(calendarRes.value.events)
+        ? calendarRes.value.events
+        : []
+      : (previous?.calendarEvents ?? []);
+
+  return {
+    overview,
+    macroPulse,
+    triageItems,
+    triageProvenance,
+    portfolio,
+    calendarEvents,
+    loadError,
+  };
+}
+
+function formatEventOrbSublabel(ev: CalendarEvent): string {
+  if (ev.symbol) return ev.symbol;
+  const normalized = ev.kind.trim().toLowerCase();
+  switch (normalized) {
+    case 'boc_rate':
+    case 'boc':
+      return 'BoC';
+    case 'fomc':
+      return 'FOMC';
+    case 'cpi':
+      return 'CPI';
+    case 'jobs':
+      return 'Jobs';
+    case 'gdp':
+      return 'GDP';
+    case 'pce':
+      return 'PCE';
+    case 'earnings':
+      return 'Earn';
+    default: {
+      const token = normalized.split(/[_\s-]+/)[0] ?? normalized;
+      return token.slice(0, 5).toUpperCase();
+    }
+  }
+}
+
 function computeDaysUntil(dateStr: string): number {
   const target = Date.parse(`${dateStr}T13:30:00Z`);
   if (!Number.isFinite(target)) return 0;
@@ -114,6 +256,8 @@ function computeDaysUntil(dateStr: string): number {
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
+  const contextQueryClient = useContext(QueryClientContext);
+  const activeQueryClient = contextQueryClient ?? fallbackHomeQueryClient;
   const {
     primaryCurrency,
     overviewBubbleSymbols,
@@ -134,16 +278,7 @@ export const HomePage: React.FC = () => {
   } = useLiveQuotes();
   const { items: watchlistItems, isWatched, toggleWatchlist } = useWatchlist();
 
-  const [overview, setOverview] = useState<MarketOverview | null>(null);
-  const [macroPulse, setMacroPulse] = useState<MacroPulseResponse | null>(null);
-  const [triageItems, setTriageItems] = useState<NewsTriageRecord[]>([]);
-  const [triageProvenance, setTriageProvenance] =
-    useState<DataProvenance>('live');
-  const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
-  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
+  const forceNextFetchRef = useRef(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const tableScrollRef = useRef<HTMLDivElement>(null);
 
@@ -157,87 +292,64 @@ export const HomePage: React.FC = () => {
     setUniverseFilter(homepageLayout.limits.equitiesDefaultFilter);
   }, [homepageLayout.limits.equitiesDefaultFilter]);
 
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-
-    async function loadCommandCenter() {
-      setIsLoading(true);
-      setLoadError(null);
-      const [overviewRes, macroRes, triageRes, portfolioRes, calendarRes] =
-        await Promise.allSettled([
-          apiGet<MarketOverview>('/api/market/overview', {
-            signal: controller.signal,
-          }),
-          apiGet<MacroPulseResponse>('/api/macro', {
-            signal: controller.signal,
-          }),
-          apiGet<TriageFeedResponse | { items: NewsTriageRecord[] }>(
-            '/api/triage/feed?limit=6',
-            { signal: controller.signal },
-          ),
-          apiGet<PortfolioSummary>('/api/portfolio', {
-            signal: controller.signal,
-          }),
-          apiGet<CalendarResponse | { events: CalendarEvent[] }>(
-            '/api/calendar',
-            { signal: controller.signal },
-          ),
-        ]);
-
-      if (!active) return;
-
-      if (overviewRes.status === 'fulfilled' && overviewRes.value) {
-        setOverview(overviewRes.value);
-      } else if (overviewRes.status === 'rejected') {
-        setLoadError(
-          'Could not refresh market data. Showing any saved prices below.',
+  const {
+    data: commandCenter,
+    isPending: isHomePending,
+    refetch: refetchHome,
+  } = useQuery<HomeCommandCenterData>(
+    {
+      queryKey: HOME_COMMAND_CENTER_QUERY_KEY,
+      queryFn: ({ signal }) => {
+        const force = forceNextFetchRef.current;
+        forceNextFetchRef.current = false;
+        const previous = activeQueryClient.getQueryData<HomeCommandCenterData>(
+          HOME_COMMAND_CENTER_QUERY_KEY,
         );
-      }
-      if (macroRes.status === 'fulfilled' && macroRes.value) {
-        setMacroPulse(macroRes.value);
-      }
-      if (triageRes.status === 'fulfilled' && triageRes.value) {
-        const list = Array.isArray(triageRes.value.items)
-          ? triageRes.value.items
-          : [];
-        setTriageItems(list);
-        if ('provenance' in triageRes.value && triageRes.value.provenance) {
-          setTriageProvenance(triageRes.value.provenance);
-        }
-      }
-      if (portfolioRes.status === 'fulfilled' && portfolioRes.value) {
-        setPortfolio(portfolioRes.value);
-      }
-      if (calendarRes.status === 'fulfilled' && calendarRes.value) {
-        const events = Array.isArray(calendarRes.value.events)
-          ? calendarRes.value.events
-          : [];
-        setCalendarEvents(events);
-      }
-      setIsLoading(false);
-    }
+        return fetchHomeCommandCenter(signal, force, previous);
+      },
+      staleTime: HOME_STALE_TIME_MS,
+      gcTime: HOME_GC_TIME_MS,
+      refetchOnWindowFocus: false,
+    },
+    activeQueryClient,
+  );
 
-    void loadCommandCenter();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [reloadNonce]);
+  const handleForceSync = useCallback(() => {
+    forceNextFetchRef.current = true;
+    void refreshNow();
+    void refetchHome();
+  }, [refreshNow, refetchHome]);
+
+  const overview = commandCenter?.overview ?? null;
+  const macroPulse = commandCenter?.macroPulse ?? null;
+  const triageProvenance: DataProvenance =
+    commandCenter?.triageProvenance ?? 'live';
+  const portfolio = commandCenter?.portfolio ?? null;
+  const calendarEvents = commandCenter?.calendarEvents ?? [];
+  const loadError = commandCenter?.loadError ?? null;
 
   useEffect(() => {
     const upsertRecord = (record: NewsTriageRecord) => {
-      setTriageItems((prev) => {
-        const idx = prev.findIndex(
-          (item) =>
-            item.id === record.id ||
-            (Boolean(record.articleId) && item.articleId === record.articleId),
-        );
-        if (idx === -1) return [record, ...prev].slice(0, 12);
-        const copy = [...prev];
-        copy[idx] = record;
-        return copy;
-      });
+      activeQueryClient.setQueryData<HomeCommandCenterData>(
+        HOME_COMMAND_CENTER_QUERY_KEY,
+        (prev) => {
+          const base = prev ?? EMPTY_HOME_COMMAND_CENTER;
+          const idx = base.triageItems.findIndex(
+            (item) =>
+              item.id === record.id ||
+              (Boolean(record.articleId) &&
+                item.articleId === record.articleId),
+          );
+          const nextItems =
+            idx === -1
+              ? [record, ...base.triageItems].slice(0, 12)
+              : base.triageItems.map((item, i) => (i === idx ? record : item));
+          return {
+            ...base,
+            triageItems: nextItems,
+          };
+        },
+      );
     };
 
     const unsubTriage = onRealtimeTriage(({ record }) => {
@@ -247,7 +359,14 @@ export const HomePage: React.FC = () => {
       if (domain === 'portfolio') {
         void apiGet<PortfolioSummary>('/api/portfolio', { skipCache: true })
           .then((res) => {
-            if (res) setPortfolio(res);
+            if (!res) return;
+            activeQueryClient.setQueryData<HomeCommandCenterData>(
+              HOME_COMMAND_CENTER_QUERY_KEY,
+              (prev) => ({
+                ...(prev ?? EMPTY_HOME_COMMAND_CENTER),
+                portfolio: res,
+              }),
+            );
           })
           .catch(() => {});
       } else if (domain === 'calendar') {
@@ -256,7 +375,14 @@ export const HomePage: React.FC = () => {
           { skipCache: true },
         )
           .then((res) => {
-            if (Array.isArray(res?.events)) setCalendarEvents(res.events);
+            if (!Array.isArray(res?.events)) return;
+            activeQueryClient.setQueryData<HomeCommandCenterData>(
+              HOME_COMMAND_CENTER_QUERY_KEY,
+              (prev) => ({
+                ...(prev ?? EMPTY_HOME_COMMAND_CENTER),
+                calendarEvents: res.events,
+              }),
+            );
           })
           .catch(() => {});
       }
@@ -266,29 +392,28 @@ export const HomePage: React.FC = () => {
       unsubTriage();
       unsubSync();
     };
-  }, []);
+  }, [activeQueryClient]);
 
-  useEffect(() => {
-    if (liveTriageItems.length === 0) return;
-    setTriageItems((prev) => {
-      const next = [...prev];
-      for (const record of liveTriageItems) {
-        const idx = next.findIndex(
-          (item) =>
-            item.id === record.id ||
-            (Boolean(record.articleId) && item.articleId === record.articleId),
-        );
-        if (idx === -1) {
-          next.unshift(record);
-        } else {
-          next[idx] = record;
-        }
+  const triageItems = useMemo<NewsTriageRecord[]>(() => {
+    const base = commandCenter?.triageItems ?? [];
+    if (liveTriageItems.length === 0) return base;
+    const next = [...base];
+    for (const record of liveTriageItems) {
+      const idx = next.findIndex(
+        (item) =>
+          item.id === record.id ||
+          (Boolean(record.articleId) && item.articleId === record.articleId),
+      );
+      if (idx === -1) {
+        next.unshift(record);
+      } else {
+        next[idx] = record;
       }
-      return next.slice(0, 12);
-    });
-  }, [liveTriageItems]);
+    }
+    return next.slice(0, 12);
+  }, [commandCenter?.triageItems, liveTriageItems]);
 
-  const showSkeleton = useDelayedLoading(isLoading && !overview);
+  const showSkeleton = useDelayedLoading(isHomePending && !overview);
 
   const effectiveFxRate =
     macroPulse?.fx?.rate ?? overview?.fx?.rate ?? fx.rate ?? 1.38;
@@ -838,7 +963,7 @@ export const HomePage: React.FC = () => {
                             : ev.title
                         }
                         label={days === 0 ? 'TODAY' : `${days}d`}
-                        sublabel={ev.symbol ?? ev.kind.toUpperCase()}
+                        sublabel={formatEventOrbSublabel(ev)}
                       />
                       <div className="mt-2 max-w-[124px] truncate text-xs font-semibold text-primary">
                         {ev.title}
@@ -1211,7 +1336,7 @@ export const HomePage: React.FC = () => {
       {loadError && (
         <InlineError
           message={loadError}
-          onRetry={() => setReloadNonce((n) => n + 1)}
+          onRetry={handleForceSync}
         />
       )}
 
@@ -1235,7 +1360,7 @@ export const HomePage: React.FC = () => {
           size="sm"
           variant="subtle"
           leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-          onClick={() => void refreshNow()}
+          onClick={handleForceSync}
         >
           Sync
         </AppPillButton>

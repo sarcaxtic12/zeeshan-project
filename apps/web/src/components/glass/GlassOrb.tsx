@@ -98,9 +98,10 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
   const isInteractive = typeof onClick === 'function';
 
   const normalizedProgress = normalizeProgress(progress);
+  const hasProgress = !loading && normalizedProgress !== null;
   const strokeWidth = diameter >= 100 ? 3.5 : diameter >= 56 ? 2.75 : 2.25;
-  const radius = (diameter - strokeWidth * 2 - 4) / 2;
-  const circumference = 2 * Math.PI * Math.max(1, radius);
+  const radius = Math.max(1, (diameter - strokeWidth) / 2 - 1);
+  const circumference = 2 * Math.PI * radius;
   const strokeColor = TONE_STROKE_MAP[tone];
 
   const Component = isInteractive ? 'button' : 'div';
@@ -117,11 +118,15 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         width: `${diameter}px`,
         height: `${diameter}px`,
       }}
-      className={`relative inline-flex aspect-square shrink-0 select-none flex-col items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-center transition-colors ${
+      className={`relative inline-flex aspect-square shrink-0 select-none flex-col items-center justify-center rounded-full bg-[var(--bg-surface)] text-center transition-colors ${
+        hasProgress ? '' : 'border border-[var(--border-subtle)]'
+      } ${
         active ? 'bg-[var(--bg-elevated)] ring-2 ring-[var(--accent)]' : ''
       } ${
         isInteractive
-          ? 'cursor-pointer hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
+          ? `cursor-pointer hover:bg-[var(--bg-hover)] ${
+              hasProgress ? '' : 'hover:border-[var(--border-strong)]'
+            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`
           : ''
       } ${className}`}
     >
@@ -133,14 +138,12 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         />
       )}
 
-      {/* SVG Radial Progress Arc */}
-      {!loading && normalizedProgress !== null && (
+      {/* Concentric SVG Outer Track & Radial Progress Arc */}
+      {hasProgress && (
         <svg
           aria-hidden="true"
-          width={diameter}
-          height={diameter}
           viewBox={`0 0 ${diameter} ${diameter}`}
-          className="pointer-events-none absolute inset-0 -rotate-90"
+          className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
         >
           <circle
             cx={diameter / 2}
@@ -165,15 +168,11 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
       )}
 
       {/* Interior Content */}
-      <div
-        className={`relative z-10 flex flex-col items-center justify-center leading-tight ${
-          diameter >= 96 ? 'px-3' : 'px-1.5'
-        }`}
-      >
+      <div className="relative z-10 flex w-full max-w-[78%] flex-col items-center justify-center px-1.5 text-center leading-tight">
         {children}
         {label !== undefined && (
           <span
-            className={`tabular-nums font-semibold text-[var(--text-primary)] ${
+            className={`w-full truncate tabular-nums font-semibold text-[var(--text-primary)] ${
               diameter >= 96 ? 'text-xs md:text-sm' : 'text-xs'
             }`}
           >
@@ -181,7 +180,7 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
           </span>
         )}
         {sublabel !== undefined && (
-          <span className="tabular-nums max-w-full truncate text-xs font-medium text-[var(--text-secondary)]">
+          <span className="w-full truncate tabular-nums text-xs font-medium text-[var(--text-secondary)]">
             {sublabel}
           </span>
         )}

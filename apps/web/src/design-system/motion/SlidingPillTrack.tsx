@@ -93,7 +93,7 @@ const DRAG_PREVIEW_SPRING = {
   mass: 0.65,
 };
 
-const DRAG_THRESHOLD_PX = 5;
+const DRAG_THRESHOLD_PX = 4;
 const MIN_PILL_WIDTH = 36;
 const SETTLE_DELAY_MS = 260;
 const MAGNETIC_PULL_FACTOR = 0.35;
@@ -113,10 +113,16 @@ function measurePillBox(trackEl: HTMLElement, itemEl: HTMLElement): PillBox {
   const trackRect = trackEl.getBoundingClientRect();
   const itemRect = itemEl.getBoundingClientRect();
   return {
-    x: itemRect.left - trackRect.left + trackEl.scrollLeft,
-    y: itemRect.top - trackRect.top + trackEl.scrollTop,
-    width: itemRect.width,
-    height: itemRect.height,
+    x:
+      Math.round(
+        (itemRect.left - trackRect.left - trackEl.clientLeft + trackEl.scrollLeft) * 100,
+      ) / 100,
+    y:
+      Math.round(
+        (itemRect.top - trackRect.top - trackEl.clientTop + trackEl.scrollTop) * 100,
+      ) / 100,
+    width: Math.round(itemRect.width * 100) / 100,
+    height: Math.round(itemRect.height * 100) / 100,
   };
 }
 
@@ -304,6 +310,10 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   activeIdRef.current = activeId;
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
+  const onSelectIdRef = useRef(onSelectId);
+  onSelectIdRef.current = onSelectId;
+  const collapseInactiveLabelsRef = useRef(collapseInactiveLabels);
+  collapseInactiveLabelsRef.current = collapseInactiveLabels;
 
   // Deterministic label-expansion settle refs
   const settleTimerRef = useRef<number | null>(null);
@@ -316,6 +326,14 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   const dragTargetIdRef = useRef<string | null>(null);
   const dragBoxesRef = useRef<DragItemSnapshot[] | null>(null);
   const suppressClickRef = useRef(false);
+  const windowDragCleanupRef = useRef<(() => void) | null>(null);
+
+  const detachWindowDragListeners = useCallback(() => {
+    if (windowDragCleanupRef.current) {
+      windowDragCleanupRef.current();
+      windowDragCleanupRef.current = null;
+    }
+  }, []);
 
   const clearSettleTimer = useCallback(() => {
     if (settleTimerRef.current !== null && typeof window !== 'undefined') {
@@ -436,8 +454,9 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   useEffect(() => {
     return () => {
       clearSettleTimer();
+      detachWindowDragListeners();
     };
-  }, [clearSettleTimer]);
+  }, [clearSettleTimer, detachWindowDragListeners]);
 
   // Re-sync on idle viewport/container resize or font load without chasing CSS transitions
   useEffect(() => {
@@ -492,141 +511,188 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     });
   };
 
+  const processPointerMove = useCallback(
+    (e: PointerEvent) => {
+      const pointerId = e.pointerId ?? 0;
+      if (pointerIdRef.current !== pointerId) return;
+      const trackEl = trackRef.current;
+      if (!trackEl) return;
+
+      const dx = Math.abs(e.clientX - startXRef.current);
+      if (!isDraggingRef.current) {
+        if (dx <= DRAG_THRESHOLD_PX) return;
+        isDraggingRef.current = true;
+        setIsDragging(true);
+        clearSettleTimer();
+        dragBoxesRef.current = snapshotDragItems(trackEl);
+        if (typeof trackEl.setPointerCapture === 'function') {
+          try {
+            trackEl.setPointerCapture(pointerId);
+          } catch {
+            // ignore if capture is unavailable or dropped (window listeners still track)
+          }
+        }
+      }
+
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const boxes =
+        dragBoxesRef.current && dragBoxesRef.current.length > 0
+          ? dragBoxesRef.current
+          : snapshotDragItems(trackEl);
+      if (boxes.length === 0) return;
+
+      const trackRect = trackEl.getBoundingClientRect();
+      const pointerXInTrack =
+        e.clientX - trackRect.left - trackEl.clientLeft + trackEl.scrollLeft;
+      const hoveredIdx = findHoveredIndex(boxes, pointerXInTrack);
+      const hovered = boxes[hoveredIdx];
+      const hoveredId = hovered.id;
+      const hoveredBox = hovered.box;
+
+      if (dragTargetIdRef.current !== hoveredId) {
+        clearDragTargets(trackEl);
+        hovered.el.setAttribute('data-drag-target', 'true');
+        dragTargetIdRef.current = hoveredId;
+        setDragTargetId(hoveredId);
+      }
+
+      const pillWidth = collapseInactiveLabelsRef.current
+        ? Math.max(MIN_PILL_WIDTH, hoveredBox.width)
+        : hoveredBox.width;
+      const firstBox = boxes[0].box;
+      const lastBox = boxes[boxes.length - 1].box;
+      const minX = firstBox.x;
+      const maxX = Math.max(minX, lastBox.x + lastBox.width - pillWidth);
+
+      const clampedPointerX = clamp(pointerXInTrack - pillWidth / 2, minX, maxX);
+      const nearestCenterX = hoveredBox.x + (hoveredBox.width - pillWidth) / 2;
+      const blendedX = clamp(
+        clampedPointerX +
+          (nearestCenterX - clampedPointerX) * MAGNETIC_PULL_FACTOR,
+        minX,
+        maxX,
+      );
+
+      // Invalidate resting box cache so release ALWAYS spring-snaps cleanly back to a tab
+      lastTargetBoxRef.current = null;
+
+      indicatorY.jump(hoveredBox.y);
+      indicatorHeight.jump(hoveredBox.height);
+      if (reducedMotionRef.current) {
+        indicatorX.jump(blendedX);
+        indicatorWidth.jump(pillWidth);
+      } else {
+        animate(indicatorX, blendedX, DRAG_FOLLOW_SPRING);
+        animate(indicatorWidth, pillWidth, SPRING_TRANSITION);
+      }
+      setIndicatorReady(true);
+    },
+    [
+      clearSettleTimer,
+      indicatorHeight,
+      indicatorWidth,
+      indicatorX,
+      indicatorY,
+    ],
+  );
+
+  const finishDrag = useCallback(
+    (pointerId: number, cancelled: boolean) => {
+      if (pointerIdRef.current !== pointerId) return;
+      detachWindowDragListeners();
+
+      const trackEl = trackRef.current;
+      const wasDragging = isDraggingRef.current;
+      const targetId = dragTargetIdRef.current;
+
+      clearDragTargets(trackEl);
+      if (
+        wasDragging &&
+        trackEl &&
+        typeof trackEl.releasePointerCapture === 'function'
+      ) {
+        try {
+          if (
+            typeof trackEl.hasPointerCapture !== 'function' ||
+            trackEl.hasPointerCapture(pointerId)
+          ) {
+            trackEl.releasePointerCapture(pointerId);
+          }
+        } catch {
+          // ignore release errors
+        }
+      }
+
+      pointerIdRef.current = null;
+      isDraggingRef.current = false;
+      dragTargetIdRef.current = null;
+      dragBoxesRef.current = null;
+      setIsDragging(false);
+      setDragTargetId(null);
+
+      if (!wasDragging) return;
+
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+
+      const currentActiveId = activeIdRef.current;
+      const resolvedId = !cancelled && targetId ? targetId : currentActiveId;
+      if (
+        !cancelled &&
+        targetId &&
+        targetId !== currentActiveId &&
+        onSelectIdRef.current
+      ) {
+        onSelectIdRef.current(targetId);
+      }
+      syncToItemId(resolvedId, { forceInstant: false, forceAnimate: true });
+      if (collapseInactiveLabelsRef.current) {
+        scheduleSettleCheck(resolvedId);
+      }
+    },
+    [detachWindowDragListeners, scheduleSettleCheck, syncToItemId],
+  );
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggable) return;
+    if (!draggable || typeof window === 'undefined') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-    pointerIdRef.current = e.pointerId ?? 0;
+    detachWindowDragListeners();
+
+    const pointerId = e.pointerId ?? 0;
+    pointerIdRef.current = pointerId;
     startXRef.current = e.clientX;
     isDraggingRef.current = false;
     dragTargetIdRef.current = null;
     dragBoxesRef.current = null;
     suppressClickRef.current = false;
-  };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const pointerId = e.pointerId ?? 0;
-    if (!draggable || pointerIdRef.current !== pointerId) return;
-    const trackEl = trackRef.current;
-    if (!trackEl) return;
+    const onWindowPointerMove = (moveEvent: PointerEvent) => {
+      processPointerMove(moveEvent);
+    };
+    const onWindowPointerUp = (upEvent: PointerEvent) => {
+      finishDrag(upEvent.pointerId ?? 0, false);
+    };
+    const onWindowPointerCancel = (cancelEvent: PointerEvent) => {
+      finishDrag(cancelEvent.pointerId ?? 0, true);
+    };
 
-    const dx = Math.abs(e.clientX - startXRef.current);
-    if (!isDraggingRef.current) {
-      if (dx <= DRAG_THRESHOLD_PX) return;
-      isDraggingRef.current = true;
-      setIsDragging(true);
-      clearSettleTimer();
-      dragBoxesRef.current = snapshotDragItems(trackEl);
-      if (typeof trackEl.setPointerCapture === 'function') {
-        try {
-          trackEl.setPointerCapture(pointerId);
-        } catch {
-          // ignore if capture is unavailable in synthetic test environments
-        }
-      }
-    }
+    window.addEventListener('pointermove', onWindowPointerMove, {
+      passive: false,
+    });
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
 
-    const boxes =
-      dragBoxesRef.current && dragBoxesRef.current.length > 0
-        ? dragBoxesRef.current
-        : snapshotDragItems(trackEl);
-    if (boxes.length === 0) return;
-
-    const trackRect = trackEl.getBoundingClientRect();
-    const pointerXInTrack = e.clientX - trackRect.left + trackEl.scrollLeft;
-    const hoveredIdx = findHoveredIndex(boxes, pointerXInTrack);
-    const hovered = boxes[hoveredIdx];
-    const hoveredId = hovered.id;
-    const hoveredBox = hovered.box;
-
-    if (dragTargetIdRef.current !== hoveredId) {
-      clearDragTargets(trackEl);
-      hovered.el.setAttribute('data-drag-target', 'true');
-      dragTargetIdRef.current = hoveredId;
-      setDragTargetId(hoveredId);
-    }
-
-    const pillWidth = collapseInactiveLabels
-      ? Math.max(MIN_PILL_WIDTH, hoveredBox.width)
-      : hoveredBox.width;
-    const firstBox = boxes[0].box;
-    const lastBox = boxes[boxes.length - 1].box;
-    const minX = firstBox.x;
-    const maxX = Math.max(minX, lastBox.x + lastBox.width - pillWidth);
-
-    const clampedPointerX = clamp(pointerXInTrack - pillWidth / 2, minX, maxX);
-    const nearestCenterX = hoveredBox.x + (hoveredBox.width - pillWidth) / 2;
-    const blendedX = clamp(
-      clampedPointerX + (nearestCenterX - clampedPointerX) * MAGNETIC_PULL_FACTOR,
-      minX,
-      maxX,
-    );
-
-    // Invalidate resting box cache so release ALWAYS spring-snaps cleanly back to a tab
-    lastTargetBoxRef.current = null;
-
-    indicatorY.jump(hoveredBox.y);
-    indicatorHeight.jump(hoveredBox.height);
-    if (reducedMotionRef.current) {
-      indicatorX.jump(blendedX);
-      indicatorWidth.jump(pillWidth);
-    } else {
-      animate(indicatorX, blendedX, DRAG_FOLLOW_SPRING);
-      animate(indicatorWidth, pillWidth, SPRING_TRANSITION);
-    }
-    setIndicatorReady(true);
-  };
-
-  const finishDrag = (
-    e: React.PointerEvent<HTMLDivElement>,
-    cancelled: boolean,
-  ) => {
-    const pointerId = e.pointerId ?? 0;
-    if (!draggable || pointerIdRef.current !== pointerId) return;
-    const trackEl = trackRef.current;
-    const wasDragging = isDraggingRef.current;
-    const targetId = dragTargetIdRef.current;
-
-    clearDragTargets(trackEl);
-    if (
-      wasDragging &&
-      trackEl &&
-      typeof trackEl.releasePointerCapture === 'function'
-    ) {
-      try {
-        if (
-          typeof trackEl.hasPointerCapture !== 'function' ||
-          trackEl.hasPointerCapture(pointerId)
-        ) {
-          trackEl.releasePointerCapture(pointerId);
-        }
-      } catch {
-        // ignore release errors
-      }
-    }
-
-    pointerIdRef.current = null;
-    isDraggingRef.current = false;
-    dragTargetIdRef.current = null;
-    dragBoxesRef.current = null;
-    setIsDragging(false);
-    setDragTargetId(null);
-
-    if (!wasDragging) return;
-
-    suppressClickRef.current = true;
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 0);
-
-    const resolvedId = !cancelled && targetId ? targetId : activeId;
-    if (!cancelled && targetId && targetId !== activeId && onSelectId) {
-      onSelectId(targetId);
-    }
-    syncToItemId(resolvedId, { forceInstant: false, forceAnimate: true });
-    if (collapseInactiveLabels) {
-      scheduleSettleCheck(resolvedId);
-    }
+    windowDragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerCancel);
+    };
   };
 
   const handleClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -645,15 +711,16 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       <div
         ref={trackRef}
         data-testid={dataTestId}
+        data-pill-draggable={draggable ? 'true' : undefined}
         data-dragging={isDragging ? 'true' : undefined}
         style={draggable ? { touchAction: 'none' } : undefined}
         onPointerDown={draggable ? handlePointerDown : undefined}
-        onPointerMove={draggable ? handlePointerMove : undefined}
-        onPointerUp={draggable ? (e) => finishDrag(e, false) : undefined}
-        onPointerCancel={draggable ? (e) => finishDrag(e, true) : undefined}
-        onLostPointerCapture={draggable ? (e) => finishDrag(e, true) : undefined}
         onClickCapture={draggable ? handleClickCapture : undefined}
-        className={cn('group/pill-track relative', className)}
+        className={cn(
+          'group/pill-track relative',
+          draggable && 'touch-none select-none',
+          className,
+        )}
       >
         <m.span
           aria-hidden="true"
