@@ -1,0 +1,1 @@
+export { WatchlistAlertsPage } from './WatchlistAlertsPage';

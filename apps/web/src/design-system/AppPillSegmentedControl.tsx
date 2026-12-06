@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { cn } from './cn';
 import {
   SlidingPillTrack,
@@ -51,7 +51,9 @@ function SegmentItems<T extends string>({
       {options.map((opt, idx) => {
         const active = opt.value === value;
         const paddingSize =
-          size === 'sm' ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-xs md:text-sm';
+          size === 'sm'
+            ? 'h-8 px-2.5 sm:px-3 text-xs'
+            : 'h-9 px-2.5 sm:px-3.5 text-xs md:text-sm';
         return (
           <button
             key={opt.value}
@@ -68,12 +70,12 @@ function SegmentItems<T extends string>({
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
-              'coarse-hit-target relative z-10 inline-flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap',
+              'coarse-hit-target relative z-10 inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold whitespace-nowrap',
               uxRadius('pill'),
               uxMotion('fast'),
               paddingSize,
-              opt.icon && (size === 'sm' ? 'ps-2.5' : 'ps-3'),
-              fullWidth && 'flex-1',
+              opt.icon && (size === 'sm' ? 'ps-2 sm:ps-2.5' : 'ps-2.5 sm:ps-3'),
+              fullWidth && 'min-w-0 flex-1 shrink',
               active
                 ? indicatorReady
                   ? 'text-[var(--text-primary)]'
@@ -87,7 +89,7 @@ function SegmentItems<T extends string>({
                 {opt.icon}
               </span>
             )}
-            <span>{opt.label}</span>
+            <span className={cn(fullWidth && 'truncate')}>{opt.label}</span>
             {opt.count !== undefined && (
               <span
                 className={cn(
@@ -121,6 +123,15 @@ export function AppPillSegmentedControl<T extends string = string>({
     .map((opt, idx) => (!opt.disabled ? idx : -1))
     .filter((idx) => idx >= 0);
 
+  useEffect(() => {
+    const activeIdx = options.findIndex((opt) => opt.value === value);
+    if (activeIdx < 0) return;
+    const activeEl = itemRefs.current[activeIdx];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
+  }, [value, options]);
+
   const moveFocus = (nextIdx: number) => {
     const opt = options[nextIdx];
     if (!opt || opt.disabled) return;
@@ -151,31 +162,41 @@ export function AppPillSegmentedControl<T extends string = string>({
 
   return (
     <div
-      role="radiogroup"
-      aria-label={ariaLabel}
-      data-testid={dataTestId}
       className={cn(
-        'relative inline-flex border border-[var(--hairline-border)] bg-[var(--surface-low)] p-1',
-        uxRadius('pill'),
-        fullWidth && 'w-full',
+        'max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        fullWidth ? 'w-full' : 'inline-flex',
         className
       )}
     >
-      <SlidingPillTrack
-        activeId={value}
-        indicatorClassName="bg-[var(--surface-lowest)]"
-        className={cn('inline-flex items-center gap-0.5', fullWidth && 'w-full')}
+      <div
+        role="radiogroup"
+        aria-label={ariaLabel}
+        data-testid={dataTestId}
+        className={cn(
+          'relative inline-flex border border-[var(--hairline-border)] bg-[var(--surface-low)] p-1',
+          uxRadius('pill'),
+          fullWidth ? 'w-full max-w-full' : 'shrink-0'
+        )}
       >
-        <SegmentItems
-          options={options}
-          value={value}
-          onChange={onChange}
-          size={size}
-          fullWidth={fullWidth}
-          itemRefs={itemRefs}
-          handleKeyDown={handleKeyDown}
-        />
-      </SlidingPillTrack>
+        <SlidingPillTrack
+          activeId={value}
+          indicatorClassName="bg-[var(--surface-lowest)]"
+          className={cn(
+            'inline-flex items-center gap-0.5',
+            fullWidth && 'w-full min-w-0'
+          )}
+        >
+          <SegmentItems
+            options={options}
+            value={value}
+            onChange={onChange}
+            size={size}
+            fullWidth={fullWidth}
+            itemRefs={itemRefs}
+            handleKeyDown={handleKeyDown}
+          />
+        </SlidingPillTrack>
+      </div>
     </div>
   );
 }

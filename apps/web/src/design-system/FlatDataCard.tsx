@@ -26,9 +26,9 @@ const VARIANT_CLASSES: Record<FlatDataCardVariant, string> = {
 
 const PAD_CLASSES: Record<FlatDataCardPadding, string> = {
   none: '',
-  sm: 'p-3.5',
-  md: 'p-5',
-  lg: 'p-6',
+  sm: 'p-[calc(var(--density-card-pad)*0.75)]',
+  md: 'p-[var(--density-card-pad)]',
+  lg: 'p-[calc(var(--density-card-pad)*1.25)]',
 };
 
 const TONE_BORDERS: Record<FlatDataCardTone, string> = {

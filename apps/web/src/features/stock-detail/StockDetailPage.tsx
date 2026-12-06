@@ -47,24 +47,24 @@ import {
   GlassOrb,
   GlassSegmentedPill,
   GlassVessel,
-} from '../components/glass';
-import { HistoricalChart } from '../components/charts/HistoricalChart';
-import { SentimentPanel } from '../components/charts/SentimentPanel';
-import { DualPrice } from '../components/common/DualPrice';
-import { PositionCalculator } from '../components/common/PositionCalculator';
-import { StockDetailSkeleton } from '../components/layout/Skeletons';
-import { NewsFeed } from '../components/news/NewsFeed';
-import { InsiderTable } from '../components/smartMoney/InsiderTable';
-import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
+} from '../../components/glass';
+import { HistoricalChart } from '../../components/charts/HistoricalChart';
+import { SentimentPanel } from '../../components/charts/SentimentPanel';
+import { DualPrice } from '../../components/common/DualPrice';
+import { PositionCalculator } from '../../components/common/PositionCalculator';
+import { StockDetailSkeleton } from '../../components/layout/Skeletons';
+import { NewsFeed } from '../../components/news/NewsFeed';
+import { InsiderTable } from '../../components/smartMoney/InsiderTable';
+import { InstitutionalTable } from '../../components/smartMoney/InstitutionalTable';
 import {
   onRealtimeNews,
   onRealtimeStateSync,
   useQuote,
-} from '../hooks/useLiveQuotes';
-import { useTheme } from '../hooks/useTheme';
-import { useWatchlist } from '../hooks/useWatchlist';
-import { InlineError, SurfaceTile, showSnackbar } from '../design-system';
-import { apiGet, apiPut } from '../lib/api';
+} from '../../hooks/useLiveQuotes';
+import { useTheme } from '../../hooks/useTheme';
+import { useWatchlist } from '../../hooks/useWatchlist';
+import { InlineError, SurfaceTile, showSnackbar } from '../../design-system';
+import { apiGet, apiPut } from '../../lib/api';
 import {
   formatCurrency,
   formatDateShort,
@@ -73,7 +73,7 @@ import {
   formatSignedDollar,
   formatSignedPercent,
   formatVolume,
-} from '../lib/format';
+} from '../../lib/format';
 
 type DetailTab = 'overview' | 'news' | 'sec-8k' | 'smart-money';
 
@@ -754,11 +754,13 @@ export const StockDetailPage: React.FC = () => {
                   {displayProfile.industry}
                 </GlassBadge>
               )}
-              <GlassBadge
-                size="xs"
-                variant="provenance"
-                value={quoteProvenance}
-              />
+              {quoteProvenance !== 'live' && (
+                <GlassBadge
+                  size="xs"
+                  variant="provenance"
+                  value={quoteProvenance}
+                />
+              )}
             </div>
 
             <div className="mt-3.5 flex flex-wrap items-center gap-4">
@@ -1124,11 +1126,13 @@ export const StockDetailPage: React.FC = () => {
                           ? 'Price History'
                           : 'Price History & Major Events'}
                       </span>
-                      <GlassBadge
-                        size="xs"
-                        variant="provenance"
-                        value={history?.provenance ?? quoteProvenance}
-                      />
+                      {(history?.provenance ?? quoteProvenance) !== 'live' && (
+                        <GlassBadge
+                          size="xs"
+                          variant="provenance"
+                          value={history?.provenance ?? quoteProvenance}
+                        />
+                      )}
                     </div>
                     {!isMacroSymbol && catalystMarkers.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">

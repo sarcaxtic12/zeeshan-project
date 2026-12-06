@@ -30,7 +30,6 @@ import {
   AppPillButton,
   AppSnackbarHost,
   RouteFocusManager,
-  RouteTransition,
   uxFocusRing,
 } from '../../design-system';
 
@@ -153,11 +152,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         : 100;
 
   const sessionTone =
-    marketStatus.session === 'open'
-      ? 'gain'
-      : marketStatus.session === 'pre' || marketStatus.session === 'after'
-        ? 'warn'
-        : 'neutral';
+    marketStatus.session === 'pre' || marketStatus.session === 'after'
+      ? 'warn'
+      : 'neutral';
 
   const quotaRemainingPct = quotaStatus
     ? Math.round(quotaStatus.triageRemainingPct)
@@ -167,9 +164,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       ? 'neutral'
       : quotaRemainingPct < 20
         ? 'warn'
-        : quotaRemainingPct < 50
-          ? 'accent'
-          : 'gain';
+        : 'neutral';
 
   const fxTimeLocal = formatLocalTimeShort(fx.updatedAt);
   const nextTransitionLocal = formatLocalTimeShort(
@@ -225,7 +220,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           sizePx={22}
           progress={sessionProgress}
           tone={sessionTone}
-          pulseBead={marketStatus.session === 'open' ? 'gain' : undefined}
           ariaLabel={`Market session: ${marketStatus.label}`}
         />
         <span className="font-medium text-[var(--text-primary)]">
@@ -395,10 +389,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </div>
 
       {/* Main Content Container */}
-      <main className="mx-auto w-full max-w-6xl px-3 py-4 pb-28 sm:px-5 md:py-6 md:pb-14">
-        <RouteTransition routeKey={location.pathname}>
-          {children}
-        </RouteTransition>
+      <main
+        className="mx-auto w-full max-w-6xl px-3 pb-28 sm:px-5 md:pb-14"
+        style={{ paddingTop: 'var(--density-section-gap, 20px)' }}
+      >
+        {children}
       </main>
 
       <span className="sr-only" aria-live="polite">

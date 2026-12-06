@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from './cn';
 import { PresenceSurface } from './motion/PresenceSurface';
@@ -81,7 +82,9 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     if (!isOpen) return;
 
     previousFocusRef.current = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
 
     // Focus first focusable element or the sheet itself
@@ -132,7 +135,8 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     return () => {
       window.cancelAnimationFrame(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
       previousFocusRef.current?.focus?.();
     };
   }, [isOpen, closeOnEscape, onClose]);
@@ -154,12 +158,12 @@ export const AppSheet: React.FC<AppSheetProps> = ({
         )
       : placement === 'bottom'
         ? cn(
-            'w-full max-h-[90vh] border-t',
+            'w-full max-h-[85dvh] border-t',
             uxRadius('sheet', 'top'),
             CENTER_SIZES[size === 'sm' ? 'md' : size]
           )
         : cn(
-            'w-full max-h-[88vh] border',
+            'w-full max-h-[88dvh] border',
             uxRadius('sheet'),
             CENTER_SIZES[size]
           );
@@ -171,9 +175,9 @@ export const AppSheet: React.FC<AppSheetProps> = ({
         ? 'drawer-right'
         : 'modal';
 
-  return (
+  const sheetNode = (
     <div
-      className={cn('fixed inset-0 z-50 flex overscroll-contain', placementContainer)}
+      className={cn('fixed inset-0 z-[60] flex overscroll-contain', placementContainer)}
       role="dialog"
       aria-modal="true"
       aria-label={!title ? ariaLabel ?? 'Dialog' : undefined}
@@ -256,16 +260,24 @@ export const AppSheet: React.FC<AppSheetProps> = ({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 py-4">
+          {children}
+        </div>
 
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--hairline-border)] px-5 py-3.5">
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--hairline-border)] px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         )}
       </PresenceSurface>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(sheetNode, document.body);
+  }
+
+  return sheetNode;
 };
 
 AppSheet.displayName = 'AppSheet';

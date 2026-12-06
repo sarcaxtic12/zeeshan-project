@@ -30,9 +30,8 @@ import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
 import { Sec8kTable } from '../components/smartMoney/Sec8kTable';
 import { clearApiCache } from '../lib/api';
-import { FundProfilePage } from '../pages/FundProfilePage';
-import { NewsPage } from '../pages/NewsPage';
-import { SmartMoneyPage } from '../pages/SmartMoneyPage';
+import { NewsPage } from '../features/news';
+import { FundProfilePage, SmartMoneyPage } from '../features/smart-money';
 
 afterEach(() => {
   cleanup();

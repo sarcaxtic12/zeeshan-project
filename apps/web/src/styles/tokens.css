@@ -428,13 +428,8 @@
 
 /* Sliding Pill Highlight Track & Expanding Mobile Dock Labels */
 .sliding-pill-indicator {
-  transition:
-    clip-path var(--motion-duration-normal) var(--motion-ease-in-out),
-    opacity var(--motion-duration-fast) var(--motion-ease-effects);
-}
-
-[data-resizing='true'] .sliding-pill-indicator {
-  transition: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-effects);
+  will-change: transform, width;
 }
 
 .pill-tab-label-wrap {

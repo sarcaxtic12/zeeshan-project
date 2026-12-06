@@ -16,9 +16,7 @@ import {
   type BubbleMarketItem,
 } from '../components/glass';
 import { resetAuthForTests, seedAuthForTests } from '../hooks/useAuth';
-import { AccessStatusPage } from '../pages/AccessStatusPage';
-import { LoginPage } from '../pages/LoginPage';
-import { UnlockPage } from '../pages/UnlockPage';
+import { AccessStatusPage, LoginPage, UnlockPage } from '../features/auth';
 
 const SAMPLE_MARKET_BUBBLES: BubbleMarketItem[] = [
   {

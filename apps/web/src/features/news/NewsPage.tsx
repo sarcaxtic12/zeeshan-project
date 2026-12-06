@@ -29,30 +29,31 @@ import {
   GlassOrb,
   GlassSegmentedPill,
   GlassVessel,
-} from '../components/glass';
-import { SkeletonBlock } from '../components/layout/Skeletons';
-import { NewsFeed } from '../components/news/NewsFeed';
+} from '../../components/glass';
+import { SkeletonBlock } from '../../components/layout/Skeletons';
+import { NewsFeed } from '../../components/news/NewsFeed';
 import {
   onRealtimeNews,
   onRealtimeStateSync,
   onRealtimeTriage,
   useLiveQuotes,
-} from '../hooks/useLiveQuotes';
-import { useWatchlist } from '../hooks/useWatchlist';
+} from '../../hooks/useLiveQuotes';
+import { useWatchlist } from '../../hooks/useWatchlist';
 import {
   EmptyState,
   InlineError,
   SurfaceTile,
   useDelayedLoading,
+  uxDensityStack,
   uxRadius,
   uxSurface,
-} from '../design-system';
-import { apiGet, apiPost } from '../lib/api';
+} from '../../design-system';
+import { apiGet, apiPost } from '../../lib/api';
 import {
   formatCurrency,
   formatRelativeSeconds,
   formatSignedPercent,
-} from '../lib/format';
+} from '../../lib/format';
 
 type NewsViewMode = 'radar' | 'stocks';
 type SignalFilter = 'ALL' | 'CRITICAL' | 'HIGH_PLUS' | 'TRACKED_ONLY';
@@ -464,8 +465,13 @@ export const NewsPage: React.FC = () => {
     isLoading && filteredTriageItems.length === 0,
   );
 
+  const activeProvenance =
+    viewMode === 'stocks'
+      ? (stockFeed?.provenance ?? 'live')
+      : triageProvenance;
+
   return (
-    <div className="space-y-5">
+    <div className={uxDensityStack()}>
       <h1 className="sr-only" tabIndex={-1}>
         News &amp; Catalyst Radar
       </h1>
@@ -484,21 +490,26 @@ export const NewsPage: React.FC = () => {
               value={viewMode}
               onChange={handleViewModeChange}
             />
-            <GlassBadge
-              variant="provenance"
-              value={
-                viewMode === 'stocks'
-                  ? (stockFeed?.provenance ?? 'live')
-                  : triageProvenance
-              }
-            />
+            {activeProvenance !== 'live' ? (
+              <GlassBadge
+                size="xs"
+                variant="provenance"
+                value={activeProvenance}
+              />
+            ) : (
+              updatedAt && (
+                <span className="tabular-nums font-mono text-xs text-[var(--text-muted)]">
+                  Synced {formatRelativeSeconds(updatedAt)}
+                </span>
+              )
+            )}
             {viewMode === 'radar' && pendingCount > 0 && (
               <GlassBadge size="xs" tone="accent" pulse>
                 {pendingCount} Analyzing Live
               </GlassBadge>
             )}
             {viewMode === 'radar' && criticalCount > 0 && (
-              <GlassBadge size="xs" variant="severity" value="CRITICAL">
+              <GlassBadge size="xs" tone="neutral">
                 {criticalCount} Urgent
               </GlassBadge>
             )}

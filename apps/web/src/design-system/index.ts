@@ -63,6 +63,8 @@ export {
   uxMotion,
   uxSurface,
   uxFocusRing,
+  uxDensityStack,
+  uxDensityRow,
   type UxRadiusRole,
   type UxRadiusEdge,
   type UxMotionRole,

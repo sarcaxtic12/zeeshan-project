@@ -10,16 +10,16 @@ import {
   GlassBadge,
   GlassButton,
   GlassVessel,
-} from '../components/glass';
-import { InlineError, SurfaceTile } from '../design-system';
+} from '../../components/glass';
+import { InlineError, SurfaceTile } from '../../design-system';
 import {
   dedupeFundHoldings,
   FundPortfolioChart,
-} from '../components/smartMoney/FundPortfolioChart';
-import { InstitutionalTable } from '../components/smartMoney/InstitutionalTable';
-import { useLiveQuotes } from '../hooks/useLiveQuotes';
-import { apiGet } from '../lib/api';
-import { formatDateShort, formatMarketCap } from '../lib/format';
+} from '../../components/smartMoney/FundPortfolioChart';
+import { InstitutionalTable } from '../../components/smartMoney/InstitutionalTable';
+import { useLiveQuotes } from '../../hooks/useLiveQuotes';
+import { apiGet } from '../../lib/api';
+import { formatDateShort, formatMarketCap } from '../../lib/format';
 
 const DEFAULT_LAG_NOTICE =
   'Quarterly fund holdings (SEC Form 13F) are delayed up to 45 days after quarter-end and loaded on demand from official SEC filings.';

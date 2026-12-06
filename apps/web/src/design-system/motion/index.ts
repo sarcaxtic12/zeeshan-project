@@ -24,6 +24,10 @@ export {
   resolveDocumentTitle,
 } from './RouteFocusManager';
 export {
+  MotionProvider,
+  type MotionProviderProps,
+} from './MotionProvider';
+export {
   useDelayedLoading,
   type UseDelayedLoadingOptions,
 } from './DelayedLoader';

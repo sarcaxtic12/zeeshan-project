@@ -10,8 +10,14 @@
  * 5. Zero sub-12px font utilities (text-[8px]..text-[11px])
  * 6. Zero backdrop-blur / backdrop-filter in non-test TS/TSX, and
  *    backdrop-filter in CSS strictly scoped to .control-toolbar-surface
- * 7. Stylelint pass on apps/web/src/styles/tokens.css & tokens.generated.css
- * 8. WCAG 2.2 AA & APCA Lc contrast gate via scripts/check-contrast.mjs
+ * 7. Zero raw form toggles (<input type="checkbox|radio">, role="switch|radiogroup")
+ *    outside apps/web/src/design-system/ (no-raw-form-toggles)
+ * 8. Zero cross-feature deep imports inside apps/web/src/features/<feature>/
+ *    (no-cross-feature-deep-import; must import via feature barrel)
+ * 9. Zero nested FlatDataCard inside FlatDataCard or readingWell wrapping
+ *    NewsCard/NewsFeed (no-nested-flat-data-card)
+ * 10. Stylelint pass on apps/web/src/styles/tokens.css & tokens.generated.css
+ * 11. WCAG 2.2 AA & APCA Lc contrast gate via scripts/check-contrast.mjs
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -189,6 +195,229 @@ const TS_RULES = [
   },
 ];
 
+const DESIGN_SYSTEM_REL_PREFIX = 'apps/web/src/design-system/';
+const FEATURE_FILE_RE = /^apps\/web\/src\/features\/([^/]+)\//;
+const FEATURE_TARGET_RE = /^apps\/web\/src\/features\/([^/]+)(?:\/(.*))?$/;
+const BARREL_SUBPATH_RE = /^(?:index(?:\.(?:ts|tsx|js|jsx|mjs))?)?$/;
+
+function lineNumberAt(source, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < source.length; i += 1) {
+    if (source[i] === '\n') line += 1;
+  }
+  return line;
+}
+
+/**
+ * Rule: no-raw-form-toggles
+ * Ban <input type="checkbox">, <input type="radio">, and hand-rolled
+ * role="switch" / role="radiogroup" outside apps/web/src/design-system/.
+ */
+function scanRawFormToggles(relPath, stripped, violations) {
+  if (relPath.startsWith(DESIGN_SYSTEM_REL_PREFIX)) return;
+
+  const patterns = [
+    {
+      regex:
+        /<input\b[^>]*\btype\s*=\s*(?:["'](?:checkbox|radio)["']|\{\s*["'](?:checkbox|radio)["']\s*\})/gi,
+      message:
+        'Raw checkbox/radio <input> is forbidden outside design-system/; use AppPillSwitch or AppPillSegmentedControl',
+    },
+    {
+      regex:
+        /\brole\s*=\s*(?:["'](?:switch|radiogroup)["']|\{\s*["'](?:switch|radiogroup)["']\s*\})/g,
+      message:
+        'Hand-rolled role="switch" / role="radiogroup" is forbidden outside design-system/; use AppPillSwitch or AppPillSegmentedControl',
+    },
+  ];
+
+  for (const { regex, message } of patterns) {
+    regex.lastIndex = 0;
+    let match;
+    while ((match = regex.exec(stripped)) !== null) {
+      violations.push({
+        file: relPath,
+        line: lineNumberAt(stripped, match.index),
+        rule: 'no-raw-form-toggles',
+        token: match[0].replace(/\s+/g, ' ').trim(),
+        message,
+      });
+    }
+  }
+}
+
+/**
+ * Rule: no-cross-feature-deep-import
+ * Inside apps/web/src/features/<featureA>/, ban importing deep internal paths
+ * from another feature (../<featureB>/<internalFile>); cross-feature imports
+ * must go through the feature's barrel (../<featureB> or ../<featureB>/index).
+ */
+function scanCrossFeatureDeepImports(relPath, stripped, violations) {
+  const fileMatch = FEATURE_FILE_RE.exec(relPath);
+  if (!fileMatch) return;
+
+  const currentFeature = fileMatch[1];
+  const fileDir = path.posix.dirname(relPath);
+
+  const importPatterns = [
+    /\bfrom\s+['"]([^'"]+)['"]/g,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /^\s*import\s+['"]([^'"]+)['"]/gm,
+  ];
+
+  const seenOffsets = new Set();
+
+  for (const regex of importPatterns) {
+    regex.lastIndex = 0;
+    let match;
+    while ((match = regex.exec(stripped)) !== null) {
+      if (seenOffsets.has(match.index)) continue;
+      seenOffsets.add(match.index);
+
+      const specifier = match[1];
+      if (!specifier.startsWith('.')) continue;
+
+      const resolved = path.posix.normalize(path.posix.join(fileDir, specifier));
+      const targetMatch = FEATURE_TARGET_RE.exec(resolved);
+      if (!targetMatch) continue;
+
+      const targetFeature = targetMatch[1];
+      const subPath = targetMatch[2] ?? '';
+      if (targetFeature !== currentFeature && !BARREL_SUBPATH_RE.test(subPath)) {
+        violations.push({
+          file: relPath,
+          line: lineNumberAt(stripped, match.index),
+          rule: 'no-cross-feature-deep-import',
+          token: specifier,
+          message: `Cross-feature deep import from "${targetFeature}" is forbidden; import via feature barrel "../${targetFeature}" instead`,
+        });
+      }
+    }
+  }
+}
+
+/**
+ * Find the end index (position of closing '>') of a JSX opening tag starting
+ * right after the component name, respecting quoted strings and nested { ... }
+ * expressions so arrow functions (=>) inside props do not close the tag early.
+ */
+function findJsxOpenTagEnd(source, startIdx) {
+  let i = startIdx;
+  const len = source.length;
+  let braceDepth = 0;
+  let quote = null;
+
+  while (i < len) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\' && i + 1 < len) {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '{') {
+      braceDepth += 1;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '}') {
+      if (braceDepth > 0) braceDepth -= 1;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '>' && braceDepth === 0) {
+      return i;
+    }
+
+    i += 1;
+  }
+
+  return -1;
+}
+
+/**
+ * Rule: no-nested-flat-data-card
+ * Flag FlatDataCard rendered directly inside another FlatDataCard, or a
+ * readingWell container (FlatDataCard/GlassVessel with readingWell) wrapping
+ * NewsCard or NewsFeed.
+ */
+function scanNestedFlatDataCards(relPath, stripped, violations) {
+  if (relPath.startsWith(DESIGN_SYSTEM_REL_PREFIX)) return;
+  if (!relPath.endsWith('.tsx')) return;
+
+  const tagRegex = /<(\/?)(FlatDataCard|GlassVessel|NewsCard|NewsFeed)(?=[\s/>])/g;
+  const stack = [];
+  let match;
+
+  while ((match = tagRegex.exec(stripped)) !== null) {
+    const isClosing = match[1] === '/';
+    const tagName = match[2];
+
+    if (isClosing) {
+      if (tagName === 'FlatDataCard' || tagName === 'GlassVessel') {
+        for (let s = stack.length - 1; s >= 0; s -= 1) {
+          if (stack[s].tagName === tagName) {
+            stack.splice(s, 1);
+            break;
+          }
+        }
+      }
+      continue;
+    }
+
+    const openEnd = findJsxOpenTagEnd(stripped, match.index + match[0].length);
+    if (openEnd === -1) break;
+
+    const attrs = stripped.slice(match.index + match[0].length, openEnd);
+    const isSelfClosing = attrs.trimEnd().endsWith('/');
+    const line = lineNumberAt(stripped, match.index);
+
+    if (tagName === 'FlatDataCard') {
+      if (stack.some((entry) => entry.tagName === 'FlatDataCard')) {
+        violations.push({
+          file: relPath,
+          line,
+          rule: 'no-nested-flat-data-card',
+          token: '<FlatDataCard>',
+          message:
+            'Nested FlatDataCard inside FlatDataCard is forbidden; use <SurfaceTile> for inner tiles',
+        });
+      }
+    } else if (tagName === 'NewsCard' || tagName === 'NewsFeed') {
+      if (stack.some((entry) => entry.hasReadingWell)) {
+        violations.push({
+          file: relPath,
+          line,
+          rule: 'no-nested-flat-data-card',
+          token: `<${tagName}>`,
+          message: `${tagName} wrapped inside a readingWell container is forbidden; render flat <SurfaceTile> items directly inside FlatDataCard`,
+        });
+      }
+    }
+
+    if (!isSelfClosing && (tagName === 'FlatDataCard' || tagName === 'GlassVessel')) {
+      const hasReadingWell =
+        /\breadingWell\b/.test(attrs) &&
+        !/\breadingWell\s*=\s*\{\s*false\s*\}/.test(attrs);
+      stack.push({ tagName, line, hasReadingWell });
+    }
+
+    tagRegex.lastIndex = openEnd + 1;
+  }
+}
+
 function scanTsFiles() {
   const files = walkTsFiles(WEB_SRC_DIR).sort();
   const violations = [];
@@ -215,6 +444,10 @@ function scanTsFiles() {
         }
       }
     }
+
+    scanRawFormToggles(relPath, stripped, violations);
+    scanCrossFeatureDeepImports(relPath, stripped, violations);
+    scanNestedFlatDataCards(relPath, stripped, violations);
   }
 
   return { filesScanned: files.length, violations };

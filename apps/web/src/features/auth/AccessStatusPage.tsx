@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Clock, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
-import { GlassBadge, GlassButton, GlassVessel } from '../components/glass';
-import { useAuth } from '../hooks/useAuth';
+import { GlassBadge, GlassButton, GlassVessel } from '../../components/glass';
+import { useAuth } from '../../hooks/useAuth';
 
 export const AccessStatusPage: React.FC = () => {
   const { user, refreshSession, logout } = useAuth();

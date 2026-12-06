@@ -107,7 +107,7 @@ const DesktopDockItems: React.FC<{
             onClick={() => onSelect(item.id, item)}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'coarse-hit-target relative z-10 inline-flex h-9 items-center gap-1.5 px-3.5 text-sm font-semibold whitespace-nowrap',
+              'coarse-hit-target relative z-10 inline-flex h-9 items-center gap-1.5 px-3.5 text-sm font-semibold whitespace-nowrap data-[drag-target=true]:text-[var(--accent-fg)]',
               uxRadius('pill'),
               uxMotion('fast'),
               active
@@ -163,7 +163,7 @@ const MobileDockItems: React.FC<{
             aria-label={accessibleLabel}
             title={item.label}
             className={cn(
-              'coarse-hit-target relative z-10 inline-flex h-10 shrink-0 items-center justify-center px-3 text-xs font-semibold whitespace-nowrap',
+              'coarse-hit-target relative z-10 inline-flex h-10 shrink-0 items-center justify-center px-3 text-xs font-semibold whitespace-nowrap data-[drag-target=true]:text-[var(--accent-fg)]',
               uxRadius('pill'),
               uxMotion('fast'),
               active
@@ -236,6 +236,11 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
 
             <SlidingPillTrack
               activeId={activeId}
+              draggable
+              onSelectId={(id) => {
+                const item = items.find((i) => i.id === id);
+                if (item) onSelect(item.id, item);
+              }}
               data-testid="glass-dock-track-top"
               indicatorClassName="bg-[var(--accent)] shadow-sm"
               className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5"
@@ -274,6 +279,11 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
             <SlidingPillTrack
               activeId={activeId}
               collapseInactiveLabels
+              draggable
+              onSelectId={(id) => {
+                const item = items.find((i) => i.id === id);
+                if (item) onSelect(item.id, item);
+              }}
               data-testid="glass-dock-track-bottom"
               indicatorClassName="bg-[var(--accent)] shadow-sm"
               className="flex items-center gap-0.5 sm:gap-1"

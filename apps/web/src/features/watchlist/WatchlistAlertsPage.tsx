@@ -49,13 +49,13 @@ import {
   GlassButton,
   GlassSegmentedPill,
   GlassVessel,
-} from '../components/glass';
-import { DualPrice } from '../components/common/DualPrice';
-import { Sparkline } from '../components/common/Sparkline';
-import { useAlerts } from '../hooks/useAlerts';
-import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
-import { useTheme } from '../hooks/useTheme';
-import { useWatchlist } from '../hooks/useWatchlist';
+} from '../../components/glass';
+import { DualPrice } from '../../components/common/DualPrice';
+import { Sparkline } from '../../components/common/Sparkline';
+import { useAlerts } from '../../hooks/useAlerts';
+import { onRealtimeStateSync, useLiveQuotes } from '../../hooks/useLiveQuotes';
+import { useTheme } from '../../hooks/useTheme';
+import { useWatchlist } from '../../hooks/useWatchlist';
 import {
   AppPillSegmentedControl,
   AppPillSwitch,
@@ -65,9 +65,9 @@ import {
   showSnackbar,
   uxRadius,
   uxSurface,
-} from '../design-system';
-import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api';
-import { formatDateShort, formatRelativeSeconds } from '../lib/format';
+} from '../../design-system';
+import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api';
+import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
 
 const RULE_TYPE_LABELS: Record<string, string> = {
   price_above: 'Price crosses above (USD)',

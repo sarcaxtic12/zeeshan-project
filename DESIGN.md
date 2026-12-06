@@ -20,9 +20,10 @@ Meridian separates its interface into two strict elevation layers so financial d
    - **Mobile Icon-Only -> Expanding Active Tab Bar:** Inside mobile `GlassPillDock` (`collapseInactiveLabels`), inactive tabs render compact icons only (preserving `>= 48x48px` coarse hit boxes via `.coarse-hit-target`), while only the active tab expands smoothly (`grid-template-columns: 0fr -> 1fr`) to reveal its unclipped label inside the sliding `SlidingPillTrack` accent pill (`clip-path: inset(... round 9999px)`).
    - **Automatic Opaque Fallbacks:** Under `@media (prefers-reduced-transparency: reduce)`, `@media (forced-colors: active)`, or `[data-contrast="high"]`, `.control-toolbar-surface` automatically degrades to `background-color: var(--surface-default)` and `backdrop-filter: none`.
 
-3. **Permanently Banned Patterns**
-   - Zero JS spring/physics animation loops (`useLiquidSpring`), zero DOM-measured sliding droplets (`useDropletMorph`), zero specular rim/sheen overlays, and zero ambient mist canvases.
-   - Zero hardcoded `#hex` colors or raw Tailwind palette classes (`bg-slate-*`, `text-white`, etc.) in non-test TS/TSX; zero `transition-all`; zero arbitrary `rounded-[...]` or raw Tailwind size radii (`rounded-sm/md/lg/xl/2xl/3xl`) outside `uxRadius()`/`uxSurface()`/`<SurfaceTile>` semantic utilities; zero sub-12px (`text-[8px]`–`text-[11px]`) utilities; zero 3-layer card-in-well-in-card nesting on lists/feeds.
+3. **Permanently Banned Patterns & Scoped Motion Boundary**
+   - **Scoped `motion/react` Allowance:** `MotionProvider` (`LazyMotion` + `domDrag` + `MotionConfig reducedMotion="user"`) is permitted **strictly** for pointer-driven pill gestures (`SlidingPillTrack` with `touch-action: none` and compositor-only `transform`) and route transitions.
+   - **Permanently Banned:** Zero custom `requestAnimationFrame` JS spring/physics loops (`useLiquidSpring`), zero DOM-measured sliding droplets (`useDropletMorph`), zero specular rim/sheen overlays, and zero ambient mist canvases.
+   - Zero hardcoded `#hex` colors or raw Tailwind palette classes (`bg-slate-*`, `text-white`, etc.) in non-test TS/TSX; zero `transition-all`; zero arbitrary `rounded-[...]` or raw Tailwind size radii (`rounded-sm/md/lg/xl/2xl/3xl`) outside `uxRadius()`/`uxSurface()`/`<SurfaceTile>` semantic utilities; zero sub-12px (`text-[8px]`–`text-[11px]`) utilities; zero raw `<input type="checkbox|radio">` or hand-rolled `role="switch|radiogroup"` outside `design-system/`; zero nested `FlatDataCard` or 3-layer card-in-well-in-card nesting on lists/feeds.
 
 ---
 
@@ -75,7 +76,7 @@ Managed via `apps/web/src/hooks/useTheme.ts` and pre-applied before first paint 
   - **Mobile System Bars:** PWA manifest defaults `theme_color` and `background_color` to `#000000`; all dark themes force `#000000` top/bottom system bars, with an opt-in `alwaysBlackSystemBars` switch in Settings for light themes.
 - **High Contrast (`data-contrast="high"` & `@media (prefers-contrast: more)`):** Strengthens subtle/strong borders, elevates secondary/muted ink contrast, and forces `.control-toolbar-surface` to 100% opaque `--surface-default`.
 - **Colorblind-Safe Financial Palette (`data-palette="blue_orange"`):** Replaces green/red gain/loss tokens with blue (`#1D4ED8` light / `#7DD3FC` dark) and orange (`#C2410C` light / `#FDBA74` dark) across badges, deltas, and charts.
-- **Spacing Density (`data-density`):** `compact` (`12px` pad / `12px` gap / `6px` row py), `comfortable` (default `16px` / `20px` / `10px`), and `spacious` (`24px` / `28px` / `14px`).
+- **Spacing Density (`data-density`):** `compact` (`12px` pad / `12px` gap / `6px` row py), `comfortable` (default `16px` / `20px` / `10px`), and `spacious` (`24px` / `28px` / `14px`). Global `--density-*` tokens (`--density-card-pad`, `--density-gap`, `--density-row-py`) are consumed directly by `FlatDataCard`, `SurfaceTile`, and `ux.ts` (`uxSurface`) so changing density propagates uniformly across every screen without per-page overrides.
 - **Keyboard, Focus & Reduce-Not-Erase Motion:**
   - Two-tone dual-contrast `:focus-visible` ring (`uxFocusRing()`) plus `RouteFocusManager` updating `document.title` and focusing `main h1` after route transitions.
   - `@media (forced-colors: active)` switches focus outline to `3px solid Highlight` and disables toolbar blur.
@@ -117,10 +118,11 @@ Choose the exact primitive based on user intent and ARIA semantics — never han
 - **Global UX & Concentric Radius Helpers (`ux.ts` & `SurfaceTile.tsx`):**
   - `uxRadius(role: 'none' | 'badge' | 'well' | 'nested' | 'card' | 'sheet' | 'pill', edge?: 'all' | 'top' | 'bottom' | 'start' | 'end')` — single global corner-radius resolver (replaces hardcoded `rounded-sm/md/lg/xl/2xl/3xl` across all pages and components).
   - `uxMotion(role: 'instant' | 'micro' | 'fast' | 'spatial' | 'effects' | 'drawer' | 'none')` — compositor-safe CSS variable transitions (never `transition-all`).
-  - `uxSurface({ tier?, radius?, edge?, padding?, border?, tone?, interactive?, pressable? })` & `uxFocusRing()` — shared surface/border/interactive/focus styling.
-  - `SurfaceTile`: `{ as?, tier?: 'nested' | 'card' | 'elevated' | 'well', radius?, padding?, border?, tone?, interactive?, pressable?, ... }`. Emits `data-layer="content"` and concentric `rounded-nested`.
+  - `uxSurface({ tier?, radius?, edge?, padding?, border?, tone?, interactive?, pressable? })` & `uxFocusRing()` — shared surface/border/interactive/focus styling consuming global `--density-*` tokens (`--density-card-pad`, `--density-gap`, `--density-row-py`) across `FlatDataCard`, `SurfaceTile`, and `ux.ts`.
+  - `SurfaceTile`: `{ as?, tier?: 'nested' | 'card' | 'elevated' | 'well', radius?, padding?, border?, tone?, interactive?, pressable?, ... }`. Emits `data-layer="content"`, concentric `rounded-nested`, and density-aware spacing.
 - **Compositor Motion System (`design-system/motion/*`):**
-  - `SlidingPillTrack`: `{ activeId, collapseInactiveLabels?, indicatorClassName?, className?, children }` — drives curved `clip-path: inset(... round 9999px)` sliding pill highlight synced with collapsing/expanding mobile tab labels.
+  - `MotionProvider`: Root motion boundary wrapping `motion/react` `LazyMotion` (`features={domDrag}`) + `MotionConfig reducedMotion="user"` — strictly scoped to pointer-driven pill gestures and route transitions.
+  - `SlidingPillTrack`: `{ activeId, collapseInactiveLabels?, indicatorClassName?, className?, children }` — supports pointer-driven pill dragging (`touch-action: none`, compositor-only `transform`) alongside curved `clip-path: inset(... round 9999px)` sliding highlight synced with collapsing/expanding mobile tab labels.
   - `PresenceSurface` & `usePresence`: Manages enter/exit animations and native `inert` on exiting overlays (`instantEnter` support for `CommandPalette`).
   - `RouteTransition`, `RouteFocusManager` (`resolveDocumentTitle`), `useReducedMotion`, and `useDelayedLoading`.
 - **`AppCustomizationSheet`** (`AppCustomizationSheet.tsx`):
@@ -128,8 +130,10 @@ Choose the exact primitive based on user intent and ARIA semantics — never han
 - **`AppPillSwitch`** (`AppPillSwitch.tsx`):
   - Props: `{ checked, onChange, label, description?, variant?: 'card' | 'inline', disabled?, id?, className?, 'data-testid'? }`. Uses `uxSurface` (`rounded-nested`) for `card`, `uxRadius('pill')` for tracks, and `.meridian-switch-thumb` (`@supports` `linear()` spring curve).
 - **`AppPillSegmentedControl<T extends string>` & `AppPillTabs<T extends string>`**:
-  - `role="radiogroup"`/`"radio"` and `role="tablist"`/`"tab"` with `SlidingPillTrack` indicator and arrow/Home/End keyboard navigation.
-- **`AppPillButton`** (`AppPillButton.tsx`), **`AppStatusBadge`** (`AppStatusBadge.tsx`), **`AppFloatingToolbar`** (`AppFloatingToolbar.tsx`), **`FlatDataCard`** (`FlatDataCard.tsx`), **`AppSheet`** (`AppSheet.tsx`), **`AppSnackbarHost`**, **`EmptyState`**, **`InlineError`**: Canonical Flat 2D / Pill primitives emitting `data-layer="content"` (or `data-layer="control"` on `AppFloatingToolbar`) and using `uxRadius()` / `uxMotion()`.
+  - `role="radiogroup"`/`"radio"` and `role="tablist"`/`"tab"` with `SlidingPillTrack` indicator and arrow/Home/End keyboard navigation. `AppPillSegmentedControl` supports smooth horizontal scrolling on narrow viewports (`overflow-x-auto`) so multi-option pill groups never wrap or clip.
+- **`AppSheet`** (`AppSheet.tsx`):
+  - Renders via `createPortal(..., document.body)` at `z-[60]` so backdrops and sheets always stack cleanly above `GlassPillDock` (`z-40`) and are never trapped inside transformed or scrolled ancestor stacking contexts.
+- **`AppPillButton`** (`AppPillButton.tsx`), **`AppStatusBadge`** (`AppStatusBadge.tsx`), **`AppFloatingToolbar`** (`AppFloatingToolbar.tsx`), **`FlatDataCard`** (`FlatDataCard.tsx`, consumes global `--density-*`), **`AppSnackbarHost`**, **`EmptyState`**, **`InlineError`**: Canonical Flat 2D / Pill primitives emitting `data-layer="content"` (or `data-layer="control"` on `AppFloatingToolbar`) and using `uxRadius()` / `uxMotion()`.
 
 ### 5.3 Legacy `Glass*` Compatibility Wrapper Map (`apps/web/src/components/glass/index.ts`)
 
@@ -152,16 +156,18 @@ Existing `Glass*` imports across pages remain valid and delegate directly to the
 2. **Zero hand-rolled toggle buttons or segmented `<div>`s:** Never write `<button aria-pressed={...}>`, custom `role="switch"`, custom `role="radiogroup"`, or custom `role="tablist"` outside `apps/web/src/design-system/`.
 3. **Zero content-layer blur:** Never apply `backdrop-filter` or `backdrop-blur-*` anywhere outside `.control-toolbar-surface` in `tokens.css`.
 4. **Zero raw visual literals or hardcoded radii:** Never use hardcoded `#hex` colors, raw Tailwind palette classes (`bg-slate-*`, `text-white`, `bg-emerald-*`, etc.), `transition-all`, arbitrary `rounded-[...]` radii, raw Tailwind size radii (`rounded-sm/md/lg/xl/2xl/3xl`), or sub-12px font utilities (`text-[8px]`–`text-[11px]`) in non-test TS/TSX.
-5. **Zero JS physics, 3-layer well nesting on feeds, or optical gimmicks:** Never reintroduce `requestAnimationFrame` spring loops, DOM-measured sliding droplets, SVG specular rim filters, ambient mist canvases, or card-in-well-in-card feed wrappers.
+5. **Zero custom rAF physics, nested `FlatDataCard` / 3-layer well nesting on feeds, or optical gimmicks:** Never reintroduce custom `requestAnimationFrame` spring loops, DOM-measured sliding droplets, SVG specular rim filters, ambient mist canvases, nested `FlatDataCard` inside `FlatDataCard`, or `readingWell` wrapping `NewsCard` / `NewsFeed` (`motion/react` via `MotionProvider` `LazyMotion` + `domDrag` is permitted strictly for pointer-driven pill gestures and route transitions).
 
 ---
 
-## 6. Plain-English UX & Financial Numeric Standards
+## 6. Plain-English UX, Calm Financial Color Restraint & Progressive Disclosure
 
+- **Calm Financial UI Color Restraint:** Semantic green (`--gain`) and red (`--loss`) are reserved **strictly** for financial price/performance deltas and real error/critical states. Never render redundant bright-green `• Live` badges on quiet/normal status headers — reserve provenance badges for degraded (`Cached` / `Delayed` / `Unavailable`) or contextual states so the canvas remains calm and high-signal.
+- **2-Level Progressive Disclosure:** Keep Level 1 (cards, list rows, overview tiles) focused on glanceable primary KPIs (ticker, price, delta, concise headline/status); defer Level 2 secondary diagnostics, dense breakdowns, and configuration controls to tabs, expandable disclosures, or `AppSheet` / `AppCustomizationSheet` drawers.
 - **Plain-English Copy:** User-facing labels avoid internal engineering jargon (e.g., SQLite, WAL, internal bucket names) in favor of concise, beginner-friendly financial phrasing.
 - **Tabular Numerals & Slashed Zero:** Tables, numeric inputs, `.tabular-nums`, and `.font-mono` enforce `font-variant-numeric: tabular-nums lining-nums` (`.font-mono` also adds `slashed-zero`) so live price ticks never shift column alignment.
 - **Non-Color Gain/Loss Cues:** `DualPrice` and chart summaries always pair color with explicit directional arrows (`▲`, `▼`, `•`) and `aria-label` descriptions.
-- **Explicit Dual Currency & Honest Provenance:** Prices display explicit currency codes (`US$` / `CA$` via `formatDualPrice`) and `Live` / `Cached` / `Delayed` / `Unavailable` badges — never synthetic or fabricated numbers.
+- **Explicit Dual Currency & Honest Provenance:** Prices display explicit currency codes (`US$` / `CA$` via `formatDualPrice`) and honest provenance (`Cached` / `Delayed` / `Unavailable`, or contextual `Live` only when explicitly required) — never synthetic or fabricated numbers.
 - **6-Second Undo Safety Net:** Destructive or reversible UI removals (watchlist removals, alert dismissals, position edits/deletions, blocklist rule removals) trigger `AppSnackbarHost` via `showSnackbar({ ..., actionLabel: 'Undo', onAction })` with a 6-second (`6000ms`) timer that pauses on hover or keyboard focus.
 
 ---
@@ -262,5 +268,5 @@ apps/web/src/hooks/usePwaUpdate.ts (polls on mount, visibilitychange 'visible', 
 
 - **`npm run tokens:build` (`scripts/build-tokens.mjs`):** Compiles `tokens/*.tokens.json` into `tokens.generated.css` and `design-system/tokens.ts`.
 - **`npm run tokens:check` (`scripts/check-contrast.mjs`):** Verifies WCAG 2.2 AA and APCA Lc contrast across all 21 theme/accessibility matrices (**294/294** pairs passing).
-- **`npm run lint:ui` (`scripts/lint-ui-tokens.mjs`):** Enforces hardcoded hex ban, raw Tailwind palette ban, `transition-all` ban, arbitrary `rounded-[...]` and raw Tailwind radius (`no-raw-tailwind-radius`) bans, sub-12px font ban, `backdrop-filter` boundary check (`.control-toolbar-surface` only), Stylelint on `tokens.css` & `tokens.generated.css`, and the contrast gate.
+- **`npm run lint:ui` (`scripts/lint-ui-tokens.mjs`):** Enforces hardcoded hex ban, raw Tailwind palette ban, `transition-all` ban, arbitrary `rounded-[...]` and raw Tailwind radius (`no-raw-tailwind-radius`) bans, sub-12px font ban, `backdrop-filter` boundary check (`.control-toolbar-surface` only), `no-raw-form-toggles`, `no-cross-feature-deep-import`, `no-nested-flat-data-card`, Stylelint on `tokens.css` & `tokens.generated.css`, and the contrast gate.
 - **`npm run test:e2e` (`scripts/run-e2e.mjs` + `apps/web/e2e/audit.spec.ts` + `apps/web/e2e/pill-nav-ux.spec.ts`):** Serves `apps/web/dist` locally and runs Playwright across `desktop-1440`, `desktop-1024`, and `mobile-390` viewports covering core routes in `daylight`, `twilight`, and `obsidian` themes, 6-tab mobile bottom pill expansion & sliding highlight checks, `.control-toolbar-surface` `blur(15px)` translucency vs opaque content layer, Homepage `AppCustomizationSheet` SQLite roundtrips, 200% font-scale zoom checks, and chaos-data stress checks.

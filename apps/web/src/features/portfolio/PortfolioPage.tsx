@@ -24,23 +24,23 @@ import {
   GlassSegmentedPill,
   GlassSheet,
   GlassVessel,
-} from '../components/glass';
-import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
-import { useTheme } from '../hooks/useTheme';
+} from '../../components/glass';
+import { onRealtimeStateSync, useLiveQuotes } from '../../hooks/useLiveQuotes';
+import { useTheme } from '../../hooks/useTheme';
 import {
   InlineError,
   showSnackbar,
   SurfaceTile,
   uxRadius,
   uxSurface,
-} from '../design-system';
-import { apiDelete, apiGet, apiPut } from '../lib/api';
+} from '../../design-system';
+import { apiDelete, apiGet, apiPut } from '../../lib/api';
 import {
   formatCurrency,
   formatRelativeSeconds,
   formatSignedDollar,
   formatSignedPercent,
-} from '../lib/format';
+} from '../../lib/format';
 
 const QUICK_TICKER_SUGGESTIONS = [
   'NVDA',

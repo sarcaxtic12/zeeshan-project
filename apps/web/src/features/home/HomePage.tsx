@@ -38,20 +38,20 @@ import {
   GlassOrb,
   type BubbleMarketItem,
   type BubbleMarketMode,
-} from '../components/glass';
-import { DualPrice } from '../components/common/DualPrice';
-import { Sparkline } from '../components/common/Sparkline';
-import { HomeLiveNewsCard } from '../components/home/HomeLiveNewsCard';
-import { HomeMarketsStrip } from '../components/home/HomeMarketsStrip';
-import { HomePortfolioCard } from '../components/home/HomePortfolioCard';
-import { HomePageSkeleton } from '../components/layout/Skeletons';
+} from '../../components/glass';
+import { DualPrice } from '../../components/common/DualPrice';
+import { Sparkline } from '../../components/common/Sparkline';
+import { HomeLiveNewsCard } from '../../components/home/HomeLiveNewsCard';
+import { HomeMarketsStrip } from '../../components/home/HomeMarketsStrip';
+import { HomePortfolioCard } from '../../components/home/HomePortfolioCard';
+import { HomePageSkeleton } from '../../components/layout/Skeletons';
 import {
   onRealtimeStateSync,
   onRealtimeTriage,
   useLiveQuotes,
-} from '../hooks/useLiveQuotes';
-import { useTheme } from '../hooks/useTheme';
-import { useWatchlist } from '../hooks/useWatchlist';
+} from '../../hooks/useLiveQuotes';
+import { useTheme } from '../../hooks/useTheme';
+import { useWatchlist } from '../../hooks/useWatchlist';
 import {
   AppCustomizationSheet,
   AppPillButton,
@@ -63,19 +63,20 @@ import {
   cn,
   showSnackbar,
   useDelayedLoading,
+  uxDensityStack,
   uxFocusRing,
   uxRadius,
   type CustomizationControlItem,
   type CustomizationSectionItem,
-} from '../design-system';
-import { apiGet } from '../lib/api';
+} from '../../design-system';
+import { apiGet } from '../../lib/api';
 import {
   formatCurrency,
   formatDateShort,
   formatMarketCap,
   formatRelativeSeconds,
   formatSignedPercent,
-} from '../lib/format';
+} from '../../lib/format';
 
 interface UniverseRow {
   symbol: string;
@@ -1178,7 +1179,7 @@ export const HomePage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-5">
+    <div className={uxDensityStack()}>
       <h1 className="sr-only" tabIndex={-1}>
         Homepage
       </h1>
@@ -1192,13 +1193,19 @@ export const HomePage: React.FC = () => {
 
       {/* Compact Top-Right Utility Bar */}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <GlassBadge size="xs" variant="provenance" value={overviewProvenance} />
-        <span className="tabular-nums font-mono text-xs text-muted">
+        {overviewProvenance !== 'live' && (
+          <GlassBadge
+            size="xs"
+            variant="provenance"
+            value={overviewProvenance}
+          />
+        )}
+        <span className="tabular-nums font-mono text-xs text-[var(--text-muted)]">
           {secondsSinceUpdate !== null
             ? `Synced ${secondsSinceUpdate}s ago`
             : overview?.asOf
               ? `As of ${formatRelativeSeconds(overview.asOf)}`
-              : 'Live updates'}
+              : 'Synced'}
         </span>
         <AppPillButton
           size="sm"
@@ -1231,7 +1238,7 @@ export const HomePage: React.FC = () => {
           onSecondaryAction={resetHomepageLayout}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-[var(--density-section-gap)] xl:grid-cols-12">
           {visibleSections.map((id, idx) => {
             const meta = sectionRegistry[id];
             const isPaired = Boolean(

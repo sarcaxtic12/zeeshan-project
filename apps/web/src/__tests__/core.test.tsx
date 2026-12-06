@@ -37,11 +37,11 @@ import {
   formatSignedPercent,
   formatVolume,
 } from '../lib/format';
-import { NewsPage } from '../pages/NewsPage';
-import { PortfolioPage } from '../pages/PortfolioPage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { StockDetailPage } from '../pages/StockDetailPage';
-import { WatchlistAlertsPage } from '../pages/WatchlistAlertsPage';
+import { NewsPage } from '../features/news';
+import { PortfolioPage } from '../features/portfolio';
+import { SettingsPage } from '../features/settings';
+import { StockDetailPage } from '../features/stock-detail';
+import { WatchlistAlertsPage } from '../features/watchlist';
 
 function installMatchMedia(prefersDark = false, isStandalone = false) {
   Object.defineProperty(window, 'matchMedia', {

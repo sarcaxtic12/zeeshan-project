@@ -172,9 +172,9 @@ const BORDER_MAP: Record<UxSurfaceBorder, string> = {
 const PAD_MAP: Record<UxSurfacePadding, string> = {
   none: '',
   xs: 'px-3 py-2',
-  sm: 'p-3.5',
-  md: 'p-5',
-  lg: 'p-6',
+  sm: 'p-[calc(var(--density-card-pad)*0.75)]',
+  md: 'p-[var(--density-card-pad)]',
+  lg: 'p-[calc(var(--density-card-pad)*1.25)]',
 };
 
 /**
@@ -211,4 +211,18 @@ export function uxSurface(options: UxSurfaceOptions = {}): string {
  */
 export function uxFocusRing(): string {
   return 'focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2';
+}
+
+/**
+ * Density-aware vertical section stack spacing (`--density-section-gap`).
+ */
+export function uxDensityStack(): string {
+  return 'flex flex-col gap-[var(--density-section-gap)]';
+}
+
+/**
+ * Density-aware table/list row vertical padding (`--density-row-py`).
+ */
+export function uxDensityRow(): string {
+  return 'py-[var(--density-row-py)]';
 }

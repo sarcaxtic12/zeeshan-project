@@ -23,10 +23,10 @@ import {
   GlassSegmentedPill,
   GlassVessel,
   type GlassBadgeTone,
-} from '../components/glass';
-import { useAuth } from '../hooks/useAuth';
-import { EmptyState, SurfaceTile, cn, uxSurface } from '../design-system';
-import { AdminServerHealthTab } from '../components/admin/AdminServerHealthTab';
+} from '../../components/glass';
+import { useAuth } from '../../hooks/useAuth';
+import { EmptyState, SurfaceTile, cn, uxSurface } from '../../design-system';
+import { AdminServerHealthTab } from '../../components/admin/AdminServerHealthTab';
 import {
   approveAdminUser,
   deleteAdminUser,
@@ -34,12 +34,12 @@ import {
   getAdminActivityLogs,
   getAdminUsers,
   suspendAdminUser,
-} from '../lib/api';
+} from '../../lib/api';
 import {
   formatDateShort,
   formatLocalTimeShort,
   formatRelativeSeconds,
-} from '../lib/format';
+} from '../../lib/format';
 
 type AdminTab = 'users' | 'server' | 'logs';
 type UserFilter = 'all' | UserStatus;

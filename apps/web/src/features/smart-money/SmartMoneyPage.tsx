@@ -26,17 +26,17 @@ import {
   GlassButton,
   GlassSegmentedPill,
   GlassVessel,
-} from '../components/glass';
+} from '../../components/glass';
 import {
   AppPillSwitch,
   InlineError,
   SurfaceTile,
   uxRadius,
-} from '../design-system';
-import { InsiderTable } from '../components/smartMoney/InsiderTable';
-import { useLiveQuotes } from '../hooks/useLiveQuotes';
-import { apiGet } from '../lib/api';
-import { formatDateShort, formatMarketCap } from '../lib/format';
+} from '../../design-system';
+import { InsiderTable } from '../../components/smartMoney/InsiderTable';
+import { useLiveQuotes } from '../../hooks/useLiveQuotes';
+import { apiGet } from '../../lib/api';
+import { formatDateShort, formatMarketCap } from '../../lib/format';
 
 type SmartMoneyTab = 'SEC_8K' | 'INSIDERS' | 'FUNDS';
 

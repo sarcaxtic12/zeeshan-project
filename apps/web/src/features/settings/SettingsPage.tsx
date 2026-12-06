@@ -39,15 +39,15 @@ import {
   GlassOrb,
   GlassSegmentedPill,
   GlassVessel,
-} from '../components/glass';
+} from '../../components/glass';
 import {
   onRealtimeQuota,
   onRealtimeStateSync,
   useLiveQuotes,
-} from '../hooks/useLiveQuotes';
-import { useAuth } from '../hooks/useAuth';
-import { usePwaInstall } from '../hooks/usePwaInstall';
-import { useTheme } from '../hooks/useTheme';
+} from '../../hooks/useLiveQuotes';
+import { useAuth } from '../../hooks/useAuth';
+import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { useTheme } from '../../hooks/useTheme';
 import {
   AppPillSegmentedControl,
   AppPillSwitch,
@@ -55,9 +55,10 @@ import {
   SurfaceTile,
   cn,
   showSnackbar,
+  uxDensityStack,
   uxFocusRing,
   uxMotion,
-} from '../design-system';
+} from '../../design-system';
 import {
   apiDelete,
   apiGet,
@@ -68,8 +69,8 @@ import {
   getNoiseBlocklist,
   getWsUrl,
   setApiBaseUrlOverride,
-} from '../lib/api';
-import { formatRelativeSeconds } from '../lib/format';
+} from '../../lib/api';
+import { formatRelativeSeconds } from '../../lib/format';
 import { AdminPage } from './AdminPage';
 
 type SettingsSection = 'settings' | 'admin';
@@ -411,7 +412,7 @@ export const SettingsPage: React.FC = () => {
   );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className={cn('mx-auto max-w-5xl', uxDensityStack())}>
       <h1 className="sr-only" tabIndex={-1}>
         Settings
       </h1>
@@ -861,9 +862,38 @@ export const SettingsPage: React.FC = () => {
           </SurfaceTile>
         </div>
 
-        <p className="mt-2.5 text-xs text-muted">
-          Active theme: <span className="font-mono">{theme}</span> (showing{' '}
-          <span className="font-mono">{resolvedTheme}</span>)
+        <p className="mt-2.5 text-xs text-[var(--text-muted)]">
+          {theme === 'system'
+            ? `Following device mode · Showing ${
+                (
+                  {
+                    daylight: 'Daylight Mist',
+                    light: 'Daylight Mist',
+                    sand: 'Soft Sand',
+                    twilight: 'Twilight Slate',
+                    dark: 'Twilight Slate',
+                    midnight: 'Midnight Navy',
+                    emerald: 'Emerald Slate',
+                    obsidian: 'Warm Obsidian',
+                    oled: 'OLED Black',
+                  } as Record<string, string>
+                )[String(resolvedTheme)] ?? resolvedTheme
+              }`
+            : `Showing ${
+                (
+                  {
+                    daylight: 'Daylight Mist',
+                    light: 'Daylight Mist',
+                    sand: 'Soft Sand',
+                    twilight: 'Twilight Slate',
+                    dark: 'Twilight Slate',
+                    midnight: 'Midnight Navy',
+                    emerald: 'Emerald Slate',
+                    obsidian: 'Warm Obsidian',
+                    oled: 'OLED Black',
+                  } as Record<string, string>
+                )[String(resolvedTheme)] ?? resolvedTheme
+              }`}
         </p>
 
         <div className="mt-4 space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
@@ -879,7 +909,7 @@ export const SettingsPage: React.FC = () => {
           <SurfaceTile
             tier="nested"
             padding="none"
-            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+            className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
           >
             <div>
               <div className="text-sm font-medium text-primary">
@@ -889,17 +919,20 @@ export const SettingsPage: React.FC = () => {
                 Adjust how compact cards and tables appear
               </div>
             </div>
-            <AppPillSegmentedControl
-              size="sm"
-              ariaLabel="Layout density"
-              value={density}
-              onChange={setDensity}
-              options={[
-                { value: 'compact', label: 'Compact' },
-                { value: 'comfortable', label: 'Comfortable' },
-                { value: 'spacious', label: 'Spacious' },
-              ]}
-            />
+            <div className="w-full sm:w-auto sm:min-w-[260px]">
+              <AppPillSegmentedControl
+                size="sm"
+                fullWidth
+                ariaLabel="Layout density"
+                value={density}
+                onChange={setDensity}
+                options={[
+                  { value: 'compact', label: 'Compact' },
+                  { value: 'comfortable', label: 'Comfortable' },
+                  { value: 'spacious', label: 'Spacious' },
+                ]}
+              />
+            </div>
           </SurfaceTile>
 
           <AppPillSwitch

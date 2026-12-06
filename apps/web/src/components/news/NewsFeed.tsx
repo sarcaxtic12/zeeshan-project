@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type {
+  DataProvenance,
   ImpactTag,
   NewsCluster,
   NewsFeedProps,
@@ -13,8 +14,12 @@ import {
   uxRadius,
   uxSurface,
 } from '../../design-system';
-import { GlassBadge, GlassButton, GlassSheet, GlassVessel } from '../glass';
-import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
+import { GlassBadge, GlassButton, GlassSheet } from '../glass';
+import {
+  formatDateShort,
+  formatProvenanceLabel,
+  formatRelativeSeconds,
+} from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 import { NewsCard } from './NewsCard';
 
@@ -45,6 +50,8 @@ export interface ExtendedNewsFeedProps extends NewsFeedProps {
   selectedTimeWindow?: string;
   highlightedArticleId?: string | null;
   onClearHighlight?: () => void;
+  provenance?: DataProvenance;
+  asOf?: string;
 }
 
 function windowCutoffMs(timeWindow: string): number | null {
@@ -78,6 +85,8 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
   onSelectTicker,
   highlightedArticleId = null,
   onClearHighlight,
+  provenance,
+  asOf,
   isLoading = false,
 }) => {
   const [localSource, setLocalSource] = useState<string>(selectedSource);
@@ -203,17 +212,40 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
       }
     >
       {/* Filter Toolbar */}
-      <GlassVessel padding="sm">
+      <SurfaceTile tier="card" border="hairline" tone="neutral" padding="sm">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-            <Filter className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-            <span>Filters</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+              <Filter
+                className="h-3.5 w-3.5 text-[var(--accent)]"
+                aria-hidden="true"
+              />
+              <span>Filters</span>
+            </span>
+
+            {provenance && provenance !== 'live' ? (
+              <span
+                className="text-xs font-medium text-[var(--warn-text)]"
+                title={formatProvenanceLabel(provenance, asOf)}
+              >
+                {formatProvenanceLabel(provenance, asOf)}
+              </span>
+            ) : asOf ? (
+              <span
+                className="font-mono text-xs tabular-nums text-[var(--text-muted)]"
+                style={TABULAR_STYLE}
+                title={formatDateShort(asOf)}
+              >
+                Synced {formatRelativeSeconds(asOf)}
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs sm:w-auto">
             <AppPillSegmentedControl<'all' | SentimentLabel>
               size="sm"
               ariaLabel="Filter by sentiment"
+              className="no-scrollbar max-w-full overflow-x-auto"
               value={localSentiment}
               onChange={(s) => emitFilters({ sentiment: s })}
               options={[
@@ -228,7 +260,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               aria-label="Filter by news source"
               value={localSource}
               onChange={(e) => emitFilters({ source: e.target.value })}
-              className={`meridian-select h-9 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
+              className={`meridian-select h-9 min-w-0 max-w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
             >
               <option value="all">All Sources</option>
               {availableSources.map((src) => (
@@ -244,7 +276,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               onChange={(e) =>
                 emitFilters({ impactTag: e.target.value as ImpactTag | 'all' })
               }
-              className={`meridian-select h-9 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
+              className={`meridian-select h-9 min-w-0 max-w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
             >
               <option value="all">All Categories</option>
               {IMPACT_TAGS.map((tag) => (
@@ -258,7 +290,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               aria-label="Filter by time window"
               value={localTimeWindow}
               onChange={(e) => emitFilters({ timeWindow: e.target.value })}
-              className={`meridian-select h-9 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
+              className={`meridian-select h-9 min-w-0 max-w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
             >
               {TIME_WINDOWS.map((tw) => (
                 <option key={tw.value} value={tw.value}>
@@ -268,7 +300,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
             </select>
           </div>
         </div>
-      </GlassVessel>
+      </SurfaceTile>
 
       {/* Sticky Non-Jumping "N new stories — Tap to load" Capsule */}
       {pendingNewCount > 0 && (
@@ -301,9 +333,15 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           ))}
         </div>
       ) : filteredClusters.length === 0 ? (
-        <GlassVessel padding="lg" className="text-center text-xs text-[var(--text-secondary)]">
+        <SurfaceTile
+          tier="card"
+          border="hairline"
+          tone="neutral"
+          padding="lg"
+          className="text-center text-xs text-[var(--text-secondary)]"
+        >
           No verified news stories match the selected filters.
-        </GlassVessel>
+        </SurfaceTile>
       ) : useVirtual && virtualItems.length > 0 ? (
         <div
           ref={scrollParentRef}

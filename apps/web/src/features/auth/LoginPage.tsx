@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { Shield } from 'lucide-react';
-import { SurfaceTile, cn, uxMotion, uxSurface } from '../design-system';
+import { SurfaceTile, cn, uxMotion, uxSurface } from '../../design-system';
 import {
   GlassButton,
   GlassSegmentedPill,
   GlassVessel,
-} from '../components/glass';
-import { useAuth } from '../hooks/useAuth';
+} from '../../components/glass';
+import { useAuth } from '../../hooks/useAuth';
 
 type AuthMode = 'login' | 'register';
 

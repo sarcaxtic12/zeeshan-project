@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
-import { AppPillButton, SurfaceTile } from '../design-system';
-import { GlassBadge, GlassButton, GlassVessel } from '../components/glass';
-import { useAuth } from '../hooks/useAuth';
+import { AppPillButton, SurfaceTile } from '../../design-system';
+import { GlassBadge, GlassButton, GlassVessel } from '../../components/glass';
+import { useAuth } from '../../hooks/useAuth';
 
 export const UnlockPage: React.FC = () => {
   const { unlock, isSubmitting, error, errorCode, clearError } = useAuth();

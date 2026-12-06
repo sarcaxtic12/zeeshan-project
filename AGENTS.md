@@ -8,7 +8,7 @@ This repository's single source of truth for AI agents is [`AI_PROJECT_HANDBOOK.
 - **$0/month budget:** Free feeds + Gemini API Free Tier only; never add paid APIs or cloud databases.
 - **Zero fake data:** Never synthesize OHLCV bars, quotes, news, analyst targets, or trades; fall back only to real cached SQLite data (`provenance: 'cached'`) or `unavailable` / `—`.
 - **Local SQLite auth & access gate:** One SQLite WAL file (`./data/meridian.db`) with username-only waitlist accounts, env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, DB-backed `HttpOnly` sessions, and remote-only `SERVER_ACCESS_TOKEN` gate for Tailscale Funnel; no regular-user passwords, JWTs, Postgres, Redis, or Docker Compose.
-- **Two-Layer Pill UI (`DESIGN.md`):** Content layer (`[data-layer="content"]`) is 100% opaque Flat 2D with zero `backdrop-filter`; `.control-toolbar-surface` uses subtle blur strictly on navigation docks with opaque fallbacks (`reduced-transparency`/`high-contrast`/`forced-colors`); zero JS physics/droplets.
+- **Two-Layer Pill UI (`DESIGN.md`):** Content layer (`[data-layer="content"]`) is 100% opaque Flat 2D with zero `backdrop-filter`; `.control-toolbar-surface` uses subtle blur strictly on navigation docks with opaque fallbacks (`reduced-transparency`/`high-contrast`/`forced-colors`); `motion/react` (`LazyMotion` + `domDrag`) is permitted strictly for pointer-driven pill gestures and route transitions (zero custom rAF physics/droplets).
 - **`labserver` coexistence & secrets:** Port `4100` only (never touch `53/80/443/4422`), `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`; never commit secrets.
 
 ## Workflow & Rules

@@ -2,7 +2,14 @@ import React from 'react';
 import { cn } from './cn';
 import { uxRadius } from './ux';
 
-export type AppBadgeTone = 'neutral' | 'accent' | 'gain' | 'loss' | 'warn' | 'critical';
+export type AppBadgeTone =
+  | 'neutral'
+  | 'quiet'
+  | 'accent'
+  | 'gain'
+  | 'loss'
+  | 'warn'
+  | 'critical';
 export type AppBadgeShape = 'rounded' | 'capsule' | 'orb';
 export type AppBadgeSize = 'xs' | 'sm' | 'md';
 export type AppBadgeVariant =
@@ -30,6 +37,7 @@ export interface AppStatusBadgeProps
 
 const TONE_MAP: Record<AppBadgeTone, string> = {
   neutral: 'bg-[var(--surface-high)] text-[var(--text-secondary)] border-[var(--hairline-border)]',
+  quiet: 'bg-transparent text-[var(--text-muted)] border-transparent px-0 font-medium',
   accent: 'bg-[var(--accent-soft)] text-[var(--accent)] border-transparent',
   gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-transparent',
   loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-transparent',
@@ -39,6 +47,7 @@ const TONE_MAP: Record<AppBadgeTone, string> = {
 
 const DOT_MAP: Record<AppBadgeTone, string> = {
   neutral: 'bg-[var(--text-muted)]',
+  quiet: 'bg-[var(--text-muted)]',
   accent: 'bg-[var(--accent)]',
   gain: 'bg-[var(--gain)]',
   loss: 'bg-[var(--loss)]',
@@ -115,8 +124,8 @@ export const AppStatusBadge: React.FC<AppStatusBadgeProps> = ({
       data-shape={shape}
       className={cn(
         'inline-flex items-center border font-semibold leading-none select-none tabular-nums whitespace-nowrap',
-        TONE_MAP[resolvedTone],
         shape !== 'orb' && SIZE_MAP[size],
+        TONE_MAP[resolvedTone],
         shapeClass,
         className
       )}

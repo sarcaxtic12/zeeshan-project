@@ -42,7 +42,9 @@ export const HomeLiveNewsCard: React.FC<HomeLiveNewsCardProps> = ({
           <div className="flex items-center gap-2">
             <Radar className="h-4 w-4 text-accent" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-primary">Live News</h2>
-            <GlassBadge size="xs" variant="provenance" value={provenance} />
+            {provenance !== 'live' && (
+              <GlassBadge size="xs" variant="provenance" value={provenance} />
+            )}
           </div>
           <AppPillButton
             size="xs"

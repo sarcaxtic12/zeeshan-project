@@ -29,6 +29,7 @@ import {
   AppPillSegmentedControl,
   SurfaceTile,
   cn,
+  uxRadius,
   uxSurface,
 } from '../../design-system';
 import { GlassBadge, GlassVessel } from '../glass';
@@ -580,7 +581,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
       header={
         <div className="space-y-2.5">
           {/* Top Toolbar */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {/* Flat Pill Range Selector */}
             <AppPillSegmentedControl<ChartRange>
               size="sm"
@@ -598,25 +599,23 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               }))}
             />
 
-            <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
-              {history?.provenance && (
-                <GlassBadge
-                  variant="provenance"
-                  value={history.provenance}
-                  size="xs"
+            <div className="flex max-w-full flex-wrap items-center gap-1.5">
+              {history?.isStale ? (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--warn-text)]">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Delayed
+                </span>
+              ) : history?.provenance && history.provenance !== 'live' ? (
+                <span
+                  className="text-xs font-medium text-[var(--text-muted)]"
                   title={formatProvenanceLabel(
                     history.provenance,
                     history.asOf,
                   )}
-                />
-              )}
-
-              {history?.isStale && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--warn-border)] bg-[var(--warn-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--warn-text)]">
-                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                  Delayed
+                >
+                  {formatProvenanceLabel(history.provenance, history.asOf)}
                 </span>
-              )}
+              ) : null}
 
               {/* Line / Candlestick Pill Mode Toggle */}
               <AppPillSegmentedControl<'line' | 'candlestick'>
@@ -810,7 +809,12 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
 
           {/* Live OHLCV + Dual Currency Readout Bar */}
           {activeBar && !isCompareMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill-subtle)] px-3.5 py-1.5 text-xs">
+            <div
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border border-[var(--hairline-border)] bg-[var(--surface-low)] px-3 py-2.5 text-xs',
+                uxRadius('nested'),
+              )}
+            >
               <div
                 className="flex flex-wrap items-center gap-3"
                 style={TABULAR_STYLE}
