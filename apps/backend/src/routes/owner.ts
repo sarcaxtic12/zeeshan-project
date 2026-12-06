@@ -9,9 +9,12 @@ import {
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import {
+  HOMEPAGE_SECTION_IDS,
+  normalizeHomepageLayout,
   normalizeTickerSymbol,
   type ActivityEventType,
   type AppSettings,
+  type HomepageLayoutConfig,
   type UnlockStatus,
   type WatchlistItem,
 } from '@meridian/shared';
@@ -162,6 +165,33 @@ function asyncHandler(
   };
 }
 
+const homepageSectionIdSchema = z.enum(HOMEPAGE_SECTION_IDS);
+
+const homepageLayoutPatchSchema = z.object({
+  sectionOrder: z.array(homepageSectionIdSchema).max(20).optional(),
+  visible: z
+    .object({
+      markets: z.boolean().optional(),
+      news: z.boolean().optional(),
+      portfolio: z.boolean().optional(),
+      bubbleMap: z.boolean().optional(),
+      events: z.boolean().optional(),
+      movers: z.boolean().optional(),
+      equities: z.boolean().optional(),
+    })
+    .optional(),
+  limits: z
+    .object({
+      marketsCount: z.number().int().min(3).max(10).optional(),
+      newsCount: z.number().int().min(1).max(6).optional(),
+      bubbleCount: z.number().int().min(1).max(10).optional(),
+      eventsCount: z.number().int().min(2).max(8).optional(),
+      moversCount: z.number().int().min(2).max(6).optional(),
+      equitiesDefaultFilter: z.enum(['focused', 'watchlist', 'all']).optional(),
+    })
+    .optional(),
+});
+
 const settingsPatchSchema = z.object({
   theme: z
     .enum([
@@ -193,6 +223,7 @@ const settingsPatchSchema = z.object({
     )
     .max(10)
     .optional(),
+  homepageLayout: homepageLayoutPatchSchema.optional(),
   primaryCurrency: z.enum(['USD', 'CAD']).optional(),
   defaultChartRange: z
     .enum(['1D', '5D', '1M', '6M', 'YTD', '1Y', '5Y', 'MAX'])
@@ -443,12 +474,71 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
 
       const userId = resolveUserId(req);
       const current = await ownerState.getSettings(userId);
+      const currentLayout = normalizeHomepageLayout(current.homepageLayout);
+      const { homepageLayout: patchLayout, ...restPatchData } = parsed.data;
+      const patchBubbleFromTop = restPatchData.overviewBubbleCount;
+      const patchBubbleFromLayout = patchLayout?.limits?.bubbleCount;
+
+      let resolvedBubbleCount: number | undefined;
+      if (
+        patchBubbleFromLayout !== undefined &&
+        patchBubbleFromTop !== undefined
+      ) {
+        const currentBubbleCount =
+          current.overviewBubbleCount ?? currentLayout.limits.bubbleCount;
+        resolvedBubbleCount =
+          patchBubbleFromLayout !== currentBubbleCount
+            ? patchBubbleFromLayout
+            : patchBubbleFromTop;
+      } else if (patchBubbleFromLayout !== undefined) {
+        resolvedBubbleCount = patchBubbleFromLayout;
+      } else if (patchBubbleFromTop !== undefined) {
+        resolvedBubbleCount = patchBubbleFromTop;
+      }
+
+      let mergedHomepageLayout: HomepageLayoutConfig | undefined;
+      if (patchLayout !== undefined || resolvedBubbleCount !== undefined) {
+        const mergedVisible = { ...currentLayout.visible };
+        if (patchLayout?.visible) {
+          for (const id of HOMEPAGE_SECTION_IDS) {
+            const nextVal = patchLayout.visible[id];
+            if (typeof nextVal === 'boolean') {
+              mergedVisible[id] = nextVal;
+            }
+          }
+        }
+        const mergedLimits = {
+          ...currentLayout.limits,
+          ...(patchLayout?.limits
+            ? Object.fromEntries(
+                Object.entries(patchLayout.limits).filter(
+                  ([, val]) => val !== undefined,
+                ),
+              )
+            : {}),
+          ...(resolvedBubbleCount !== undefined
+            ? { bubbleCount: resolvedBubbleCount }
+            : {}),
+        };
+        mergedHomepageLayout = normalizeHomepageLayout({
+          sectionOrder: patchLayout?.sectionOrder ?? currentLayout.sectionOrder,
+          visible: mergedVisible,
+          limits: mergedLimits,
+        });
+      }
+
       const patch: Partial<AppSettings> = {
-        ...parsed.data,
-        discordCategories: parsed.data.discordCategories
+        ...restPatchData,
+        ...(resolvedBubbleCount !== undefined
+          ? { overviewBubbleCount: resolvedBubbleCount }
+          : {}),
+        ...(mergedHomepageLayout !== undefined
+          ? { homepageLayout: mergedHomepageLayout }
+          : {}),
+        discordCategories: restPatchData.discordCategories
           ? {
               ...current.discordCategories,
-              ...parsed.data.discordCategories,
+              ...restPatchData.discordCategories,
             }
           : undefined,
       };

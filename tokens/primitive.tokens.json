@@ -182,9 +182,34 @@
     "disabledOpacity": { "$type": "number", "$value": 0.38 }
   },
   "motion": {
-    "standardFastSpatial": { "$type": "string", "$value": "137ms linear(0, 0.36, 0.72, 0.91, 0.98, 1.001, 1)" },
-    "standardDefaultSpatial": { "$type": "string", "$value": "194ms linear(0, 0.32, 0.68, 0.89, 0.98, 1.001, 1)" },
-    "standardFastEffects": { "$type": "string", "$value": "108ms cubic-bezier(0.2, 0, 0, 1)" },
-    "standardDefaultEffects": { "$type": "string", "$value": "166ms cubic-bezier(0.2, 0, 0, 1)" }
+    "duration": {
+      "instant": { "$type": "string", "$value": "0ms" },
+      "micro": { "$type": "string", "$value": "120ms" },
+      "fast": { "$type": "string", "$value": "150ms" },
+      "normal": { "$type": "string", "$value": "220ms" },
+      "exit": { "$type": "string", "$value": "160ms" },
+      "drawer": { "$type": "string", "$value": "420ms" },
+      "drawerExit": { "$type": "string", "$value": "300ms" },
+      "reduced": { "$type": "string", "$value": "120ms" }
+    },
+    "easing": {
+      "out": { "$type": "string", "$value": "cubic-bezier(0.23, 1, 0.32, 1)" },
+      "inOut": { "$type": "string", "$value": "cubic-bezier(0.77, 0, 0.175, 1)" },
+      "effects": { "$type": "string", "$value": "cubic-bezier(0.31, 0.94, 0.34, 1)" },
+      "hover": { "$type": "string", "$value": "ease" },
+      "drawer": { "$type": "string", "$value": "cubic-bezier(0.32, 0.72, 0, 1)" },
+      "springSnappy": { "$type": "string", "$value": "linear(0, 0.1225, 0.3594, 0.5922, 0.7738, 0.8958, 0.9676, 1.0037, 1.0176, 1.0195, 1.0161, 1.0113, 1.0069, 1.0037, 1.0016, 1.0004, 1)" }
+    },
+    "spatial": {
+      "distanceXs": { "$type": "dimension", "$value": { "value": 4, "unit": "px" } },
+      "distanceSm": { "$type": "dimension", "$value": { "value": 8, "unit": "px" } },
+      "scaleEnter": { "$type": "number", "$value": 0.95 },
+      "scaleExit": { "$type": "number", "$value": 0.97 },
+      "scalePress": { "$type": "number", "$value": 0.97 }
+    },
+    "standardFastSpatial": { "$type": "string", "$value": "140ms" },
+    "standardDefaultSpatial": { "$type": "string", "$value": "220ms" },
+    "standardFastEffects": { "$type": "string", "$value": "120ms" },
+    "standardDefaultEffects": { "$type": "string", "$value": "180ms" }
   }
 }

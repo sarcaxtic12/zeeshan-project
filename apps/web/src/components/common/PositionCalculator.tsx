@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { convertUsdToCad, type CurrencyCode } from '@meridian/shared';
-import { AppPillButton, AppPillSegmentedControl } from '../../design-system';
+import {
+  AppPillButton,
+  AppPillSegmentedControl,
+  cn,
+  uxSurface,
+} from '../../design-system';
 import { GlassVessel } from '../glass';
 import { formatCurrency } from '../../lib/format';
 
@@ -163,7 +168,17 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
         </p>
       )}
 
-      <div className="lg-reading-well mt-3.5 grid grid-cols-1 gap-2 rounded-2xl p-3.5 sm:grid-cols-3">
+      <div
+        className={cn(
+          uxSurface({
+            tier: 'nested',
+            radius: 'nested',
+            padding: 'sm',
+            border: 'hairline',
+          }),
+          'mt-3.5 grid grid-cols-1 gap-2 tabular-nums sm:grid-cols-3',
+        )}
+      >
         <div>
           <div className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
             Est. Shares

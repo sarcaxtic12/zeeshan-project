@@ -13,6 +13,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { GlassBadge, GlassVessel } from '../glass';
+import { uxRadius, uxSurface } from '../../design-system';
 import { formatCurrency, formatDateShort } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
@@ -94,7 +95,7 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
   if (isLoading && trades.length === 0) {
     return (
       <div
-        className="skeleton-shimmer h-56 rounded-2xl"
+        className={`skeleton-shimmer h-56 ${uxRadius('card')}`}
         role="status"
         aria-label="Loading Form 4 insider trades"
       />
@@ -172,12 +173,14 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicker(tr.symbol)}
-              className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono font-semibold hover:border-[var(--accent)]"
+              className={`${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle', interactive: true })} px-2.5 py-0.5 font-mono font-semibold hover:border-[var(--accent)]`}
             >
               {tr.symbol}
             </button>
           ) : (
-            <span className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono font-semibold">
+            <span
+              className={`${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle' })} px-2.5 py-0.5 font-mono font-semibold`}
+            >
               {tr.symbol}
             </span>
           )}

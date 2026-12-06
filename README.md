@@ -25,8 +25,8 @@ Meridian V2 is a **$0/month, single-owner personal market intelligence server, e
    - Single-file `node:sqlite` WAL database (`./data/meridian.db`) with nightly `VACUUM INTO` rolling 7-day hot backups (`./data/backups/`).
    - First-class `ops/meridian.service` (`systemd`) enforcing `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`, and `NODE_OPTIONS=--max-old-space-size=256` so Meridian never starves sibling projects on the laptop.
    - Private **Tailscale Serve** (`tailscale serve --bg --https=8443 http://127.0.0.1:4100`) provides zero-login, zero-port-forwarding mobile Home-Screen PWA access.
-5. **Daylight Mist, Twilight Slate & OLED Black — Two-Layer Pill-First UI:**
-   - Built on a W3C DTCG token pipeline (`tokens/*.tokens.json`) and canonical Flat 2D primitives (`apps/web/src/design-system/`): 100% opaque Flat 2D content layer (`FlatDataCard`, tables, charts, reading wells, sheets) paired with a lightweight translucent floating navigation dock (`.control-toolbar-surface`) with automatic high-contrast and reduced-transparency fallbacks.
+5. **7 WCAG Themes, Global Concentric UX System & Translucent Pill Navigation:**
+   - Built on a W3C DTCG token pipeline (`tokens/*.tokens.json`), concentric radius/surface helpers (`ux.ts`, `<SurfaceTile>`), separated compositor motion primitives (`PresenceSurface`, `SlidingPillTrack`, `RouteTransition`), and a Customizable Homepage (`<AppCustomizationSheet>`): 100% opaque 2-layer Flat 2D content paired with a translucent `blur(15px)` floating navigation dock where inactive mobile tabs collapse cleanly to icons and the active pill smoothly expands and slides.
    - Full specification: [DESIGN.md](DESIGN.md) · Architectural decisions: [DECISIONS.md](DECISIONS.md).
 
 ---

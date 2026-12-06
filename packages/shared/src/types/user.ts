@@ -119,6 +119,30 @@ export interface DiscordCategoryToggles {
   earnings: boolean;
 }
 
+export type HomepageSectionId =
+  | 'markets'
+  | 'news'
+  | 'portfolio'
+  | 'bubbleMap'
+  | 'events'
+  | 'movers'
+  | 'equities';
+
+export type HomepageEquitiesFilter = 'focused' | 'watchlist' | 'all';
+
+export interface HomepageLayoutConfig {
+  sectionOrder: HomepageSectionId[];
+  visible: Record<HomepageSectionId, boolean>;
+  limits: {
+    marketsCount: number;
+    newsCount: number;
+    bubbleCount: number;
+    eventsCount: number;
+    moversCount: number;
+    equitiesDefaultFilter: HomepageEquitiesFilter;
+  };
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   /** @deprecated Legacy field retained for payload compatibility; defaults to 'reduced'. */
@@ -130,6 +154,7 @@ export interface AppSettings {
   alwaysBlackSystemBars?: boolean;
   overviewBubbleCount?: number;
   overviewBubbleSymbols?: string[];
+  homepageLayout?: HomepageLayoutConfig;
   primaryCurrency: CurrencyCode;
   defaultChartRange: ChartRange;
   showMovingAverages: boolean;

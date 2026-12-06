@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from './cn';
+import { uxMotion, uxRadius } from './ux';
 
 export type FlatDataCardVariant = 'default' | 'elevated' | 'subtle';
 export type FlatDataCardPadding = 'none' | 'sm' | 'md' | 'lg';
@@ -19,8 +20,8 @@ export interface FlatDataCardProps extends React.HTMLAttributes<HTMLElement> {
 
 const VARIANT_CLASSES: Record<FlatDataCardVariant, string> = {
   default: 'bg-[var(--surface-default)] border border-[var(--hairline-border)]',
-  elevated: 'bg-[var(--surface-elevated)] border border-[var(--border-strong)] shadow-sm',
-  subtle: 'bg-[var(--surface-low)] border border-[var(--border-subtle)]',
+  elevated: 'bg-[var(--surface-elevated)] border border-[var(--border-subtle)] shadow-sm',
+  subtle: 'bg-[var(--surface-low)] border border-[var(--hairline-border)]',
 };
 
 const PAD_CLASSES: Record<FlatDataCardPadding, string> = {
@@ -67,12 +68,13 @@ export const FlatDataCard = React.forwardRef<HTMLElement, FlatDataCardProps>(
         ref={ref}
         data-layer="content"
         className={cn(
-          'relative rounded-2xl text-[var(--text-primary)]',
+          'relative text-[var(--text-primary)]',
+          uxRadius('card'),
           VARIANT_CLASSES[variant],
           TONE_BORDERS[tone],
           !readingWell && PAD_CLASSES[padding],
           interactive &&
-            'transition-[border-color,background-color] duration-[var(--motion-effects-fast)] motion-reduce:transition-none hover:border-[var(--hairline-border-hover)] hover:bg-[var(--surface-hover)] cursor-pointer',
+            `${uxMotion('micro')} pill-hover-surface cursor-pointer`,
           className
         )}
         {...rest}
@@ -80,7 +82,7 @@ export const FlatDataCard = React.forwardRef<HTMLElement, FlatDataCardProps>(
         {header && (
           <div
             className={cn(
-              'border-b border-[var(--border-subtle)]',
+              'border-b border-[var(--hairline-border)]',
               readingWell ? 'px-5 pt-4 pb-3' : 'pb-3 mb-3'
             )}
           >
@@ -92,7 +94,7 @@ export const FlatDataCard = React.forwardRef<HTMLElement, FlatDataCardProps>(
           <div className={cn('p-2', readingWellClassName)}>
             <div
               data-testid="calm-reading-well"
-              className="lg-reading-well rounded-lg p-3.5 sm:p-4"
+              className={cn('lg-reading-well p-3.5 sm:p-4', uxRadius('well'))}
             >
               {children}
             </div>
@@ -104,7 +106,7 @@ export const FlatDataCard = React.forwardRef<HTMLElement, FlatDataCardProps>(
         {footer && (
           <div
             className={cn(
-              'border-t border-[var(--border-subtle)]',
+              'border-t border-[var(--hairline-border)]',
               readingWell ? 'px-5 py-3' : 'pt-3 mt-3'
             )}
           >

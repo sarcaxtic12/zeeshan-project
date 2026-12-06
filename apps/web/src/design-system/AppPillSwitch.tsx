@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { cn } from './cn';
+import { uxRadius, uxSurface } from './ux';
 
 export type AppPillSwitchVariant = 'card' | 'inline';
 
@@ -70,7 +71,8 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
             if (!disabled) onChange(!checked);
           }}
           className={cn(
-            'coarse-hit-target relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-[var(--motion-effects-fast)] motion-reduce:transition-none',
+            'coarse-hit-target relative inline-flex h-6 w-10 shrink-0 items-center border p-0.5 transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-effects)]',
+            uxRadius('pill'),
             checked
               ? 'border-transparent bg-[var(--accent)]'
               : 'border-[var(--border-outline)] bg-[var(--surface-highest)]',
@@ -81,7 +83,8 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
           <span
             aria-hidden="true"
             className={cn(
-              'pointer-events-none inline-block h-4 w-4 rounded-full bg-[var(--surface-lowest)] shadow-sm transition-transform duration-[var(--motion-spatial-fast)] motion-reduce:transition-none',
+              'meridian-switch-thumb pointer-events-none inline-block h-4 w-4 bg-[var(--surface-lowest)] shadow-sm',
+              uxRadius('pill'),
               checked ? 'translate-x-4' : 'translate-x-0'
             )}
           />
@@ -94,7 +97,8 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
     <div
       data-variant="card"
       className={cn(
-        'flex items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5',
+        uxSurface({ tier: 'nested', border: 'hairline' }),
+        'flex items-center justify-between gap-4 px-3.5 py-2.5',
         disabled && 'opacity-55',
         className
       )}
@@ -130,7 +134,8 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
           if (!disabled) onChange(!checked);
         }}
         className={cn(
-          'coarse-hit-target relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-[var(--motion-effects-fast)] motion-reduce:transition-none',
+          'coarse-hit-target relative inline-flex h-7 w-12 shrink-0 items-center border p-0.5 transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-effects)]',
+          uxRadius('pill'),
           checked
             ? 'border-transparent bg-[var(--accent)]'
             : 'border-[var(--border-outline)] bg-[var(--surface-highest)]',
@@ -141,7 +146,8 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
         <span
           aria-hidden="true"
           className={cn(
-            'pointer-events-none inline-block h-5 w-5 rounded-full bg-[var(--surface-lowest)] shadow-sm transition-transform duration-[var(--motion-spatial-fast)] motion-reduce:transition-none',
+            'meridian-switch-thumb pointer-events-none inline-block h-5 w-5 bg-[var(--surface-lowest)] shadow-sm',
+            uxRadius('pill'),
             checked ? 'translate-x-5' : 'translate-x-0'
           )}
         />

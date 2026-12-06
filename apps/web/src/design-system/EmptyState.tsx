@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppPillButton } from './AppPillButton';
 import { cn } from './cn';
+import { uxRadius, uxSurface } from './ux';
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -29,13 +30,17 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <div
       data-testid={dataTestId}
       className={cn(
-        'flex flex-col items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-6 py-10 text-center',
+        uxSurface({ tier: 'nested', radius: 'card', border: 'hairline' }),
+        'flex flex-col items-center justify-center px-6 py-10 text-center',
         className
       )}
     >
       {icon && (
         <div
-          className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-default)] text-[var(--text-muted)] border border-[var(--border-subtle)]"
+          className={cn(
+            'mb-3 flex h-11 w-11 items-center justify-center border border-[var(--hairline-border)] bg-[var(--surface-default)] text-[var(--text-muted)]',
+            uxRadius('pill')
+          )}
           aria-hidden="true"
         >
           {icon}

@@ -5,7 +5,12 @@ import type {
   InstitutionalHolding,
 } from '@meridian/shared';
 import { BarChart3, Grid } from 'lucide-react';
-import { AppPillSegmentedControl } from '../../design-system';
+import {
+  AppPillSegmentedControl,
+  SurfaceTile,
+  uxMotion,
+  uxRadius,
+} from '../../design-system';
 import { GlassBadge, GlassVessel } from '../glass';
 import { formatCurrency, formatSignedPercent } from '../../lib/format';
 import {
@@ -230,11 +235,14 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                 {latestChanges.map((chg) => {
                   const theme = getActionTheme(chg.action);
                   return (
-                    <button
+                    <SurfaceTile
                       key={`chg-${chg.id}`}
-                      type="button"
+                      as="button"
+                      interactive
+                      pressable
+                      padding="xs"
                       onClick={() => onSelectTicker?.(chg.symbol)}
-                      className="lg-reading-well flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs transition-colors hover:border-[var(--accent)]"
+                      className="flex items-center justify-between gap-2 text-left text-xs"
                     >
                       <div>
                         <div className="font-mono font-bold text-[var(--text-primary)]">
@@ -262,7 +270,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                           })}
                         </div>
                       </div>
-                    </button>
+                    </SurfaceTile>
                   );
                 })}
               </div>
@@ -283,7 +291,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                 return (
                   <span
                     key={act}
-                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
+                    className={`inline-flex items-center gap-1.5 ${uxRadius('pill')} border px-2.5 py-0.5 text-xs font-medium`}
                     style={{
                       backgroundColor: theme.tileBg,
                       borderColor: theme.tileBorder,
@@ -335,9 +343,11 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                   </div>
 
                   <div className="col-span-5 sm:col-span-7">
-                    <div className="h-3.5 w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--glass-fill)]">
+                    <div
+                      className={`h-3.5 w-full overflow-hidden ${uxRadius('pill')} border border-[var(--hairline-border)] bg-[var(--surface-default)]`}
+                    >
                       <div
-                        className="h-full rounded-full"
+                        className={`h-full ${uxRadius('pill')} transition-[width] duration-[var(--motion-duration-normal)] ease-[var(--motion-ease-out)]`}
                         style={{
                           width: `${widthPct}%`,
                           backgroundColor: theme.barColor,
@@ -360,7 +370,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
           </div>
         ) : (
           <div
-            className="relative w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-fill-subtle)]"
+            className={`relative w-full overflow-hidden ${uxRadius('well')} border border-[var(--hairline-border)] bg-[var(--surface-reading-well)]`}
             style={{ height: treemapHeight }}
           >
             {treemapRects.map((rect) => {
@@ -380,7 +390,7 @@ export const FundPortfolioChart: React.FC<FundPortfolioChartProps> = ({
                   onClick={() => onSelectTicker?.(h.symbol)}
                   title={`${h.symbol} · ${h.portfolioPct.toFixed(2)}% (${h.action})`}
                   aria-label={`${h.symbol}, ${h.portfolioPct.toFixed(2)}% of portfolio, ${h.action}`}
-                  className="absolute flex flex-col items-center justify-center overflow-hidden rounded-xl border p-1 text-center transition-opacity hover:opacity-90"
+                  className={`absolute flex flex-col items-center justify-center overflow-hidden ${uxRadius('nested')} border p-1 text-center ${uxMotion('fast')} hover:opacity-90`}
                   style={{
                     left: rect.x,
                     top: rect.y,

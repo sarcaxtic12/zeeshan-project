@@ -17,6 +17,7 @@ import {
   type Quote,
 } from '@meridian/shared';
 import { GlassBadge, GlassSheet } from '../glass';
+import { uxMotion, uxRadius } from '../../design-system';
 import { useTheme } from '../../hooks/useTheme';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
 import { search as apiSearch, type SearchResponse } from '../../lib/api';
@@ -347,6 +348,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       placement="center"
       size="md"
       showCloseButton={false}
+      instantEnter
       ariaLabel="Global market command palette"
       footer={
         <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
@@ -383,7 +385,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close search palette"
-            className="coarse-hit-target inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            className={`coarse-hit-target inline-flex h-8 w-8 items-center justify-center ${uxRadius('pill')} text-[var(--text-secondary)] pill-hover-surface hover:text-[var(--text-primary)] ${uxMotion('micro')}`}
           >
             <X className="h-4 w-4" />
           </button>
@@ -411,10 +413,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => selectHit(hit)}
-                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2 text-start transition-colors ${
+                  className={`flex min-h-[48px] w-full items-center justify-between gap-3 ${uxRadius('nested')} px-3.5 py-2 text-start ${uxMotion('micro')} ${
                     selected
                       ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                      : 'text-[var(--text-primary)] pill-hover-surface'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">

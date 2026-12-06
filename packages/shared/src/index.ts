@@ -16,7 +16,12 @@ import type {
   ReleaseManifest,
 } from './types/release.js';
 import type { FundProfile } from './types/smartMoney.js';
-import type { AppSettings } from './types/user.js';
+import type {
+  AppSettings,
+  HomepageEquitiesFilter,
+  HomepageLayoutConfig,
+  HomepageSectionId,
+} from './types/user.js';
 import {
   APP_BUILD_SHA,
   APP_MIN_SUPPORTED_VERSION,
@@ -131,6 +136,151 @@ export function getReleaseInfo(): ReleaseInfoResponse {
   };
 }
 
+export const HOMEPAGE_SECTION_IDS = [
+  'markets',
+  'news',
+  'portfolio',
+  'bubbleMap',
+  'events',
+  'movers',
+  'equities',
+] as const;
+
+const HOMEPAGE_SECTION_ID_SET = new Set<string>(HOMEPAGE_SECTION_IDS);
+
+export const DEFAULT_HOMEPAGE_LAYOUT: HomepageLayoutConfig = {
+  sectionOrder: [...HOMEPAGE_SECTION_IDS],
+  visible: {
+    markets: true,
+    news: true,
+    portfolio: true,
+    bubbleMap: true,
+    events: true,
+    movers: true,
+    equities: true,
+  },
+  limits: {
+    marketsCount: 8,
+    newsCount: 2,
+    bubbleCount: 8,
+    eventsCount: 6,
+    moversCount: 4,
+    equitiesDefaultFilter: 'focused',
+  },
+};
+
+function clampHomepageLimit(
+  raw: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.min(max, Math.max(min, Math.round(raw)));
+  }
+  return fallback;
+}
+
+function normalizeHomepageEquitiesFilter(
+  raw: unknown,
+): HomepageEquitiesFilter {
+  if (raw === 'focused' || raw === 'watchlist' || raw === 'all') {
+    return raw;
+  }
+  return DEFAULT_HOMEPAGE_LAYOUT.limits.equitiesDefaultFilter;
+}
+
+export function normalizeHomepageLayout(raw?: unknown): HomepageLayoutConfig {
+  const rawObj =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const seenSections = new Set<HomepageSectionId>();
+  const sectionOrder: HomepageSectionId[] = [];
+  if (Array.isArray(rawObj.sectionOrder)) {
+    for (const candidate of rawObj.sectionOrder) {
+      if (
+        typeof candidate === 'string' &&
+        HOMEPAGE_SECTION_ID_SET.has(candidate) &&
+        !seenSections.has(candidate as HomepageSectionId)
+      ) {
+        const id = candidate as HomepageSectionId;
+        seenSections.add(id);
+        sectionOrder.push(id);
+      }
+    }
+  }
+  for (const id of HOMEPAGE_SECTION_IDS) {
+    if (!seenSections.has(id)) {
+      seenSections.add(id);
+      sectionOrder.push(id);
+    }
+  }
+
+  const rawVisible =
+    typeof rawObj.visible === 'object' &&
+    rawObj.visible !== null &&
+    !Array.isArray(rawObj.visible)
+      ? (rawObj.visible as Record<string, unknown>)
+      : {};
+  const visible: Record<HomepageSectionId, boolean> = {
+    ...DEFAULT_HOMEPAGE_LAYOUT.visible,
+  };
+  for (const id of HOMEPAGE_SECTION_IDS) {
+    if (typeof rawVisible[id] === 'boolean') {
+      visible[id] = rawVisible[id];
+    }
+  }
+
+  const rawLimits =
+    typeof rawObj.limits === 'object' &&
+    rawObj.limits !== null &&
+    !Array.isArray(rawObj.limits)
+      ? (rawObj.limits as Record<string, unknown>)
+      : {};
+
+  return {
+    sectionOrder,
+    visible,
+    limits: {
+      marketsCount: clampHomepageLimit(
+        rawLimits.marketsCount,
+        3,
+        10,
+        DEFAULT_HOMEPAGE_LAYOUT.limits.marketsCount,
+      ),
+      newsCount: clampHomepageLimit(
+        rawLimits.newsCount,
+        1,
+        6,
+        DEFAULT_HOMEPAGE_LAYOUT.limits.newsCount,
+      ),
+      bubbleCount: clampHomepageLimit(
+        rawLimits.bubbleCount,
+        1,
+        10,
+        DEFAULT_HOMEPAGE_LAYOUT.limits.bubbleCount,
+      ),
+      eventsCount: clampHomepageLimit(
+        rawLimits.eventsCount,
+        2,
+        8,
+        DEFAULT_HOMEPAGE_LAYOUT.limits.eventsCount,
+      ),
+      moversCount: clampHomepageLimit(
+        rawLimits.moversCount,
+        2,
+        6,
+        DEFAULT_HOMEPAGE_LAYOUT.limits.moversCount,
+      ),
+      equitiesDefaultFilter: normalizeHomepageEquitiesFilter(
+        rawLimits.equitiesDefaultFilter,
+      ),
+    },
+  };
+}
+
 export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   theme: 'daylight',
   glassQuality: 'reduced',
@@ -141,6 +291,7 @@ export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   alwaysBlackSystemBars: false,
   overviewBubbleCount: 8,
   overviewBubbleSymbols: [],
+  homepageLayout: DEFAULT_HOMEPAGE_LAYOUT,
   primaryCurrency: 'CAD',
   defaultChartRange: '1Y',
   showMovingAverages: true,

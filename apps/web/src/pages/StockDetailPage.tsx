@@ -63,7 +63,7 @@ import {
 } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
 import { useWatchlist } from '../hooks/useWatchlist';
-import { InlineError, showSnackbar } from '../design-system';
+import { InlineError, SurfaceTile, showSnackbar } from '../design-system';
 import { apiGet, apiPut } from '../lib/api';
 import {
   formatCurrency,
@@ -857,9 +857,13 @@ export const StockDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Key Fundamentals Calm Reading Well */}
+          {/* Key Fundamentals Summary Tile */}
           {isMacroSymbol ? (
-            <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs lg:w-[360px]">
+            <SurfaceTile
+              tier="nested"
+              padding="none"
+              className="grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs lg:w-[360px]"
+            >
               <div className="col-span-2">
                 <div className="text-xs text-muted">Today&apos;s Range</div>
                 <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
@@ -883,9 +887,13 @@ export const StockDetailPage: React.FC = () => {
                   </div>
                 </div>
               )}
-            </div>
+            </SurfaceTile>
           ) : (
-            <div className="lg-reading-well grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[460px]">
+            <SurfaceTile
+              tier="nested"
+              padding="none"
+              className="grid grid-cols-2 gap-x-6 gap-y-2.5 p-4 text-xs sm:grid-cols-3 lg:w-[460px]"
+            >
               <div className="col-span-2 sm:col-span-1">
                 <div className="text-xs text-muted">Today&apos;s Range</div>
                 <div className="tabular-nums mt-0.5 whitespace-nowrap font-mono font-medium text-primary">
@@ -981,7 +989,7 @@ export const StockDetailPage: React.FC = () => {
                   </div>
                 </div>
               )}
-            </div>
+            </SurfaceTile>
           )}
         </div>
 
@@ -1107,7 +1115,6 @@ export const StockDetailPage: React.FC = () => {
           >
             <div className={isMacroSymbol ? '' : 'xl:col-span-2'}>
               <GlassVessel
-                readingWell
                 padding="sm"
                 header={
                   <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -1177,7 +1184,6 @@ export const StockDetailPage: React.FC = () => {
                 {/* Recent Catalyst Bubbles Summary List */}
                 <GlassVessel
                   padding="sm"
-                  readingWell
                   header={
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-primary">
@@ -1195,11 +1201,15 @@ export const StockDetailPage: React.FC = () => {
                   ) : (
                     <div className="max-h-60 space-y-2 overflow-y-auto">
                       {catalystMarkers.slice(0, 6).map((cat) => (
-                        <button
+                        <SurfaceTile
+                          as="button"
                           key={cat.id}
-                          type="button"
+                          tier="nested"
+                          padding="none"
+                          interactive
+                          pressable
                           onClick={() => setSelectedCatalyst(cat)}
-                          className="block w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-2.5 text-left text-xs transition-colors hover:border-[var(--accent)]"
+                          className="block w-full p-2.5 text-left text-xs hover:border-[var(--accent)]"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <GlassBadge
@@ -1214,7 +1224,7 @@ export const StockDetailPage: React.FC = () => {
                           <div className="mt-1 line-clamp-2 font-medium text-primary">
                             {cat.title}
                           </div>
-                        </button>
+                        </SurfaceTile>
                       ))}
                     </div>
                   )}
@@ -1240,7 +1250,6 @@ export const StockDetailPage: React.FC = () => {
         <div className="space-y-5">
           {triageRecords.length > 0 && (
             <GlassVessel
-              readingWell
               header={
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -1257,9 +1266,10 @@ export const StockDetailPage: React.FC = () => {
             >
               <div className="space-y-3">
                 {triageRecords.map((item) => (
-                  <div
+                  <SurfaceTile
                     key={item.id}
-                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3.5"
+                    tier="nested"
+                    padding="sm"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       {item.analysisStatus === 'pending' ? (
@@ -1313,7 +1323,7 @@ export const StockDetailPage: React.FC = () => {
                         {item.whyItMatters}
                       </p>
                     )}
-                  </div>
+                  </SurfaceTile>
                 ))}
               </div>
             </GlassVessel>
@@ -1341,7 +1351,6 @@ export const StockDetailPage: React.FC = () => {
       {/* TAB 3: Real SEC Form 8-K Material Filings */}
       {!isMacroSymbol && activeTab === 'sec-8k' && (
         <GlassVessel
-          readingWell
           header={
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

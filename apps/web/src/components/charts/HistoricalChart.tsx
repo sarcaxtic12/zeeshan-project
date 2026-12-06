@@ -24,7 +24,13 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { AppPillButton, AppPillSegmentedControl } from '../../design-system';
+import {
+  AppPillButton,
+  AppPillSegmentedControl,
+  SurfaceTile,
+  cn,
+  uxSurface,
+} from '../../design-system';
 import { GlassBadge, GlassVessel } from '../glass';
 import {
   formatDualPrice,
@@ -695,7 +701,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
 
           {/* Compare Picker Strip */}
           {(compareOpen || compareSymbols.length > 0) && (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3 text-xs">
+            <SurfaceTile tier="nested" padding="none" className="p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-[var(--text-secondary)]">
@@ -799,7 +805,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                   </div>
                 )}
               </div>
-            </div>
+            </SurfaceTile>
           )}
 
           {/* Live OHLCV + Dual Currency Readout Bar */}
@@ -891,9 +897,13 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
         <div className="space-y-3">
           {/* Active Catalyst Event Bubble Inspection Pill */}
           {activeCatalyst && (
-            <div
+            <SurfaceTile
+              tier="elevated"
+              radius="nested"
+              border="strong"
+              padding="none"
               data-testid="active-catalyst-card"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <GlassBadge
@@ -921,12 +931,16 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            </div>
+            </SurfaceTile>
           )}
 
           {/* Drawdowns List when toggled on */}
           {drawdownsOn && drawdowns.length > 0 && !isCompareMode && (
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2 text-xs">
+            <SurfaceTile
+              tier="nested"
+              padding="none"
+              className="flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs"
+            >
               <span className="font-semibold text-[var(--loss-text)]">
                 Biggest Price Drops (High to Low):
               </span>
@@ -943,7 +957,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                   {formatAxisDate(dd.troughDate)})
                 </span>
               ))}
-            </div>
+            </SurfaceTile>
           )}
 
           {/* Key Stats Footer Bar */}
@@ -952,7 +966,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
               style={TABULAR_STYLE}
             >
-              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+              <SurfaceTile tier="nested" padding="none" className="px-3.5 py-2.5">
                 <div className="text-xs text-[var(--text-secondary)]">
                   Total Return ({range})
                 </div>
@@ -967,9 +981,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                   )}
                   {retSummary.arrow} {retSummary.text}
                 </div>
-              </div>
+              </SurfaceTile>
 
-              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+              <SurfaceTile tier="nested" padding="none" className="px-3.5 py-2.5">
                 <div className="text-xs text-[var(--text-secondary)]">
                   Yearly Pace (CAGR)
                 </div>
@@ -981,9 +995,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                     ? `${cagrSummary.arrow} ${cagrSummary.text}`
                     : '—'}
                 </div>
-              </div>
+              </SurfaceTile>
 
-              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+              <SurfaceTile tier="nested" padding="none" className="px-3.5 py-2.5">
                 <div className="text-xs text-[var(--text-secondary)]">
                   Biggest Drop
                 </div>
@@ -995,16 +1009,16 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
                     ? `${maxDdSummary.arrow} ${maxDdSummary.text}`
                     : '—'}
                 </div>
-              </div>
+              </SurfaceTile>
 
-              <div className="lg-reading-well rounded-xl px-3.5 py-2.5">
+              <SurfaceTile tier="nested" padding="none" className="px-3.5 py-2.5">
                 <div className="text-xs text-[var(--text-secondary)]">
                   Price Volatility
                 </div>
                 <div className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
                   {stats.volatilityAnnualizedPct.toFixed(2)}%
                 </div>
-              </div>
+              </SurfaceTile>
             </div>
           )}
         </div>
@@ -1413,7 +1427,14 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
             {/* Floating Crosshair Tooltip */}
             {hoverIndex != null && (activeHoverBar || isCompareMode) && (
               <div
-                className="pointer-events-none absolute top-3 z-10 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs shadow-lg"
+                className={cn(
+                  'pointer-events-none absolute top-3 z-10 px-3.5 py-2.5 text-xs shadow-lg',
+                  uxSurface({
+                    tier: 'elevated',
+                    radius: 'card',
+                    border: 'strong',
+                  }),
+                )}
                 style={{
                   ...TABULAR_STYLE,
                   left:

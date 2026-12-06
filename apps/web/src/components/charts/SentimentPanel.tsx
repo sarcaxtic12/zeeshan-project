@@ -7,6 +7,12 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import {
+  SurfaceTile,
+  cn,
+  uxRadius,
+  uxSurface,
+} from '../../design-system';
 import { GlassBadge, GlassVessel } from '../glass';
 import {
   formatCurrency,
@@ -216,7 +222,12 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
         {/* Top Grid: Gauge + Dual-Axis Sentiment vs Price Chart */}
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Semicircular Arc Sentiment Gauge */}
-          <div className="lg-reading-well flex flex-col items-center justify-center rounded-2xl p-3.5 lg:col-span-4">
+          <div
+            className={cn(
+              'lg-reading-well flex flex-col items-center justify-center p-3.5 lg:col-span-4',
+              uxRadius('well'),
+            )}
+          >
             <svg
               viewBox="0 0 220 130"
               className="h-auto w-full max-w-[230px] select-none"
@@ -304,7 +315,12 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
           </div>
 
           {/* Dual-Axis Sentiment Overlaid on Price SVG */}
-          <div className="lg-reading-well relative rounded-2xl p-3.5 lg:col-span-8">
+          <div
+            className={cn(
+              'lg-reading-well relative p-3.5 lg:col-span-8',
+              uxRadius('well'),
+            )}
+          >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold">Sentiment vs. Price</span>
               <div className="flex items-center gap-3 text-xs">
@@ -465,7 +481,14 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
 
                 {activePoint && hoverIdx != null && (
                   <div
-                    className="pointer-events-none absolute top-1 z-10 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-xs shadow-lg"
+                    className={cn(
+                      'pointer-events-none absolute top-1 z-10 px-3 py-2 text-xs shadow-lg',
+                      uxSurface({
+                        tier: 'elevated',
+                        radius: 'card',
+                        border: 'strong',
+                      }),
+                    )}
                     style={{
                       ...TABULAR_STYLE,
                       left:
@@ -520,9 +543,11 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
               {sentiment.breakdown.map((src) => {
                 const meta = labelMeta(src.label);
                 return (
-                  <div
+                  <SurfaceTile
                     key={src.source}
-                    className="lg-reading-well rounded-2xl p-3 text-xs"
+                    tier="nested"
+                    padding="none"
+                    className="p-3 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{src.source}</span>
@@ -564,7 +589,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                       </span>
                       <span>{src.mentionCount} mentions</span>
                     </div>
-                  </div>
+                  </SurfaceTile>
                 );
               })}
             </div>
@@ -582,9 +607,12 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                 const swingPos = ev.sentimentSwing >= 0;
                 const pricePos = ev.priceReactionPct >= 0;
                 return (
-                  <article
+                  <SurfaceTile
+                    as="article"
                     key={ev.id}
-                    className="lg-reading-well rounded-2xl p-3.5 text-xs"
+                    tier="nested"
+                    padding="sm"
+                    className="text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <GlassBadge size="xs" tone="accent">
@@ -667,7 +695,7 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                         </div>
                       </div>
                     </div>
-                  </article>
+                  </SurfaceTile>
                 );
               })}
             </div>

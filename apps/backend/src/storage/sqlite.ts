@@ -4,8 +4,11 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import {
   DEFAULT_APP_SETTINGS,
+  DEFAULT_HOMEPAGE_LAYOUT,
+  HOMEPAGE_SECTION_IDS,
   MACRO_CALENDAR_EVENTS,
   TOP_12_BELLWETHERS,
+  normalizeHomepageLayout,
   normalizeTickerSymbol,
   normalizeUsername,
   type ActivityLogEntry,
@@ -35,6 +38,8 @@ import {
   type FxRate,
   type GeminiQuotaBucket,
   type GlassQualityTier,
+  type HomepageLayoutConfig,
+  type HomepageSectionId,
   type ImpactDirection,
   type ImpactTag,
   type InformationDensity,
@@ -112,6 +117,31 @@ function asNullableNumber(val: unknown): number | null {
 
 function asBool(val: unknown): boolean {
   return val === 1 || val === true || val === '1';
+}
+
+function clampBubbleCount(raw: unknown, fallback = 8): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.min(10, Math.max(1, Math.round(raw)));
+  }
+  return fallback;
+}
+
+function normalizeBubbleSymbols(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().toUpperCase();
+    if (!cleaned || cleaned.length > 20 || !/^[A-Z0-9.^_-]+$/.test(cleaned)) {
+      continue;
+    }
+    if (seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 const DEFAULT_NOISE_BLOCKLIST: ReadonlyArray<{
@@ -571,6 +601,10 @@ export class SqliteStorage implements StorageAdapter {
         colorblind_palette TEXT NOT NULL DEFAULT 'default',
         density TEXT NOT NULL DEFAULT 'comfortable',
         reduced_motion_override INTEGER NOT NULL DEFAULT 0,
+        always_black_system_bars INTEGER NOT NULL DEFAULT 0,
+        overview_bubble_count INTEGER NOT NULL DEFAULT 8,
+        overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]',
+        homepage_layout_json TEXT NOT NULL DEFAULT '{}',
         primary_currency TEXT NOT NULL DEFAULT 'CAD',
         default_chart_range TEXT NOT NULL DEFAULT '1Y',
         show_moving_averages INTEGER NOT NULL DEFAULT 1,
@@ -806,6 +840,28 @@ export class SqliteStorage implements StorageAdapter {
         'ALTER TABLE app_settings ADD COLUMN reduced_motion_override INTEGER NOT NULL DEFAULT 0;',
       );
     }
+    if (!this.tableHasColumn(db, 'app_settings', 'always_black_system_bars')) {
+      db.exec(
+        'ALTER TABLE app_settings ADD COLUMN always_black_system_bars INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+    if (!this.tableHasColumn(db, 'app_settings', 'overview_bubble_count')) {
+      db.exec(
+        'ALTER TABLE app_settings ADD COLUMN overview_bubble_count INTEGER NOT NULL DEFAULT 8;',
+      );
+    }
+    if (
+      !this.tableHasColumn(db, 'app_settings', 'overview_bubble_symbols_json')
+    ) {
+      db.exec(
+        "ALTER TABLE app_settings ADD COLUMN overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
+    if (!this.tableHasColumn(db, 'app_settings', 'homepage_layout_json')) {
+      db.exec(
+        "ALTER TABLE app_settings ADD COLUMN homepage_layout_json TEXT NOT NULL DEFAULT '{}';",
+      );
+    }
 
     this.db = db;
 
@@ -857,6 +913,10 @@ export class SqliteStorage implements StorageAdapter {
               colorblind_palette TEXT NOT NULL DEFAULT 'default',
               density TEXT NOT NULL DEFAULT 'comfortable',
               reduced_motion_override INTEGER NOT NULL DEFAULT 0,
+              always_black_system_bars INTEGER NOT NULL DEFAULT 0,
+              overview_bubble_count INTEGER NOT NULL DEFAULT 8,
+              overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]',
+              homepage_layout_json TEXT NOT NULL DEFAULT '{}',
               primary_currency TEXT NOT NULL DEFAULT 'CAD',
               default_chart_range TEXT NOT NULL DEFAULT '1Y',
               show_moving_averages INTEGER NOT NULL DEFAULT 1,
@@ -983,12 +1043,14 @@ export class SqliteStorage implements StorageAdapter {
     db.prepare(`
       INSERT INTO app_settings (
         user_id, theme, glass_quality, contrast_level, colorblind_palette,
-        density, reduced_motion_override, primary_currency, default_chart_range,
+        density, reduced_motion_override, always_black_system_bars,
+        overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+        primary_currency, default_chart_range,
         show_moving_averages, show_drawdowns, show_catalyst_markers,
         discord_alert_profile, discord_categories_json, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO NOTHING
     `).run(
       userId,
@@ -998,6 +1060,12 @@ export class SqliteStorage implements StorageAdapter {
       DEFAULT_APP_SETTINGS.colorblindPalette ?? 'default',
       DEFAULT_APP_SETTINGS.density ?? 'comfortable',
       DEFAULT_APP_SETTINGS.reducedMotionOverride ? 1 : 0,
+      DEFAULT_APP_SETTINGS.alwaysBlackSystemBars ? 1 : 0,
+      DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8,
+      JSON.stringify(DEFAULT_APP_SETTINGS.overviewBubbleSymbols ?? []),
+      JSON.stringify(
+        DEFAULT_APP_SETTINGS.homepageLayout ?? DEFAULT_HOMEPAGE_LAYOUT,
+      ),
       DEFAULT_APP_SETTINGS.primaryCurrency,
       DEFAULT_APP_SETTINGS.defaultChartRange,
       DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
@@ -2884,6 +2952,44 @@ export class SqliteStorage implements StorageAdapter {
       r.discord_categories_json,
       {},
     );
+    const colBubbleCount = clampBubbleCount(
+      asNumber(
+        r.overview_bubble_count,
+        DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8,
+      ),
+      DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8,
+    );
+    const rawBubbleSymbols = parseJson<unknown>(
+      r.overview_bubble_symbols_json,
+      [],
+    );
+    const rawLayout = parseJson<Record<string, unknown> | null>(
+      r.homepage_layout_json,
+      null,
+    );
+    const rawLayoutLimits =
+      rawLayout &&
+      typeof rawLayout.limits === 'object' &&
+      rawLayout.limits !== null &&
+      !Array.isArray(rawLayout.limits)
+        ? (rawLayout.limits as Record<string, unknown>)
+        : null;
+    const hasExplicitLayoutBubbleCount =
+      rawLayoutLimits !== null &&
+      typeof rawLayoutLimits.bubbleCount === 'number' &&
+      Number.isFinite(rawLayoutLimits.bubbleCount);
+    const homepageLayout = normalizeHomepageLayout(
+      hasExplicitLayoutBubbleCount
+        ? rawLayout
+        : {
+            ...(rawLayout ?? {}),
+            limits: {
+              ...(rawLayoutLimits ?? {}),
+              bubbleCount: colBubbleCount,
+            },
+          },
+    );
+
     return {
       theme: asString(
         r.theme,
@@ -2906,6 +3012,10 @@ export class SqliteStorage implements StorageAdapter {
         DEFAULT_APP_SETTINGS.density ?? 'comfortable',
       ) as InformationDensity,
       reducedMotionOverride: asBool(r.reduced_motion_override),
+      alwaysBlackSystemBars: asBool(r.always_black_system_bars),
+      overviewBubbleCount: homepageLayout.limits.bubbleCount,
+      overviewBubbleSymbols: normalizeBubbleSymbols(rawBubbleSymbols),
+      homepageLayout,
       primaryCurrency: asString(
         r.primary_currency,
         DEFAULT_APP_SETTINGS.primaryCurrency,
@@ -2955,6 +3065,10 @@ export class SqliteStorage implements StorageAdapter {
     if (!row) {
       return {
         ...DEFAULT_APP_SETTINGS,
+        overviewBubbleSymbols: [
+          ...(DEFAULT_APP_SETTINGS.overviewBubbleSymbols ?? []),
+        ],
+        homepageLayout: normalizeHomepageLayout(DEFAULT_HOMEPAGE_LAYOUT),
         updatedAt: new Date().toISOString(),
       };
     }
@@ -2966,9 +3080,86 @@ export class SqliteStorage implements StorageAdapter {
     userId = DEFAULT_USER_ID,
   ): Promise<AppSettings> {
     const current = await this.getAppSettings(userId);
+    const currentLayout = normalizeHomepageLayout(current.homepageLayout);
+    const patchLayout = patch.homepageLayout as
+      | Partial<{
+          sectionOrder: unknown;
+          visible: Partial<Record<HomepageSectionId, boolean>>;
+          limits: Partial<HomepageLayoutConfig['limits']>;
+        }>
+      | undefined;
+
+    const currentBubbleCount =
+      current.overviewBubbleCount ?? currentLayout.limits.bubbleCount;
+    const patchBubbleFromTop =
+      patch.overviewBubbleCount !== undefined
+        ? clampBubbleCount(patch.overviewBubbleCount, currentBubbleCount)
+        : undefined;
+    const patchBubbleFromLayout =
+      patchLayout?.limits?.bubbleCount !== undefined
+        ? clampBubbleCount(patchLayout.limits.bubbleCount, currentBubbleCount)
+        : undefined;
+
+    let syncedBubbleCount = currentBubbleCount;
+    if (
+      patchBubbleFromLayout !== undefined &&
+      patchBubbleFromTop !== undefined
+    ) {
+      syncedBubbleCount =
+        patchBubbleFromLayout !== currentBubbleCount
+          ? patchBubbleFromLayout
+          : patchBubbleFromTop;
+    } else if (patchBubbleFromLayout !== undefined) {
+      syncedBubbleCount = patchBubbleFromLayout;
+    } else if (patchBubbleFromTop !== undefined) {
+      syncedBubbleCount = patchBubbleFromTop;
+    }
+
+    const mergedVisible: Record<HomepageSectionId, boolean> = {
+      ...currentLayout.visible,
+    };
+    if (patchLayout?.visible) {
+      for (const id of HOMEPAGE_SECTION_IDS) {
+        const nextVal = patchLayout.visible[id];
+        if (typeof nextVal === 'boolean') {
+          mergedVisible[id] = nextVal;
+        }
+      }
+    }
+
+    const mergedLimits = {
+      ...currentLayout.limits,
+      ...(patchLayout?.limits
+        ? Object.fromEntries(
+            Object.entries(patchLayout.limits).filter(
+              ([, val]) => val !== undefined,
+            ),
+          )
+        : {}),
+      bubbleCount: syncedBubbleCount,
+    };
+
+    const normalizedLayout = normalizeHomepageLayout({
+      sectionOrder: patchLayout?.sectionOrder ?? currentLayout.sectionOrder,
+      visible: mergedVisible,
+      limits: mergedLimits,
+    });
+
+    const resolvedBubbleSymbols =
+      patch.overviewBubbleSymbols !== undefined
+        ? normalizeBubbleSymbols(patch.overviewBubbleSymbols)
+        : normalizeBubbleSymbols(current.overviewBubbleSymbols);
+
     const merged: AppSettings = {
       ...current,
       ...patch,
+      alwaysBlackSystemBars:
+        patch.alwaysBlackSystemBars !== undefined
+          ? Boolean(patch.alwaysBlackSystemBars)
+          : Boolean(current.alwaysBlackSystemBars),
+      overviewBubbleCount: normalizedLayout.limits.bubbleCount,
+      overviewBubbleSymbols: resolvedBubbleSymbols,
+      homepageLayout: normalizedLayout,
       discordCategories: {
         ...current.discordCategories,
         ...(patch.discordCategories ?? {}),
@@ -2980,12 +3171,14 @@ export class SqliteStorage implements StorageAdapter {
     db.prepare(`
       INSERT INTO app_settings (
         user_id, theme, glass_quality, contrast_level, colorblind_palette,
-        density, reduced_motion_override, primary_currency, default_chart_range,
+        density, reduced_motion_override, always_black_system_bars,
+        overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+        primary_currency, default_chart_range,
         show_moving_averages, show_drawdowns, show_catalyst_markers,
         discord_alert_profile, discord_categories_json, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         theme = excluded.theme,
         glass_quality = excluded.glass_quality,
@@ -2993,6 +3186,10 @@ export class SqliteStorage implements StorageAdapter {
         colorblind_palette = excluded.colorblind_palette,
         density = excluded.density,
         reduced_motion_override = excluded.reduced_motion_override,
+        always_black_system_bars = excluded.always_black_system_bars,
+        overview_bubble_count = excluded.overview_bubble_count,
+        overview_bubble_symbols_json = excluded.overview_bubble_symbols_json,
+        homepage_layout_json = excluded.homepage_layout_json,
         primary_currency = excluded.primary_currency,
         default_chart_range = excluded.default_chart_range,
         show_moving_averages = excluded.show_moving_averages,
@@ -3017,6 +3214,10 @@ export class SqliteStorage implements StorageAdapter {
         'default',
       merged.density ?? DEFAULT_APP_SETTINGS.density ?? 'comfortable',
       merged.reducedMotionOverride ? 1 : 0,
+      merged.alwaysBlackSystemBars ? 1 : 0,
+      merged.overviewBubbleCount ?? DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8,
+      JSON.stringify(merged.overviewBubbleSymbols ?? []),
+      JSON.stringify(merged.homepageLayout ?? DEFAULT_HOMEPAGE_LAYOUT),
       merged.primaryCurrency,
       merged.defaultChartRange,
       merged.showMovingAverages ? 1 : 0,

@@ -1,5 +1,13 @@
 import React from 'react';
-import { AppFloatingToolbar, cn, type AppBadgeTone } from '../../design-system';
+import {
+  AppFloatingToolbar,
+  SlidingPillTrack,
+  cn,
+  useSlidingPillIndicatorReady,
+  uxMotion,
+  uxRadius,
+  type AppBadgeTone,
+} from '../../design-system';
 
 export interface GlassDockItem {
   id: string;
@@ -45,7 +53,8 @@ function renderDockBadge(
     return (
       <span
         className={cn(
-          'inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold leading-none tabular-nums',
+          'inline-flex min-w-[1.25rem] items-center justify-center px-1.5 py-0.5 text-xs font-bold leading-none tabular-nums',
+          uxRadius('pill'),
           toneClass
         )}
       >
@@ -55,6 +64,142 @@ function renderDockBadge(
   }
   return null;
 }
+
+function renderMobileBadgeDot(item: GlassDockItem, active: boolean): React.ReactNode {
+  if (typeof item.badgeCount !== 'number' || item.badgeCount <= 0) return null;
+  const dotBg = active
+    ? 'bg-[var(--accent-fg)]'
+    : item.badgeTone === 'loss' || item.badgeTone === 'critical'
+      ? 'bg-[var(--loss)]'
+      : item.badgeTone === 'gain'
+        ? 'bg-[var(--gain)]'
+        : item.badgeTone === 'warn'
+          ? 'bg-[var(--warn)]'
+          : 'bg-[var(--accent)]';
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'absolute -end-1 -top-1 h-1.5 w-1.5',
+        uxRadius('pill'),
+        dotBg
+      )}
+    />
+  );
+}
+
+const DesktopDockItems: React.FC<{
+  items: readonly GlassDockItem[];
+  activeId: string;
+  onSelect: (id: string, item: GlassDockItem) => void;
+}> = ({ items, activeId, onSelect }) => {
+  const indicatorReady = useSlidingPillIndicatorReady();
+
+  return (
+    <>
+      {items.map((item) => {
+        const active = item.id === activeId;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            data-pill-id={item.id}
+            onClick={() => onSelect(item.id, item)}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'coarse-hit-target relative z-10 inline-flex h-9 items-center gap-1.5 px-3.5 text-sm font-semibold whitespace-nowrap',
+              uxRadius('pill'),
+              uxMotion('fast'),
+              active
+                ? indicatorReady
+                  ? 'text-[var(--accent-fg)]'
+                  : 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            {item.icon && (
+              <span
+                className="inline-flex shrink-0 items-center"
+                aria-hidden="true"
+              >
+                {item.icon}
+              </span>
+            )}
+            <span>{item.label}</span>
+            {renderDockBadge(item, active)}
+          </button>
+        );
+      })}
+    </>
+  );
+};
+
+const MobileDockItems: React.FC<{
+  items: readonly GlassDockItem[];
+  activeId: string;
+  onSelect: (id: string, item: GlassDockItem) => void;
+}> = ({ items, activeId, onSelect }) => {
+  const indicatorReady = useSlidingPillIndicatorReady();
+
+  return (
+    <>
+      {items.map((item) => {
+        const active = item.id === activeId;
+        const displayLabel = item.shortLabel ?? item.label;
+        const badgeCount =
+          typeof item.badgeCount === 'number' && item.badgeCount > 0
+            ? item.badgeCount
+            : 0;
+        const accessibleLabel =
+          badgeCount > 0 ? `${item.label} (${badgeCount})` : item.label;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            data-pill-id={item.id}
+            onClick={() => onSelect(item.id, item)}
+            aria-current={active ? 'page' : undefined}
+            aria-label={accessibleLabel}
+            title={item.label}
+            className={cn(
+              'coarse-hit-target relative z-10 inline-flex h-10 shrink-0 items-center justify-center px-3 text-xs font-semibold whitespace-nowrap',
+              uxRadius('pill'),
+              uxMotion('fast'),
+              active
+                ? indicatorReady
+                  ? 'text-[var(--accent-fg)]'
+                  : 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            {item.icon && (
+              <span
+                data-pill-icon=""
+                className="relative inline-flex shrink-0 items-center justify-center"
+                aria-hidden="true"
+              >
+                {item.icon}
+                {renderMobileBadgeDot(item, active)}
+              </span>
+            )}
+            <span
+              className="pill-tab-label-wrap"
+              data-expanded={active ? 'true' : 'false'}
+              aria-hidden={!active}
+            >
+              <span className="pill-tab-label-inner">
+                <span className="inline-block ps-1.5 text-xs font-semibold leading-none whitespace-nowrap">
+                  {displayLabel}
+                </span>
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+};
 
 export const GlassPillDock: React.FC<GlassPillDockProps> = ({
   items,
@@ -83,46 +228,24 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
           <AppFloatingToolbar
             as="nav"
             aria-label={ariaLabel}
-            className="flex items-center justify-between gap-3 px-3 py-1.5 shadow-sm"
+            className="flex items-center justify-between gap-3 px-3 py-1.5"
           >
             {leftSlot && (
               <div className="flex shrink-0 items-center gap-2">{leftSlot}</div>
             )}
 
-            <div
+            <SlidingPillTrack
+              activeId={activeId}
               data-testid="glass-dock-track-top"
-              className="flex items-center gap-1 overflow-x-auto py-0.5"
+              indicatorClassName="bg-[var(--accent)] shadow-sm"
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5"
             >
-              {items.map((item) => {
-                const active = item.id === activeId;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onSelect(item.id, item)}
-                    aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'coarse-hit-target inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold whitespace-nowrap transition-[background-color,color]',
-                      'duration-[var(--motion-effects-fast)] ease-out motion-reduce:transition-none',
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {item.icon && (
-                      <span
-                        className="inline-flex shrink-0 items-center"
-                        aria-hidden="true"
-                      >
-                        {item.icon}
-                      </span>
-                    )}
-                    <span>{item.label}</span>
-                    {renderDockBadge(item, active)}
-                  </button>
-                );
-              })}
-            </div>
+              <DesktopDockItems
+                items={items}
+                activeId={activeId}
+                onSelect={onSelect}
+              />
+            </SlidingPillTrack>
 
             {rightSlot && (
               <div className="flex shrink-0 items-center gap-2">
@@ -138,7 +261,7 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
           data-testid="glass-pill-dock-mobile"
           className={cn(
             placement === 'responsive' ? 'md:hidden' : 'block',
-            'pointer-events-none fixed inset-x-0 z-40 flex justify-center px-3',
+            'pointer-events-none fixed inset-x-0 z-40 flex justify-center px-2 sm:px-3',
             className
           )}
           style={{ bottom: 'calc(0.75rem + var(--safe-bottom))' }}
@@ -146,43 +269,21 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
           <AppFloatingToolbar
             as="nav"
             aria-label={`${ariaLabel} mobile`}
-            className="pointer-events-auto max-w-full overflow-x-auto px-2 py-1.5 shadow-lg"
+            className="pointer-events-auto max-w-full px-1.5 py-1.5 shadow-lg"
           >
-            <div
+            <SlidingPillTrack
+              activeId={activeId}
+              collapseInactiveLabels
               data-testid="glass-dock-track-bottom"
-              className="flex items-center gap-1"
+              indicatorClassName="bg-[var(--accent)] shadow-sm"
+              className="flex items-center gap-0.5 sm:gap-1"
             >
-              {items.map((item) => {
-                const active = item.id === activeId;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onSelect(item.id, item)}
-                    aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'coarse-hit-target inline-flex h-11 min-w-[3.25rem] flex-col items-center justify-center gap-0.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-[background-color,color]',
-                      'duration-[var(--motion-effects-fast)] ease-out motion-reduce:transition-none',
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {item.icon && (
-                      <span
-                        className="inline-flex shrink-0 items-center"
-                        aria-hidden="true"
-                      >
-                        {item.icon}
-                      </span>
-                    )}
-                    <span className="leading-none">
-                      {item.shortLabel ?? item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+              <MobileDockItems
+                items={items}
+                activeId={activeId}
+                onSelect={onSelect}
+              />
+            </SlidingPillTrack>
           </AppFloatingToolbar>
         </div>
       )}

@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useState,
   useSyncExternalStore,
 } from 'react';
 import {
@@ -42,6 +41,7 @@ export interface LiveMarketStoreState {
   liveTriageItems: NewsTriageRecord[];
   recentAnomalies: PriceAnomalyEvent[];
   lastUpdatedAt: number | null;
+  nowMs: number;
   isConnected: boolean;
   connectionMode: 'ws' | 'sse' | 'polling' | 'offline';
   pendingNewsCount: number;
@@ -71,6 +71,7 @@ let storeState: LiveMarketStoreState = {
   liveTriageItems: [],
   recentAnomalies: [],
   lastUpdatedAt: null,
+  nowMs: Date.now(),
   isConnected: false,
   connectionMode: 'polling',
   pendingNewsCount: 0,
@@ -200,11 +201,13 @@ function applyQuotesUpdate(incoming: Quote[]): void {
     }
   }
 
+  const now = Date.now();
   storeState = {
     ...storeState,
     quotesBySymbol: nextQuotes,
     flashBySymbol: nextFlash,
-    lastUpdatedAt: latestTs || Date.now(),
+    lastUpdatedAt: latestTs || now,
+    nowMs: now,
   };
   emit();
 }
@@ -236,10 +239,12 @@ function upsertLiveTriageItem(record: NewsTriageRecord): void {
   } else {
     nextList.unshift(record);
   }
+  const now = Date.now();
   storeState = {
     ...storeState,
     liveTriageItems: nextList.slice(0, 60),
-    lastUpdatedAt: Date.now(),
+    lastUpdatedAt: now,
+    nowMs: now,
   };
   emit();
 }
@@ -265,30 +270,39 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
     case 'quote_update':
       applyQuotesUpdate(msg.quotes);
       break;
-    case 'fx':
+    case 'fx': {
+      const now = Date.now();
       storeState = {
         ...storeState,
         fx: msg.data,
-        lastUpdatedAt: Date.now(),
+        lastUpdatedAt: now,
+        nowMs: now,
       };
       emit();
       break;
-    case 'fx_update':
+    }
+    case 'fx_update': {
+      const now = Date.now();
       storeState = {
         ...storeState,
         fx: msg.fx,
-        lastUpdatedAt: Date.now(),
+        lastUpdatedAt: now,
+        nowMs: now,
       };
       emit();
       break;
-    case 'macro':
+    }
+    case 'macro': {
+      const now = Date.now();
       storeState = {
         ...storeState,
         macroQuotes: msg.data,
-        lastUpdatedAt: Date.now(),
+        lastUpdatedAt: now,
+        nowMs: now,
       };
       emit();
       break;
+    }
     case 'market_status': {
       const nextStatus = 'data' in msg ? msg.data : msg.status;
       if (nextStatus) {
@@ -332,17 +346,20 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
         listener({ kind: 'complete', record: msg.data });
       }
       break;
-    case 'anomaly':
+    case 'anomaly': {
+      const now = Date.now();
       storeState = {
         ...storeState,
         recentAnomalies: [msg.data, ...storeState.recentAnomalies].slice(0, 25),
-        lastUpdatedAt: Date.now(),
+        lastUpdatedAt: now,
+        nowMs: now,
       };
       emit();
       for (const listener of anomalyListeners) {
         listener(msg.data);
       }
       break;
+    }
     case 'alert':
       for (const listener of alertListeners) {
         listener(msg.data);
@@ -422,11 +439,13 @@ async function fetchInitialQuotesAndFx(): Promise<void> {
       applyQuotesUpdate(res.quotes);
     }
     if (res?.fx) {
+      const now = Date.now();
       storeState = {
         ...storeState,
         fx: res.fx,
         ...(res.marketStatus ? { marketStatus: res.marketStatus } : {}),
-        lastUpdatedAt: Date.now(),
+        lastUpdatedAt: now,
+        nowMs: now,
       };
       emit();
     }
@@ -574,9 +593,17 @@ function startSharedRealtime(): void {
       !import.meta.env?.VITEST
     ) {
       statusTickTimer = setInterval(() => {
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'hidden'
+        ) {
+          return;
+        }
+        const now = Date.now();
         storeState = {
           ...storeState,
-          marketStatus: getMarketStatus(new Date()),
+          nowMs: now,
+          marketStatus: getMarketStatus(new Date(now)),
         };
         emit();
       }, 1000);
@@ -651,7 +678,6 @@ export interface UseLiveQuotesOptions {
 export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
   const { symbols = [], autoConnect = true } = options;
   const snap = useSyncExternalStore(subscribeStore, getSnapshot, getSnapshot);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const normalizedSymbolsKey = symbols
     .map((s) => s.toUpperCase())
@@ -676,14 +702,6 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
     };
   }, [normalizedSymbolsKey]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || import.meta.env?.VITEST) return;
-    const timer = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   const quotesList = useMemo(
     () => Object.values(snap.quotesBySymbol),
     [snap.quotesBySymbol],
@@ -691,7 +709,7 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
 
   const secondsSinceUpdate =
     snap.lastUpdatedAt !== null
-      ? Math.max(0, Math.floor((nowMs - snap.lastUpdatedAt) / 1000))
+      ? Math.max(0, Math.floor((snap.nowMs - snap.lastUpdatedAt) / 1000))
       : null;
 
   const isStale =

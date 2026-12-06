@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'test-results', 'screenshots');
 
 const CORE_ROUTES = [
-  { name: 'overview', path: '/' },
+  { name: 'homepage', path: '/' },
   { name: 'stock-detail', path: '/stock/NVDA' },
   { name: 'news', path: '/news' },
   { name: 'portfolio', path: '/portfolio' },
@@ -62,15 +62,16 @@ async function assertContentLayerOpaque(page: import('@playwright/test').Page) {
 test.describe('Meridian Visual & Layout Baseline Audit', () => {
   for (const routeInfo of CORE_ROUTES) {
     test(`layout and overflow check: ${routeInfo.name}`, async ({ page }, testInfo) => {
-      await installMockApi(page);
-
       for (const theme of ['daylight', 'twilight'] as const) {
+        await installMockApi(page, { theme });
         await page.addInitScript((t) => {
           localStorage.setItem('meridian:theme', t);
         }, theme);
 
         await page.goto(routeInfo.path, { waitUntil: 'networkidle' });
         await page.evaluate(() => document.fonts?.ready);
+
+        await expect(page.locator('main')).not.toContainText('View Rendering Interrupted');
 
         // Verify zero horizontal overflow
         const overflow = await page.evaluate(() => {
@@ -90,8 +91,8 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     });
   }
 
-  test('200% font-scale zoom check on Overview & StockDetail', async ({ page }, testInfo) => {
-    await installMockApi(page);
+  test('200% font-scale zoom check on Homepage & StockDetail', async ({ page }, testInfo) => {
+    await installMockApi(page, { theme: 'twilight' });
     await page.addInitScript(() => {
       localStorage.setItem('meridian:theme', 'twilight');
     });

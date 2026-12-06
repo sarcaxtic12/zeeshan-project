@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Search,
   Server,
-  Shield,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -26,7 +25,7 @@ import {
   type GlassBadgeTone,
 } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
-import { EmptyState } from '../design-system';
+import { EmptyState, SurfaceTile, cn, uxSurface } from '../design-system';
 import { AdminServerHealthTab } from '../components/admin/AdminServerHealthTab';
 import {
   approveAdminUser,
@@ -334,10 +333,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
   const renderLogRow = (entry: ActivityLogEntry) => {
     const metaText = formatMetadataSummary(entry.metadata);
     return (
-      <div
+      <SurfaceTile
         key={entry.id}
+        tier="nested"
+        padding="none"
         data-testid={`activity-log-row-${entry.id}`}
-        className="flex flex-col gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs"
+        className="flex flex-col gap-1.5 px-3.5 py-2.5 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -384,7 +385,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
             {metaText}
           </div>
         )}
-      </div>
+      </SurfaceTile>
     );
   };
 
@@ -393,45 +394,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
       data-testid="admin-page"
       className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Shield
-              className="h-5 w-5 text-[var(--accent)]"
-              aria-hidden="true"
-            />
-            {embedded ? (
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-                Admin Console
-              </h2>
-            ) : (
-              <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-                Admin Console
-              </h1>
-            )}
-          </div>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            Approve accounts, manage active sessions, and review recent sign-in
-            activity
-          </p>
-        </div>
-
-        <GlassButton
-          size="sm"
-          variant="subtle"
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-          onClick={() => {
-            if (activeTab === 'users') {
-              void loadUsers();
-            } else {
-              void loadLogs();
-            }
-          }}
-        >
-          Refresh
-        </GlassButton>
-      </div>
+      {embedded ? (
+        <h2 className="sr-only" tabIndex={-1}>
+          Admin Control Center
+        </h2>
+      ) : (
+        <h1 className="sr-only" tabIndex={-1}>
+          Admin Control Center
+        </h1>
+      )}
 
       {/* Summary Stat Pills */}
       <div
@@ -514,17 +485,41 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
           ]}
         />
 
-        {activeTab === 'logs' && (
-          <GlassBadge size="sm" tone="neutral" data-testid="retention-badge">
-            Max {maxRows.toLocaleString()} rows · {retentionDays}d
-          </GlassBadge>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeTab === 'logs' && (
+            <GlassBadge size="sm" tone="neutral" data-testid="retention-badge">
+              Max {maxRows.toLocaleString()} rows · {retentionDays}d
+            </GlassBadge>
+          )}
+          <GlassButton
+            size="sm"
+            variant="subtle"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={() => {
+              if (activeTab === 'users') {
+                void loadUsers();
+              } else {
+                void loadLogs();
+              }
+            }}
+          >
+            Refresh
+          </GlassButton>
+        </div>
       </div>
 
       {notice && (
         <div
           role="status"
-          className="rounded-2xl border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gain-text)]"
+          className={cn(
+            uxSurface({
+              tier: 'nested',
+              radius: 'card',
+              tone: 'gain',
+              border: 'subtle',
+            }),
+            'px-4 py-2.5 text-xs font-medium text-[var(--gain-text)]',
+          )}
         >
           {notice}
         </div>
@@ -533,7 +528,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-2.5 text-xs font-medium text-[var(--loss-text)]"
+          className={cn(
+            uxSurface({
+              tier: 'nested',
+              radius: 'card',
+              tone: 'loss',
+              border: 'subtle',
+            }),
+            'px-4 py-2.5 text-xs font-medium text-[var(--loss-text)]',
+          )}
         >
           {errorMessage}
         </div>
@@ -597,10 +600,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                 const confirmingDelete = confirmDeleteId === entry.id;
 
                 return (
-                  <div
+                  <SurfaceTile
                     key={entry.id}
+                    tier="nested"
+                    padding="sm"
                     data-testid={`admin-user-row-${entry.username}`}
-                    className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -736,7 +741,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                         </GlassButton>
                       )}
                     </div>
-                  </div>
+                  </SurfaceTile>
                 );
               })}
             </div>

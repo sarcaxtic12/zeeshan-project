@@ -6,7 +6,7 @@
  * 1. Zero hardcoded #hex colors in non-test TS/TSX (outside generated tokens.ts)
  * 2. Zero raw Tailwind palette utility classes (e.g. bg-slate-900, text-white)
  * 3. Zero transition-all utilities
- * 4. Zero arbitrary border radii rounded-[...]
+ * 4. Zero arbitrary rounded-[...] or raw Tailwind size radii (rounded-sm/md/lg/xl/2xl/3xl)
  * 5. Zero sub-12px font utilities (text-[8px]..text-[11px])
  * 6. Zero backdrop-blur / backdrop-filter in non-test TS/TSX, and
  *    backdrop-filter in CSS strictly scoped to .control-toolbar-surface
@@ -170,6 +170,12 @@ const TS_RULES = [
     id: 'no-arbitrary-radius',
     message: 'Arbitrary border radius rounded-[...] found; use semantic radius classes',
     regex: /\brounded-\[[^\]]+\]/g,
+  },
+  {
+    id: 'no-raw-tailwind-radius',
+    message:
+      'Raw Tailwind radius utility (rounded-sm/md/lg/xl/2xl/3xl) found; use uxRadius(...), uxSurface(...), or <SurfaceTile>',
+    regex: /\brounded-(?:[trblsexy]-)?(?:sm|md|lg|xl|2xl|3xl)\b/g,
   },
   {
     id: 'no-sub-12px-font',

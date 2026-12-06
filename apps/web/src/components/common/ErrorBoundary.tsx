@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Home, RotateCcw } from 'lucide-react';
+import { cn, uxSurface } from '../../design-system';
 import { GlassButton, GlassVessel } from '../glass';
 
 export interface ErrorBoundaryProps {
@@ -78,7 +79,17 @@ export class ErrorBoundary extends React.Component<
               working normally.
             </p>
             {this.state.errorMessage && (
-              <pre className="lg-reading-well mt-3 overflow-x-auto rounded-lg px-3.5 py-2.5 font-mono text-xs text-[var(--loss-text)]">
+              <pre
+                className={cn(
+                  uxSurface({
+                    tier: 'nested',
+                    radius: 'nested',
+                    tone: 'loss',
+                    border: 'subtle',
+                  }),
+                  'mt-3 overflow-x-auto px-3.5 py-2.5 font-mono text-xs text-[var(--loss-text)]',
+                )}
+              >
                 {this.state.errorMessage}
               </pre>
             )}

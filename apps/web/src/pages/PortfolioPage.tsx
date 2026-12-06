@@ -27,7 +27,13 @@ import {
 } from '../components/glass';
 import { onRealtimeStateSync, useLiveQuotes } from '../hooks/useLiveQuotes';
 import { useTheme } from '../hooks/useTheme';
-import { InlineError, showSnackbar } from '../design-system';
+import {
+  InlineError,
+  showSnackbar,
+  SurfaceTile,
+  uxRadius,
+  uxSurface,
+} from '../design-system';
 import { apiDelete, apiGet, apiPut } from '../lib/api';
 import {
   formatCurrency,
@@ -287,23 +293,18 @@ export const PortfolioPage: React.FC = () => {
       : 0;
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <div className="space-y-5">
+      <h1 className="sr-only" tabIndex={-1}>
+        Portfolio
+      </h1>
+
+      {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-              My Portfolio
-            </h1>
-            <GlassBadge
-              variant="provenance"
-              value={liveSummary.provenance ?? 'live'}
-            />
-          </div>
-          <p className="mt-0.5 text-xs text-secondary">
-            Live CAD &amp; USD profit tracking • Stocks you own appear first in
-            News &amp; Alerts
-          </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <GlassBadge
+            variant="provenance"
+            value={liveSummary.provenance ?? 'live'}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -341,7 +342,7 @@ export const PortfolioPage: React.FC = () => {
       {feedbackMsg && (
         <div
           role="status"
-          className="rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
+          className={`${uxSurface({ tier: 'nested', radius: 'pill', tone: 'gain', border: 'subtle' })} px-4 py-2 text-xs font-medium text-gain-text`}
         >
           {feedbackMsg}
         </div>
@@ -350,7 +351,7 @@ export const PortfolioPage: React.FC = () => {
       {offlineWarning && (
         <div
           role="status"
-          className="rounded-full border border-[var(--warn-border)] bg-[var(--warn-soft)] px-4 py-2 text-xs font-medium text-warn-text"
+          className={`${uxSurface({ tier: 'nested', radius: 'pill', tone: 'warn', border: 'subtle' })} px-4 py-2 text-xs font-medium text-warn-text`}
         >
           {offlineWarning}
         </div>
@@ -399,7 +400,7 @@ export const PortfolioPage: React.FC = () => {
 
           {/* Dual-Currency Summary Metrics (8 cols) */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:col-span-8">
-            <div className="lg-reading-well p-4">
+            <SurfaceTile padding="sm" className="p-4">
               <div className="text-xs font-medium text-secondary">
                 Total Market Value
               </div>
@@ -414,9 +415,9 @@ export const PortfolioPage: React.FC = () => {
                 Basis: {formatCurrency(totalCostPrimary, primaryCurrency)} (
                 {formatCurrency(totalCostSecondary, secondaryCode)})
               </div>
-            </div>
+            </SurfaceTile>
 
-            <div className="lg-reading-well p-4">
+            <SurfaceTile padding="sm" className="p-4">
               <div className="text-xs font-medium text-secondary">
                 Today&apos;s Session P&amp;L
               </div>
@@ -435,9 +436,9 @@ export const PortfolioPage: React.FC = () => {
                 })}
                 )
               </div>
-            </div>
+            </SurfaceTile>
 
-            <div className="lg-reading-well p-4">
+            <SurfaceTile padding="sm" className="p-4">
               <div className="text-xs font-medium text-secondary">
                 Total Unrealized Gain / Loss
               </div>
@@ -450,7 +451,7 @@ export const PortfolioPage: React.FC = () => {
                 }`}
               >
                 {formatSignedDollar(totalUnrealizedPrimary, primaryCurrency)}{' '}
-                <span className="text-sm">
+                <span className="text-sm tabular-nums">
                   (
                   {formatSignedPercent(liveSummary.totalUnrealizedGainPct, {
                     withArrow:
@@ -462,34 +463,34 @@ export const PortfolioPage: React.FC = () => {
               <div className="tabular-nums mt-0.5 font-mono text-xs text-secondary">
                 {formatSignedDollar(totalUnrealizedSecondary, secondaryCode)}
               </div>
-            </div>
+            </SurfaceTile>
 
-            <div className="lg-reading-well flex flex-col justify-between p-4">
+            <SurfaceTile padding="sm" className="flex flex-col justify-between p-4">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                 <ShieldCheck className="h-4 w-4 text-gain-text" />
                 <span>Holdings Mix &amp; Concentration</span>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-secondary">
+              <p className="mt-1 text-xs leading-relaxed tabular-nums text-secondary">
                 {liveSummary.positions.length > 0
                   ? `${liveSummary.positions.length} active holdings · Largest position is ${topHoldingWeight.toFixed(1)}% of your portfolio.`
                   : 'Add shares below to track your CAD/USD value and prioritize news for stocks you own.'}
               </p>
-              <div className="mt-2 font-mono text-xs text-muted">
+              <div className="mt-2 font-mono text-xs tabular-nums text-muted">
                 Updated {formatRelativeSeconds(liveSummary.asOf)}
               </div>
-            </div>
+            </SurfaceTile>
           </div>
         </div>
       </GlassVessel>
 
-      {/* Holdings Reading Well List */}
+      {/* Holdings List */}
       <GlassVessel
-        readingWell
+        padding="md"
         header={
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Briefcase className="h-4 w-4 text-accent" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-primary">
+              <h2 className="text-sm font-semibold text-primary tabular-nums">
                 Your Holdings ({liveSummary.positions.length})
               </h2>
             </div>
@@ -501,7 +502,7 @@ export const PortfolioPage: React.FC = () => {
                   key={sym}
                   type="button"
                   onClick={() => openAddModal(sym)}
-                  className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-medium text-secondary hover:border-accent hover:text-primary"
+                  className={`coarse-hit-target ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-medium text-secondary hover:border-accent hover:text-primary`}
                 >
                   +{sym}
                 </button>
@@ -511,9 +512,9 @@ export const PortfolioPage: React.FC = () => {
         }
       >
         {isLoading && liveSummary.positions.length === 0 ? (
-          <div className="space-y-3 py-4">
-            <div className="h-16 skeleton-shimmer" />
-            <div className="h-16 skeleton-shimmer" />
+          <div className="space-y-3 py-2">
+            <div className={`h-16 skeleton-shimmer ${uxRadius('nested')}`} />
+            <div className={`h-16 skeleton-shimmer ${uxRadius('nested')}`} />
           </div>
         ) : liveSummary.positions.length === 0 ? (
           <div className="py-10 text-center">
@@ -541,7 +542,7 @@ export const PortfolioPage: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="divide-y divide-[var(--border-subtle)]">
+          <div className="space-y-2.5">
             {liveSummary.positions.map((item) => {
               const { position } = item;
               const profile = getTickerProfile(position.symbol);
@@ -561,10 +562,11 @@ export const PortfolioPage: React.FC = () => {
               const provenance: DataProvenance = item.provenance;
 
               return (
-                <div
+                <SurfaceTile
                   key={position.symbol}
                   data-testid={`portfolio-row-${position.symbol}`}
-                  className="flex flex-wrap items-center justify-between gap-4 py-3.5 first:pt-1 last:pb-1"
+                  padding="sm"
+                  className="flex flex-wrap items-center justify-between gap-4"
                 >
                   <div className="min-w-[200px] flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -593,7 +595,7 @@ export const PortfolioPage: React.FC = () => {
                     </div>
 
                     <div className="tabular-nums mt-1 flex flex-wrap items-center gap-3 font-mono text-xs text-secondary">
-                      <span>
+                      <span className="tabular-nums">
                         <strong>{position.shares}</strong> shares @ avg{' '}
                         {formatCurrency(
                           position.avgCost,
@@ -601,7 +603,7 @@ export const PortfolioPage: React.FC = () => {
                         )}{' '}
                         {position.costCurrency}
                       </span>
-                      <span>
+                      <span className="tabular-nums">
                         • Cost Basis:{' '}
                         {formatCurrency(
                           isCadPrimary ? item.costBasisCad : item.costBasisUsd,
@@ -693,7 +695,7 @@ export const PortfolioPage: React.FC = () => {
                       </GlassButton>
                     </div>
                   </div>
-                </div>
+                </SurfaceTile>
               );
             })}
           </div>
@@ -711,7 +713,7 @@ export const PortfolioPage: React.FC = () => {
           {modalError && (
             <div
               role="alert"
-              className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-3.5 py-2.5 text-xs font-medium text-loss-text"
+              className={`${uxSurface({ tier: 'nested', radius: 'nested', tone: 'loss', border: 'subtle' })} px-3.5 py-2.5 text-xs font-medium text-loss-text`}
             >
               {modalError}
             </div>
@@ -731,7 +733,7 @@ export const PortfolioPage: React.FC = () => {
               value={editingSymbol}
               onChange={(e) => setEditingSymbol(e.target.value.toUpperCase())}
               placeholder="e.g. NVDA, XEQT.TO, VFV.TO, SPY"
-              className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm uppercase text-primary focus:border-accent focus:outline-none"
+              className={`h-11 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm uppercase text-primary focus:border-accent focus:outline-none`}
             />
           </div>
 
@@ -751,7 +753,7 @@ export const PortfolioPage: React.FC = () => {
                 step="any"
                 value={sharesInput}
                 onChange={(e) => setSharesInput(e.target.value)}
-                className="tabular-nums h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none"
+                className={`tabular-nums h-11 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none`}
               />
             </div>
 
@@ -770,7 +772,7 @@ export const PortfolioPage: React.FC = () => {
                 step="any"
                 value={avgCostInput}
                 onChange={(e) => setAvgCostInput(e.target.value)}
-                className="tabular-nums h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none"
+                className={`tabular-nums h-11 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none`}
               />
             </div>
 
@@ -805,7 +807,7 @@ export const PortfolioPage: React.FC = () => {
               value={notesInput}
               onChange={(e) => setNotesInput(e.target.value)}
               placeholder="e.g. TFSA core holding"
-              className="h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 text-base md:text-xs text-primary focus:border-accent focus:outline-none"
+              className={`h-11 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 text-base md:text-xs text-primary focus:border-accent focus:outline-none`}
             />
           </div>
 

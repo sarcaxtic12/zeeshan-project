@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { AppPillButton } from './AppPillButton';
 import { cn } from './cn';
+import { uxSurface } from './ux';
 
 export interface InlineErrorProps {
   title?: string;
@@ -27,7 +28,8 @@ export const InlineError: React.FC<InlineErrorProps> = ({
       role="alert"
       data-testid={dataTestId}
       className={cn(
-        'flex flex-col gap-3 rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between',
+        uxSurface({ tier: 'nested', radius: 'card', tone: 'loss', border: 'subtle' }),
+        'flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between',
         className
       )}
     >

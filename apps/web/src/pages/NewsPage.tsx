@@ -6,7 +6,6 @@ import {
   Clock,
   ExternalLink,
   Layers,
-  Radar,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -31,6 +30,7 @@ import {
   GlassSegmentedPill,
   GlassVessel,
 } from '../components/glass';
+import { SkeletonBlock } from '../components/layout/Skeletons';
 import { NewsFeed } from '../components/news/NewsFeed';
 import {
   onRealtimeNews,
@@ -39,7 +39,14 @@ import {
   useLiveQuotes,
 } from '../hooks/useLiveQuotes';
 import { useWatchlist } from '../hooks/useWatchlist';
-import { EmptyState, InlineError } from '../design-system';
+import {
+  EmptyState,
+  InlineError,
+  SurfaceTile,
+  useDelayedLoading,
+  uxRadius,
+  uxSurface,
+} from '../design-system';
 import { apiGet, apiPost } from '../lib/api';
 import {
   formatCurrency,
@@ -453,44 +460,20 @@ export const NewsPage: React.FC = () => {
     [filteredTriageItems],
   );
 
-  return (
-    <div className="space-y-6">
-      {/* Page Header Vessel */}
-      <GlassVessel padding="md" variant="elevated">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Radar className="h-5 w-5 text-accent" aria-hidden="true" />
-              <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-                News
-              </h1>
-              <GlassBadge
-                variant="provenance"
-                value={
-                  viewMode === 'stocks'
-                    ? (stockFeed?.provenance ?? 'live')
-                    : triageProvenance
-                }
-              />
-              {viewMode === 'radar' && pendingCount > 0 && (
-                <GlassBadge size="xs" tone="accent" pulse>
-                  {pendingCount} Analyzing Live
-                </GlassBadge>
-              )}
-              {viewMode === 'radar' && criticalCount > 0 && (
-                <GlassBadge size="xs" variant="severity" value="CRITICAL">
-                  {criticalCount} Urgent
-                </GlassBadge>
-              )}
-            </div>
-            <p className="mt-1 text-xs text-secondary">
-              {viewMode === 'stocks'
-                ? 'Company-specific stories, investor mood, and analyst consensus'
-                : 'Breaking news & filings • Stories about stocks you own or watch appear first'}
-            </p>
-          </div>
+  const showRadarSkeleton = useDelayedLoading(
+    isLoading && filteredTriageItems.length === 0,
+  );
 
-          <div className="flex flex-wrap items-center gap-2.5">
+  return (
+    <div className="space-y-5">
+      <h1 className="sr-only" tabIndex={-1}>
+        News &amp; Catalyst Radar
+      </h1>
+
+      {/* Unboxed View Tabs, Live Telemetry & Filters */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <GlassSegmentedPill
               size="sm"
               ariaLabel="News view mode"
@@ -501,7 +484,27 @@ export const NewsPage: React.FC = () => {
               value={viewMode}
               onChange={handleViewModeChange}
             />
+            <GlassBadge
+              variant="provenance"
+              value={
+                viewMode === 'stocks'
+                  ? (stockFeed?.provenance ?? 'live')
+                  : triageProvenance
+              }
+            />
+            {viewMode === 'radar' && pendingCount > 0 && (
+              <GlassBadge size="xs" tone="accent" pulse>
+                {pendingCount} Analyzing Live
+              </GlassBadge>
+            )}
+            {viewMode === 'radar' && criticalCount > 0 && (
+              <GlassBadge size="xs" variant="severity" value="CRITICAL">
+                {criticalCount} Urgent
+              </GlassBadge>
+            )}
+          </div>
 
+          <div className="flex flex-wrap items-center gap-2">
             {viewMode === 'radar' && (
               <div className="relative">
                 <Search
@@ -514,7 +517,7 @@ export const NewsPage: React.FC = () => {
                   onChange={(e) => setTickerFilter(e.target.value.toUpperCase())}
                   placeholder="Ticker (e.g. NVDA)"
                   aria-label="Filter news by ticker"
-                  className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48"
+                  className={`h-9 w-44 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48`}
                 />
               </div>
             )}
@@ -542,9 +545,9 @@ export const NewsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Radar News: Signal Level & Catalyst Category Selectors */}
+        {/* Radar News: Signal Level & Catalyst Category Selectors (unboxed) */}
         {viewMode === 'radar' && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <GlassSegmentedPill
               size="sm"
               ariaLabel="Critical signal filter"
@@ -587,9 +590,9 @@ export const NewsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Stock News: Watchlist Ticker Pill Bar + Ticker Search */}
+        {/* Stock News: Watchlist Ticker Pill Bar + Ticker Search (unboxed) */}
         {viewMode === 'stocks' && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <GlassButton
                 size="sm"
@@ -642,7 +645,7 @@ export const NewsPage: React.FC = () => {
                   }
                   placeholder="Lookup ticker (e.g. NVDA)"
                   aria-label="Lookup stock news by ticker"
-                  className="h-9 w-48 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-52"
+                  className={`h-9 w-48 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] ps-8 pe-3 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-52`}
                 />
               </div>
               <GlassButton size="sm" variant="primary" type="submit">
@@ -651,12 +654,12 @@ export const NewsPage: React.FC = () => {
             </form>
           </div>
         )}
-      </GlassVessel>
+      </div>
 
       {feedbackNotice && (
         <div
           role="status"
-          className="flex items-center justify-between rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2 text-xs font-medium text-gain-text"
+          className={`flex items-center justify-between ${uxSurface({ tier: 'nested', radius: 'pill', tone: 'gain', border: 'subtle' })} px-4 py-2 text-xs font-medium text-gain-text`}
         >
           <span>{feedbackNotice}</span>
           <button
@@ -712,7 +715,7 @@ export const NewsPage: React.FC = () => {
             >
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {/* Investor Mood */}
-                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-4">
+                <SurfaceTile padding="sm" className="p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-primary">
                       Investor Mood
@@ -786,10 +789,10 @@ export const NewsPage: React.FC = () => {
                       right now.
                     </p>
                   )}
-                </div>
+                </SurfaceTile>
 
                 {/* Analyst Consensus */}
-                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-4">
+                <SurfaceTile padding="sm" className="p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-primary">
                       Analyst Consensus
@@ -820,21 +823,23 @@ export const NewsPage: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2.5 py-2">
+                      <div
+                        className={`grid grid-cols-3 divide-x divide-[var(--hairline-border)] bg-[var(--surface-default)] py-2 text-center ${uxRadius('nested')}`}
+                      >
+                        <div className="px-2">
                           <div className="text-xs text-secondary">Buy</div>
                           <div className="font-mono text-sm font-semibold text-gain-text tabular-nums">
                             {stockFeed.analystConsensus.strongBuy +
                               stockFeed.analystConsensus.buy}
                           </div>
                         </div>
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2.5 py-2">
+                        <div className="px-2">
                           <div className="text-xs text-secondary">Hold</div>
                           <div className="font-mono text-sm font-semibold text-primary tabular-nums">
                             {stockFeed.analystConsensus.hold}
                           </div>
                         </div>
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2.5 py-2">
+                        <div className="px-2">
                           <div className="text-xs text-secondary">Sell</div>
                           <div className="font-mono text-sm font-semibold text-loss-text tabular-nums">
                             {stockFeed.analystConsensus.sell +
@@ -880,7 +885,7 @@ export const NewsPage: React.FC = () => {
                       consensus
                     </p>
                   )}
-                </div>
+                </SurfaceTile>
               </div>
             </GlassVessel>
           )}
@@ -925,24 +930,46 @@ export const NewsPage: React.FC = () => {
       {/* Live AI Analysis & Scored Stories */}
       {viewMode === 'radar' && catalystFilter !== 'RAW_FEED' && (
         <GlassVessel
-          readingWell
+          padding="md"
           header={
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-accent" />
-                <h2 className="text-sm font-semibold text-primary">
+                <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-primary tabular-nums">
                   AI-Analyzed Stories ({filteredTriageItems.length})
                 </h2>
               </div>
               {updatedAt && (
-                <span className="font-mono text-xs text-muted">
+                <span className="font-mono text-xs tabular-nums text-muted">
                   Updated {formatRelativeSeconds(updatedAt)}
                 </span>
               )}
             </div>
           }
         >
-          {filteredTriageItems.length === 0 ? (
+          {showRadarSkeleton ? (
+            <div
+              className="space-y-3"
+              role="status"
+              aria-label="Loading radar intelligence"
+              data-testid="radar-loading-skeleton"
+            >
+              {[0, 1, 2].map((idx) => (
+                <SurfaceTile key={idx} padding="sm" className="space-y-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <SkeletonBlock className="h-5 w-16" />
+                      <SkeletonBlock className="h-5 w-20" />
+                      <SkeletonBlock className="h-5 w-14" />
+                    </div>
+                    <SkeletonBlock className="h-3.5 w-24" />
+                  </div>
+                  <SkeletonBlock className={`h-5 w-4/5 ${uxRadius('nested')}`} />
+                  <SkeletonBlock className={`h-10 w-full ${uxRadius('nested')}`} />
+                </SurfaceTile>
+              ))}
+            </div>
+          ) : filteredTriageItems.length === 0 ? (
             <EmptyState
               title="No matching news alerts right now"
               description="Try clearing your filters or switch to Verified Raw Feed to browse all incoming articles."
@@ -966,17 +993,20 @@ export const NewsPage: React.FC = () => {
               }}
             />
           ) : (
-            <div className="space-y-3.5">
+            <div className="space-y-3">
               {filteredTriageItems.map((item) => {
                 const isPending = item.analysisStatus === 'pending';
                 return (
-                  <article
+                  <SurfaceTile
+                    as="article"
                     key={item.id}
                     data-testid={`triage-radar-card-${item.id}`}
-                    className={`rounded-2xl border bg-[var(--surface-low)] p-4 transition-colors ${
+                    padding="sm"
+                    border={item.severity === 'CRITICAL' ? 'subtle' : 'hairline'}
+                    className={`p-4 ${
                       item.severity === 'CRITICAL'
                         ? 'border-[var(--loss-border)]'
-                        : 'border-[var(--border-subtle)]'
+                        : ''
                     }`}
                   >
                     {/* Top Row: Live AI Analysis Pulse Spinner OR Morphing Intelligence Badges */}
@@ -985,7 +1015,7 @@ export const NewsPage: React.FC = () => {
                         {isPending ? (
                           <div
                             data-testid={`triage-pending-spinner-${item.id}`}
-                            className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border-outline)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-accent"
+                            className={`inline-flex items-center gap-2.5 ${uxSurface({ tier: 'nested', radius: 'pill', tone: 'accent', border: 'subtle' })} px-3 py-1 text-xs font-semibold text-accent`}
                           >
                             <GlassOrb
                               size="xs"
@@ -1053,7 +1083,7 @@ export const NewsPage: React.FC = () => {
                             onClick={() =>
                               navigate(`/stock/${encodeURIComponent(sym)}`)
                             }
-                            className="rounded-full border border-[var(--accent)]/35 bg-[var(--glass-fill-elevated)] px-2.5 py-0.5 font-mono text-xs font-bold text-accent hover:bg-[var(--accent-soft)]"
+                            className={`coarse-hit-target ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-0.5 font-mono text-xs font-bold text-accent hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]`}
                           >
                             {sym}
                           </button>
@@ -1070,7 +1100,7 @@ export const NewsPage: React.FC = () => {
                         ))}
                       </div>
 
-                      <div className="flex items-center gap-2 font-mono text-xs text-muted">
+                      <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-muted">
                         <span>{item.source}</span>
                         <span>•</span>
                         <span>{formatRelativeSeconds(item.createdAt)}</span>
@@ -1095,15 +1125,15 @@ export const NewsPage: React.FC = () => {
                       </a>
                     </h3>
 
-                    {/* Gemini "Why It Matters" Explanation */}
+                    {/* Gemini "Why It Matters" Explanation (unboxed editorial callout — max 2 tiers) */}
                     {item.whyItMatters && (
-                      <div className="lg-reading-well mt-2.5 p-3 text-xs leading-relaxed text-primary">
+                      <div className="mt-2.5 border-s-2 border-[var(--accent)] py-0.5 ps-3 text-xs leading-relaxed text-primary">
                         <span className="font-semibold text-accent">
                           Why It Matters:{' '}
                         </span>
                         {item.whyItMatters}
                         {item.marketImpactHypothesis && (
-                          <span className="ml-1.5 text-secondary">
+                          <span className="ms-1.5 text-secondary">
                             ({item.marketImpactHypothesis})
                           </span>
                         )}
@@ -1140,7 +1170,7 @@ export const NewsPage: React.FC = () => {
                           </span>
                         )}
                         {item.modelUsed && (
-                          <span className="font-mono text-xs text-muted">
+                          <span className="font-mono text-xs tabular-nums text-muted">
                             AI: {item.modelUsed} •{' '}
                             {Math.round(item.confidence * 100)}% sure
                           </span>
@@ -1186,7 +1216,7 @@ export const NewsPage: React.FC = () => {
                         </GlassButton>
                       </div>
                     </div>
-                  </article>
+                  </SurfaceTile>
                 );
               })}
             </div>

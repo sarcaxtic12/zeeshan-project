@@ -1,5 +1,6 @@
 import React from 'react';
 import { Info } from 'lucide-react';
+import { SurfaceTile, cn } from '../../design-system';
 
 export interface DisclaimerNoteProps {
   text?: string;
@@ -16,9 +17,14 @@ export const DisclaimerNote: React.FC<DisclaimerNoteProps> = ({
 }) => {
   if (variant === 'banner') {
     return (
-      <div
+      <SurfaceTile
         role="note"
-        className={`flex items-start gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)] ${className}`}
+        tier="nested"
+        padding="none"
+        className={cn(
+          'flex items-start gap-2 px-3.5 py-2.5 text-xs text-[var(--text-secondary)]',
+          className,
+        )}
       >
         <Info
           className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
@@ -32,7 +38,7 @@ export const DisclaimerNote: React.FC<DisclaimerNoteProps> = ({
             </span>
           )}
         </div>
-      </div>
+      </SurfaceTile>
     );
   }
 

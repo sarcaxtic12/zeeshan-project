@@ -61,7 +61,10 @@ import {
   AppPillSwitch,
   EmptyState,
   InlineError,
+  SurfaceTile,
   showSnackbar,
+  uxRadius,
+  uxSurface,
 } from '../design-system';
 import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api';
 import { formatDateShort, formatRelativeSeconds } from '../lib/format';
@@ -141,7 +144,7 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
       ref={setNodeRef}
       style={style}
       className={`flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-3 py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-hover)] ${
-        isDragging ? 'rounded-2xl shadow-md ring-1 ring-accent' : ''
+        isDragging ? `${uxRadius('nested')} shadow-md ring-1 ring-accent` : ''
       }`}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -150,7 +153,7 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
           {...attributes}
           {...listeners}
           aria-label={`Reorder ${item.symbol}`}
-          className="coarse-hit-target inline-flex h-10 w-10 cursor-grab touch-none items-center justify-center rounded-full text-muted hover:bg-[var(--surface-low)] hover:text-primary active:cursor-grabbing"
+          className={`coarse-hit-target inline-flex h-10 w-10 cursor-grab touch-none items-center justify-center ${uxRadius('pill')} text-muted hover:bg-[var(--surface-low)] hover:text-primary active:cursor-grabbing`}
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -165,7 +168,9 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
               {item.symbol}
             </span>
             {profile?.sector && (
-              <span className="hidden rounded bg-[var(--surface-low)] px-1.5 py-0.5 text-xs text-secondary sm:inline">
+              <span
+                className={`hidden ${uxRadius('badge')} bg-[var(--surface-low)] px-1.5 py-0.5 text-xs text-secondary sm:inline`}
+              >
                 {profile.sector}
               </span>
             )}
@@ -234,7 +239,7 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
           type="button"
           onClick={() => onRemove(item.symbol)}
           aria-label={`Remove ${item.symbol} from watchlist`}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-[var(--loss-soft)] hover:text-loss-text"
+          className={`inline-flex h-10 w-10 items-center justify-center ${uxRadius('pill')} text-muted hover:bg-[var(--loss-soft)] hover:text-loss-text`}
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -550,22 +555,9 @@ export const WatchlistAlertsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-            Watchlist &amp; Alerts
-          </h1>
-          <p className="text-xs text-secondary">
-            Drag rows to reorder, pick alert priority per stock, and set price or
-            news notifications
-          </p>
-        </div>
-
-        <GlassBadge size="sm" tone="accent">
-          Live Alerts Active
-        </GlassBadge>
-      </div>
+      <h1 className="sr-only" tabIndex={-1}>
+        Watchlist &amp; Alerts
+      </h1>
 
       {pageError && (
         <InlineError
@@ -589,10 +581,15 @@ export const WatchlistAlertsPage: React.FC = () => {
                 Add Stock or ETF
               </span>
             </div>
-            <span className="text-xs text-secondary">
-              Enter any US or Canadian (.TO) ticker — prices &amp; news start
-              tracking automatically
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-secondary">
+                Enter any US or Canadian (.TO) ticker — prices &amp; news start
+                tracking automatically
+              </span>
+              <GlassBadge size="sm" tone="accent">
+                Live Alerts Active
+              </GlassBadge>
+            </div>
           </div>
         }
       >
@@ -607,7 +604,7 @@ export const WatchlistAlertsPage: React.FC = () => {
             onChange={(e) => setCustomTickerInput(e.target.value.toUpperCase())}
             placeholder="Type symbol (e.g. NVDA, XEQT.TO, SPY)"
             aria-label="Custom US, TSX, or ETF ticker symbol"
-            className="h-10 min-w-[240px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+            className={`h-10 min-w-[240px] flex-1 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none`}
           />
           {availableToAdd.length > 0 && (
             <datalist id="watchlist-quick-tickers">
@@ -654,10 +651,10 @@ export const WatchlistAlertsPage: React.FC = () => {
         <div className="space-y-6 xl:col-span-7">
           <GlassVessel
             aria-label="Drag and drop watchlist"
-            readingWell
+            padding="md"
             header={
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                <h2 className="tabular-nums text-xs font-semibold uppercase tracking-wider text-secondary">
                   Watched Stocks ({items.length})
                 </h2>
                 <span className="text-xs text-muted">
@@ -707,11 +704,11 @@ export const WatchlistAlertsPage: React.FC = () => {
 
           {/* Custom Executive & Keyword Topics */}
           <GlassVessel
-            readingWell
+            padding="md"
             header={
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-accent" />
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                <h2 className="tabular-nums text-xs font-semibold uppercase tracking-wider text-secondary">
                   Custom Keyword Alerts ({topics.length})
                 </h2>
               </div>
@@ -727,7 +724,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 onChange={(e) => setTopicQuery(e.target.value)}
                 placeholder='Keyword (e.g. "Jensen Huang", "TSMC Arizona")'
                 aria-label="Custom watch topic phrase"
-                className="h-10 min-w-[200px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
+                className={`h-10 min-w-[200px] flex-1 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none`}
               />
               <input
                 type="text"
@@ -735,7 +732,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 onChange={(e) => setTopicTickers(e.target.value.toUpperCase())}
                 placeholder="Stocks (NVDA,AAPL)"
                 aria-label="Linked ticker symbols"
-                className="h-10 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary focus:border-accent focus:outline-none"
+                className={`h-10 w-44 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary focus:border-accent focus:outline-none`}
               />
               <GlassButton
                 type="submit"
@@ -758,7 +755,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 {topics.map((t) => (
                   <div
                     key={t.id}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 text-xs"
+                    className={`inline-flex items-center gap-2 ${uxSurface({ tier: 'nested', radius: 'pill', border: 'hairline' })} px-3 py-1 text-xs`}
                   >
                     <span className="font-semibold text-primary">
                       “{t.query}”
@@ -808,7 +805,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     id="alert-symbol"
                     value={alertSymbol}
                     onChange={(e) => setAlertSymbol(e.target.value)}
-                    className="meridian-select h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 font-mono text-base md:text-xs"
+                    className={`meridian-select h-10 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 font-mono text-base md:text-xs`}
                   >
                     {TICKERS.map((t) => (
                       <option key={t.symbol} value={t.symbol}>
@@ -831,7 +828,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     onChange={(e) =>
                       setAlertType(e.target.value as AlertRuleType)
                     }
-                    className="meridian-select h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
+                    className={`meridian-select h-10 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
                   >
                     {Object.keys(RULE_TYPE_LABELS).map((key) => (
                       <option key={key} value={key}>
@@ -859,7 +856,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                     step="any"
                     value={thresholdInput}
                     onChange={(e) => setThresholdInput(e.target.value)}
-                    className="tabular-nums h-11 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none"
+                    className={`tabular-nums h-11 w-full ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-4 font-mono text-base md:text-sm text-primary focus:border-accent focus:outline-none`}
                   />
                 </div>
               )}
@@ -890,9 +887,8 @@ export const WatchlistAlertsPage: React.FC = () => {
           {/* Active Rules */}
           <GlassVessel
             padding="md"
-            readingWell
             header={
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+              <h2 className="tabular-nums text-xs font-semibold uppercase tracking-wider text-secondary">
                 Active Rules ({rules.length})
               </h2>
             }
@@ -902,9 +898,10 @@ export const WatchlistAlertsPage: React.FC = () => {
             ) : (
               <div className="space-y-2">
                 {rules.map((rule) => (
-                  <div
+                  <SurfaceTile
                     key={rule.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-xs"
+                    padding="xs"
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -929,11 +926,11 @@ export const WatchlistAlertsPage: React.FC = () => {
                       type="button"
                       onClick={() => void handleDeleteRule(rule.id)}
                       aria-label={`Delete alert rule for ${rule.symbol}`}
-                      className="coarse-hit-target inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-[var(--loss-soft)] hover:text-loss-text"
+                      className={`coarse-hit-target inline-flex h-9 w-9 items-center justify-center ${uxRadius('pill')} text-muted hover:bg-[var(--loss-soft)] hover:text-loss-text`}
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
-                  </div>
+                  </SurfaceTile>
                 ))}
               </div>
             )}
@@ -942,10 +939,9 @@ export const WatchlistAlertsPage: React.FC = () => {
           {/* Triggered Alert History */}
           <GlassVessel
             padding="md"
-            readingWell
             header={
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                <h2 className="tabular-nums text-xs font-semibold uppercase tracking-wider text-secondary">
                   Alert History ({events.length})
                 </h2>
                 {unreadCount > 0 && (
@@ -967,13 +963,12 @@ export const WatchlistAlertsPage: React.FC = () => {
                   const isRead = Boolean(evt.isRead ?? evt.read);
                   const bodyText = evt.body ?? evt.message ?? '';
                   return (
-                    <div
+                    <SurfaceTile
                       key={evt.id}
-                      className={`rounded-2xl border p-3 text-xs ${
-                        isRead
-                          ? 'border-[var(--border-subtle)] bg-[var(--surface-low)]'
-                          : 'border-[var(--border-outline)] bg-[var(--accent-soft)]'
-                      }`}
+                      padding="sm"
+                      tone={isRead ? 'neutral' : 'accent'}
+                      border={isRead ? 'hairline' : 'subtle'}
+                      className="text-xs"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -988,7 +983,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                           {bodyText && (
                             <p className="mt-1 text-secondary">{bodyText}</p>
                           )}
-                          <div className="mt-1 font-mono text-xs text-muted">
+                          <div className="tabular-nums mt-1 font-mono text-xs text-muted">
                             {formatRelativeSeconds(evt.triggeredAt)}
                           </div>
                         </div>
@@ -997,13 +992,13 @@ export const WatchlistAlertsPage: React.FC = () => {
                             type="button"
                             onClick={() => void markAsRead(evt.id)}
                             aria-label="Mark alert as read"
-                            className="coarse-hit-target inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-accent hover:bg-[var(--surface-hover)]"
+                            className={`coarse-hit-target inline-flex h-8 w-8 shrink-0 items-center justify-center ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-accent hover:bg-[var(--surface-hover)]`}
                           >
                             <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         )}
                       </div>
-                    </div>
+                    </SurfaceTile>
                   );
                 })}
               </div>
@@ -1028,15 +1023,16 @@ export const WatchlistAlertsPage: React.FC = () => {
           {countdownEvents.map((ev) => {
             const days = ev.daysUntil ?? computeDaysUntil(ev.eventDate);
             return (
-              <div
+              <SurfaceTile
                 key={ev.id}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-xs"
+                padding="xs"
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
               >
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-primary">
                     {ev.title}
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-secondary">
+                  <div className="tabular-nums mt-0.5 font-mono text-xs text-secondary">
                     {formatDateShort(ev.eventDate)}
                   </div>
                 </div>
@@ -1046,7 +1042,7 @@ export const WatchlistAlertsPage: React.FC = () => {
                 >
                   {days === 0 ? 'TODAY' : `${days}d`}
                 </GlassBadge>
-              </div>
+              </SurfaceTile>
             );
           })}
         </div>

@@ -7,7 +7,12 @@ import type {
   SentimentLabel,
 } from '@meridian/shared';
 import { ArrowUpCircle, ExternalLink, Filter, Newspaper } from 'lucide-react';
-import { AppPillSegmentedControl } from '../../design-system';
+import {
+  AppPillSegmentedControl,
+  SurfaceTile,
+  uxRadius,
+  uxSurface,
+} from '../../design-system';
 import { GlassBadge, GlassButton, GlassSheet, GlassVessel } from '../glass';
 import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
@@ -223,7 +228,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               aria-label="Filter by news source"
               value={localSource}
               onChange={(e) => emitFilters({ source: e.target.value })}
-              className="meridian-select h-9 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
+              className={`meridian-select h-9 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
             >
               <option value="all">All Sources</option>
               {availableSources.map((src) => (
@@ -239,7 +244,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               onChange={(e) =>
                 emitFilters({ impactTag: e.target.value as ImpactTag | 'all' })
               }
-              className="meridian-select h-9 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
+              className={`meridian-select h-9 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
             >
               <option value="all">All Categories</option>
               {IMPACT_TAGS.map((tag) => (
@@ -253,7 +258,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               aria-label="Filter by time window"
               value={localTimeWindow}
               onChange={(e) => emitFilters({ timeWindow: e.target.value })}
-              className="meridian-select h-9 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs"
+              className={`meridian-select h-9 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] px-3 text-base md:text-xs`}
             >
               {TIME_WINDOWS.map((tw) => (
                 <option key={tw.value} value={tw.value}>
@@ -291,7 +296,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="skeleton-shimmer h-32 rounded-2xl p-4"
+              className={`skeleton-shimmer h-32 ${uxRadius('nested')} p-4`}
             />
           ))}
         </div>
@@ -385,7 +390,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                 href={modalCluster.representativeArticle.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                className={`inline-flex min-h-[40px] items-center gap-1.5 ${uxRadius('pill')} bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]`}
               >
                 <span>Open at {modalCluster.representativeArticle.source}</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -410,7 +415,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                       setModalCluster(null);
                       onSelectTicker?.(sym);
                     }}
-                    className="lg-surface lg-surface-subtle rounded-full px-3 py-1 font-mono text-xs font-semibold"
+                    className={`coarse-hit-target ${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle', interactive: true })} px-3 py-1 font-mono text-xs font-semibold`}
                   >
                     {sym}
                   </button>
@@ -421,7 +426,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
               </div>
             )}
 
-            <div className="lg-reading-well rounded-2xl p-3.5">
+            <SurfaceTile padding="sm">
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                 Credited Sources (
                 {Math.max(
@@ -451,7 +456,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                     <span
-                      className="text-[var(--text-secondary)]"
+                      className="tabular-nums text-[var(--text-secondary)]"
                       style={TABULAR_STYLE}
                     >
                       {formatRelativeSeconds(art.publishedAt)}
@@ -459,7 +464,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                   </li>
                 ))}
               </ul>
-            </div>
+            </SurfaceTile>
           </div>
         )}
       </GlassSheet>

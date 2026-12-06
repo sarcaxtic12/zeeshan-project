@@ -1,21 +1,26 @@
 import React from 'react';
 import { ArrowUpRight, Briefcase, TrendingDown, TrendingUp } from 'lucide-react';
 import type { CurrencyCode, PortfolioSummary } from '@meridian/shared';
-import { GlassBadge, GlassButton, GlassOrb, GlassVessel } from '../glass';
+import { GlassBadge, GlassOrb } from '../glass';
+import {
+  AppPillButton,
+  FlatDataCard,
+  SurfaceTile,
+} from '../../design-system';
 import {
   formatCurrency,
   formatSignedDollar,
   formatSignedPercent,
 } from '../../lib/format';
 
-export interface OverviewPortfolioCardProps {
+export interface HomePortfolioCardProps {
   portfolio: PortfolioSummary | null;
   primaryCurrency: CurrencyCode;
   onOpenPortfolio: () => void;
   className?: string;
 }
 
-export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
+export const HomePortfolioCard: React.FC<HomePortfolioCardProps> = ({
   portfolio,
   primaryCurrency,
   onOpenPortfolio,
@@ -70,9 +75,8 @@ export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
         : 'Flat (0.00%)';
 
   return (
-    <GlassVessel
+    <FlatDataCard
       className={className}
-      readingWell
       data-testid="overview-portfolio-card"
       header={
         <div className="flex items-center justify-between gap-2">
@@ -80,14 +84,14 @@ export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
             <Briefcase className="h-4 w-4 text-accent" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-primary">Portfolio</h2>
           </div>
-          <GlassButton
+          <AppPillButton
             size="xs"
             variant="subtle"
             rightIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
             onClick={onOpenPortfolio}
           >
             Open Portfolio
-          </GlassButton>
+          </AppPillButton>
         </div>
       }
     >
@@ -115,7 +119,7 @@ export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
 
         <div className="min-w-0 flex-1 space-y-2.5 text-center sm:text-start">
           <div>
-            <div className="text-xs font-medium uppercase tracking-wider text-muted">
+            <div className="text-xs font-medium uppercase tracking-wider text-secondary">
               Total Value ({primaryCurrency} / {secondaryCurrency})
             </div>
             <div className="tabular-nums mt-0.5 font-mono text-lg font-bold text-primary">
@@ -127,8 +131,8 @@ export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2">
-              <div className="text-xs text-muted">Earned</div>
+            <SurfaceTile padding="xs">
+              <div className="text-xs font-medium text-secondary">Earned</div>
               <div
                 className={`tabular-nums mt-0.5 font-mono text-xs font-semibold ${
                   earnedPrimary >= 0 ? 'text-gain-text' : 'text-loss-text'
@@ -145,15 +149,15 @@ export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
                 Today: {formatSignedDollar(dayDeltaPrimary, primaryCurrency)} (
                 {formatSignedPercent(dayDeltaPct, { withArrow: true })})
               </div>
-            </div>
+            </SurfaceTile>
 
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2">
-              <div className="text-xs text-muted">Spent</div>
+            <SurfaceTile padding="xs">
+              <div className="text-xs font-medium text-secondary">Spent</div>
               <div className="tabular-nums mt-0.5 font-mono text-xs font-semibold text-primary">
                 {formatCurrency(spentPrimary, primaryCurrency)}
               </div>
               <div className="mt-1 flex items-center justify-center gap-1.5 sm:justify-start">
-                <span className="text-xs text-muted">Trajectory:</span>
+                <span className="text-xs text-secondary">Trajectory:</span>
                 <GlassBadge
                   size="xs"
                   tone={trajectoryTone}
@@ -168,17 +172,17 @@ export const OverviewPortfolioCard: React.FC<OverviewPortfolioCardProps> = ({
                   {trajectoryLabel}
                 </GlassBadge>
               </div>
-            </div>
+            </SurfaceTile>
           </div>
 
           {!hasPositions && (
             <p className="text-xs text-secondary">
-              Add your holdings on the Portfolio page to track total value,
-              cost basis, and returns.
+              Add your holdings on the Portfolio page to track total value, cost
+              basis, and returns.
             </p>
           )}
         </div>
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

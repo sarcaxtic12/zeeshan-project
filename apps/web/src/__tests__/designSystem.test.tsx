@@ -141,7 +141,9 @@ describe('Pill-First Design System Primitives', () => {
     expect(inlineSw.closest('[data-variant]')?.getAttribute('data-variant')).toBe('inline');
     expect(inlineSw.className).toContain('coarse-hit-target');
     expect(inlineSw.className).toContain('rounded-full');
-    expect(inlineSw.className).toContain('motion-reduce:transition-none');
+    expect(inlineSw.className).toContain('duration-[var(--motion-duration-micro)]');
+    const inlineThumb = inlineSw.querySelector('span');
+    expect(inlineThumb?.className).toContain('meridian-switch-thumb');
     fireEvent.click(inlineSw);
     expect(inlineSw.getAttribute('aria-checked')).toBe('false');
   });

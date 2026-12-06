@@ -1,14 +1,15 @@
 import React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './cn';
+import { uxMotion } from './ux';
 
 const appPillButtonVariants = cva(
   [
     'coarse-hit-target relative inline-flex items-center justify-center gap-1.5 select-none',
     'font-medium leading-none tracking-[-0.01em] whitespace-nowrap',
-    'border transition-[background-color,border-color,color,transform]',
-    'duration-[var(--motion-effects-fast)] ease-out',
-    'active:scale-[0.98] motion-reduce:active:scale-100 motion-reduce:transition-none',
+    'border',
+    uxMotion('micro'),
+    'active:scale-[var(--motion-scale-press)]',
     'disabled:opacity-45 disabled:pointer-events-none disabled:cursor-not-allowed',
   ],
   {

@@ -13,6 +13,9 @@ import {
   AppPillButton,
   AppSheet,
   AppStatusBadge,
+  SurfaceTile,
+  cn,
+  uxMotion,
 } from '../../design-system';
 
 export interface UpdatePromptModalProps {
@@ -132,7 +135,11 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5">
+        <SurfaceTile
+          tier="nested"
+          padding="none"
+          className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+        >
           <span className="text-xs font-medium text-[var(--text-secondary)]">
             Version
           </span>
@@ -142,13 +149,17 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
           >
             v{currentVersion} → {resolvedTarget ? `v${resolvedTarget}` : 'Latest'}
           </span>
-        </div>
+        </SurfaceTile>
 
         {isMandatory ? (
           <div className="space-y-2.5">
-            <div
+            <SurfaceTile
               data-testid="mandatory-update-notice"
-              className="flex items-start gap-2.5 rounded-xl border border-[var(--loss-border)] bg-[var(--loss-soft)] p-3 text-xs leading-relaxed text-[var(--loss-text)]"
+              tier="nested"
+              tone="loss"
+              border="subtle"
+              padding="none"
+              className="flex items-start gap-2.5 p-3 text-xs leading-relaxed text-[var(--loss-text)]"
             >
               <AlertTriangle
                 className="mt-0.5 h-4 w-4 shrink-0"
@@ -157,7 +168,7 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
               <p>
                 Breaking changes require updating to the latest major release before you can continue using Meridian.
               </p>
-            </div>
+            </SurfaceTile>
             {summaryText && (
               <p className="text-sm leading-relaxed text-[var(--text-primary)]">
                 {summaryText}
@@ -197,20 +208,31 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
 
         {expanded && (
           <div className="space-y-3" data-testid="update-release-notes-expanded">
-            <div className="lg-reading-well p-4 text-sm leading-relaxed text-[var(--text-primary)] [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3:first-child]:mt-0 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-[var(--text-primary)] [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:ps-5 [&_code]:rounded [&_code]:bg-[var(--surface-low)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs">
+            <SurfaceTile
+              tier="nested"
+              padding="none"
+              className="p-4 text-sm leading-relaxed text-[var(--text-primary)] [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3:first-child]:mt-0 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-[var(--text-primary)] [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:ps-5 [&_code]:rounded-badge [&_code]:bg-[var(--surface-default)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs"
+            >
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
                 {markdownBody}
               </ReactMarkdown>
-            </div>
+            </SurfaceTile>
 
             {earlierReleases.length > 0 && (
               <div className="space-y-2">
-                <button
-                  type="button"
+                <SurfaceTile
+                  as="button"
+                  tier="nested"
+                  padding="none"
+                  interactive
+                  pressable
                   aria-expanded={earlierOpen}
                   data-testid="earlier-releases-toggle"
                   onClick={() => setEarlierOpen((prev) => !prev)}
-                  className="coarse-hit-target inline-flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-left text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                  className={cn(
+                    'coarse-hit-target inline-flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold',
+                    uxMotion('micro'),
+                  )}
                 >
                   <span>Earlier releases ({earlierReleases.length})</span>
                   {earlierOpen ? (
@@ -224,14 +246,16 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
                       aria-hidden="true"
                     />
                   )}
-                </button>
+                </SurfaceTile>
 
                 {earlierOpen && (
                   <div className="space-y-2.5" data-testid="earlier-releases-list">
                     {earlierReleases.map((rel) => (
-                      <div
+                      <SurfaceTile
                         key={rel.version}
-                        className="lg-reading-well space-y-2 p-3.5 text-xs text-[var(--text-primary)]"
+                        tier="nested"
+                        padding="sm"
+                        className="space-y-2 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
@@ -260,7 +284,7 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
                             </ReactMarkdown>
                           </div>
                         )}
-                      </div>
+                      </SurfaceTile>
                     ))}
                   </div>
                 )}

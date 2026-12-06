@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { SurfaceTile, cn, uxRadius } from '../../design-system';
 import { GlassBadge } from './GlassBadge';
 import { GlassButton } from './GlassButton';
 import {
@@ -673,9 +674,11 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
       }
     >
       {pickerOpen && onPinnedSymbolsChange && (
-        <div
+        <SurfaceTile
           data-testid="bubble-pick-stocks-panel"
-          className="mb-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3"
+          tier="nested"
+          padding="none"
+          className="mb-3 p-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-primary">
@@ -730,14 +733,17 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
               );
             })}
           </div>
-        </div>
+        </SurfaceTile>
       )}
 
       <div
         ref={fieldRef}
         data-testid="bubble-market-field"
         style={{ height: `${dimensions.height}px` }}
-        className="lg-reading-well relative w-full overflow-hidden rounded-xl select-none"
+        className={cn(
+          'lg-reading-well relative w-full overflow-hidden select-none',
+          uxRadius('well'),
+        )}
       >
         {activeMode === 'sector' &&
           dimensions.width >= 560 &&

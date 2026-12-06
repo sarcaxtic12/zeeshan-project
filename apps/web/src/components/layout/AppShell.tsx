@@ -26,7 +26,13 @@ import {
 import { CommandPalette } from './CommandPalette';
 import { OfflineBanner } from './OfflineBanner';
 import { UpdatePromptModal } from './UpdatePromptModal';
-import { AppPillButton, AppSnackbarHost } from '../../design-system';
+import {
+  AppPillButton,
+  AppSnackbarHost,
+  RouteFocusManager,
+  RouteTransition,
+  uxFocusRing,
+} from '../../design-system';
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -42,7 +48,7 @@ function resolveActiveDockId(pathname: string): string {
   if (pathname.startsWith('/settings') || pathname.startsWith('/admin')) {
     return 'settings';
   }
-  return 'overview';
+  return 'home';
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
@@ -81,9 +87,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const dockItems = useMemo<GlassDockItem[]>(
     () => [
       {
-        id: 'overview',
-        label: 'Overview',
-        shortLabel: 'Overview',
+        id: 'home',
+        label: 'Home',
+        shortLabel: 'Home',
         href: '/',
         icon: <Activity className="h-4 w-4" aria-hidden="true" />,
       },
@@ -316,6 +322,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="relative min-h-screen text-[var(--text-primary)]">
+      <RouteFocusManager />
+
       {/* Mobile Top Telemetry Header */}
       <div
         className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-[var(--bg-canvas)] px-3 pt-2.5 pb-1.5 md:hidden"
@@ -324,7 +332,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="lg-surface inline-flex items-center gap-2 rounded-full px-3 py-1.5"
+          className={`inline-flex items-center gap-2 rounded-full px-1 py-1 text-left transition-opacity hover:opacity-85 ${uxFocusRing()}`}
           aria-label="Meridian Home"
         >
           <img
@@ -354,7 +362,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             onClick={() =>
               setPrimaryCurrency(primaryCurrency === 'CAD' ? 'USD' : 'CAD')
             }
-            className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums"
+            className="coarse-hit-target rounded-full border border-[var(--hairline-border)] bg-[var(--surface-low)] px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums"
           >
             {primaryCurrency} · {fx.rate.toFixed(3)}
           </button>
@@ -388,7 +396,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Main Content Container */}
       <main className="mx-auto w-full max-w-6xl px-3 py-4 pb-28 sm:px-5 md:py-6 md:pb-14">
-        {children}
+        <RouteTransition routeKey={location.pathname}>
+          {children}
+        </RouteTransition>
       </main>
 
       <span className="sr-only" aria-live="polite">

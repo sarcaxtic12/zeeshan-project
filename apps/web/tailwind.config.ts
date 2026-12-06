@@ -4,7 +4,7 @@ const config: Config = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   darkMode: [
     'selector',
-    ':is(.dark, [data-theme="dark"], [data-theme="twilight"], [data-theme="oled"])',
+    ':is(.dark, [data-theme="dark"], [data-theme="twilight"], [data-theme="midnight"], [data-theme="emerald"], [data-theme="obsidian"], [data-theme="oled"])',
   ],
   theme: {
     extend: {
@@ -102,6 +102,7 @@ const config: Config = {
         badge: 'var(--radius-badge)',
         sm: 'var(--radius-sm)',
         well: 'var(--radius-well)',
+        nested: 'var(--radius-nested)',
         md: 'var(--radius-md)',
         lg: 'var(--radius-lg)',
         card: 'var(--radius-card)',

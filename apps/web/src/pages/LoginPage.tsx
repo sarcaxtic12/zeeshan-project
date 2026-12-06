@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Shield } from 'lucide-react';
+import { SurfaceTile, cn, uxMotion, uxSurface } from '../design-system';
 import {
   GlassButton,
   GlassSegmentedPill,
@@ -131,7 +132,7 @@ export const LoginPage: React.FC = () => {
                       if (localError) setLocalError(null);
                       if (error) clearError();
                     }}
-                    className={`coarse-hit-target inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                    className={`coarse-hit-target inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${uxMotion('micro')} ${
                       showAdminKey
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                         : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-outline)] hover:text-[var(--text-primary)]'
@@ -170,16 +171,29 @@ export const LoginPage: React.FC = () => {
             )}
 
             {mode === 'register' && (
-              <p className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p
+                className={cn(
+                  uxSurface({
+                    tier: 'nested',
+                    radius: 'nested',
+                    border: 'hairline',
+                  }),
+                  'px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-secondary)]',
+                )}
+              >
                 New accounts join the Meridian waitlist pending admin approval.
                 No password required.
               </p>
             )}
 
             {resolvedErrorText && (
-              <div
+              <SurfaceTile
                 role="alert"
-                className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-3.5 py-2.5 text-xs text-[var(--loss-text)]"
+                tier="nested"
+                tone="loss"
+                border="subtle"
+                padding="none"
+                className="px-3.5 py-2.5 text-xs text-[var(--loss-text)]"
               >
                 <p className="font-medium">{resolvedErrorText}</p>
                 {!localError &&
@@ -205,7 +219,7 @@ export const LoginPage: React.FC = () => {
                       Create Account instead
                     </button>
                   )}
-              </div>
+              </SurfaceTile>
             )}
 
             <GlassButton

@@ -11,7 +11,7 @@ import {
   GlassButton,
   GlassVessel,
 } from '../components/glass';
-import { InlineError } from '../design-system';
+import { InlineError, SurfaceTile } from '../design-system';
 import {
   dedupeFundHoldings,
   FundPortfolioChart,
@@ -167,27 +167,27 @@ export const FundProfilePage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="lg-reading-well rounded-xl px-3.5 py-2">
+            <SurfaceTile padding="xs">
               <div className="text-xs text-secondary">Est. Stock Assets</div>
               <div className="tabular-nums font-mono text-sm font-bold text-primary">
                 {formatMarketCap(fund.aumBillions)}
               </div>
-            </div>
+            </SurfaceTile>
             {fund.latestReportPeriod && (
-              <div className="lg-reading-well rounded-xl px-3.5 py-2">
+              <SurfaceTile padding="xs">
                 <div className="text-xs text-secondary">Report Period</div>
                 <div className="tabular-nums font-mono text-sm font-bold text-primary">
                   {fund.latestReportPeriod}
                 </div>
-              </div>
+              </SurfaceTile>
             )}
             {fund.latestFilingDate && (
-              <div className="lg-reading-well rounded-xl px-3.5 py-2">
+              <SurfaceTile padding="xs">
                 <div className="text-xs text-secondary">Filed Date</div>
                 <div className="tabular-nums font-mono text-sm font-bold text-primary">
                   {formatDateShort(fund.latestFilingDate)}
                 </div>
-              </div>
+              </SurfaceTile>
             )}
           </div>
         </div>

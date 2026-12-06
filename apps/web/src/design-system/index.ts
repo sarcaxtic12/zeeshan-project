@@ -58,3 +58,26 @@ export {
 } from './useSnackbar';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { InlineError, type InlineErrorProps } from './InlineError';
+export {
+  uxRadius,
+  uxMotion,
+  uxSurface,
+  uxFocusRing,
+  type UxRadiusRole,
+  type UxRadiusEdge,
+  type UxMotionRole,
+  type UxSurfaceTier,
+  type UxSurfaceBorder,
+  type UxSurfaceTone,
+  type UxSurfacePadding,
+  type UxSurfaceOptions,
+} from './ux';
+export { SurfaceTile, type SurfaceTileProps } from './SurfaceTile';
+export {
+  AppCustomizationSheet,
+  type AppCustomizationSheetProps,
+  type CustomizationSectionItem,
+  type CustomizationControlItem,
+  type CustomizationStepperField,
+} from './AppCustomizationSheet';
+export * from './motion';

@@ -14,6 +14,8 @@ import {
   MACRO_SYMBOLS,
   TOP_12_BELLWETHERS,
   getTickerProfile,
+  type AppSettings,
+  type HomepageLayoutConfig,
   type OhlcvBar,
 } from '@meridian/shared';
 import {
@@ -257,12 +259,44 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
     expect(latestFx?.rate).toBeCloseTo(1.3915, 4);
 
     // Single-owner settings, portfolio, topics, SEC 8-K, and news
+    const customHomepageLayout: HomepageLayoutConfig = {
+      sectionOrder: [
+        'equities',
+        'markets',
+        'bubbleMap',
+        'portfolio',
+        'news',
+        'movers',
+        'events',
+      ],
+      visible: {
+        markets: true,
+        news: false,
+        portfolio: true,
+        bubbleMap: true,
+        events: false,
+        movers: true,
+        equities: true,
+      },
+      limits: {
+        marketsCount: 6,
+        newsCount: 4,
+        bubbleCount: 6,
+        eventsCount: 3,
+        moversCount: 5,
+        equitiesDefaultFilter: 'watchlist',
+      },
+    };
     const updatedSettings = await storage.updateAppSettings({
       theme: 'oled',
       contrastLevel: 'high',
       colorblindPalette: 'blue_orange',
       density: 'compact',
       reducedMotionOverride: true,
+      alwaysBlackSystemBars: true,
+      overviewBubbleCount: 6,
+      overviewBubbleSymbols: ['NVDA', 'AAPL'],
+      homepageLayout: customHomepageLayout,
       discordAlertProfile: 'critical_only',
       quietHoursEnabled: true,
     });
@@ -271,6 +305,10 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
     expect(updatedSettings.colorblindPalette).toBe('blue_orange');
     expect(updatedSettings.density).toBe('compact');
     expect(updatedSettings.reducedMotionOverride).toBe(true);
+    expect(updatedSettings.alwaysBlackSystemBars).toBe(true);
+    expect(updatedSettings.overviewBubbleCount).toBe(6);
+    expect(updatedSettings.overviewBubbleSymbols).toEqual(['NVDA', 'AAPL']);
+    expect(updatedSettings.homepageLayout).toEqual(customHomepageLayout);
     expect(updatedSettings.discordAlertProfile).toBe('critical_only');
     const reloadedSettings = await storage.getAppSettings();
     expect(reloadedSettings.theme).toBe('oled');
@@ -278,6 +316,10 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
     expect(reloadedSettings.colorblindPalette).toBe('blue_orange');
     expect(reloadedSettings.density).toBe('compact');
     expect(reloadedSettings.reducedMotionOverride).toBe(true);
+    expect(reloadedSettings.alwaysBlackSystemBars).toBe(true);
+    expect(reloadedSettings.overviewBubbleCount).toBe(6);
+    expect(reloadedSettings.overviewBubbleSymbols).toEqual(['NVDA', 'AAPL']);
+    expect(reloadedSettings.homepageLayout).toEqual(customHomepageLayout);
 
     await storage.upsertPortfolioPosition({
       id: 'pos-nvda',
@@ -802,6 +844,55 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
     const { app, market } = await createTestHarness();
     await market.refreshFxRate();
     await market.refreshLiveQuotes();
+
+    const settingsPut1 = await dispatchExpress<AppSettings>(app, {
+      method: 'PUT',
+      path: '/api/settings',
+      body: {
+        alwaysBlackSystemBars: true,
+        overviewBubbleSymbols: ['NVDA', 'AAPL'],
+        homepageLayout: {
+          sectionOrder: ['equities', 'markets'],
+          visible: { news: false },
+          limits: { bubbleCount: 5, marketsCount: 4 },
+        },
+      },
+    });
+    expect(settingsPut1.status).toBe(200);
+    expect(settingsPut1.body.alwaysBlackSystemBars).toBe(true);
+    expect(settingsPut1.body.overviewBubbleCount).toBe(5);
+    expect(settingsPut1.body.overviewBubbleSymbols).toEqual(['NVDA', 'AAPL']);
+    expect(settingsPut1.body.homepageLayout?.sectionOrder).toEqual([
+      'equities',
+      'markets',
+      'news',
+      'portfolio',
+      'bubbleMap',
+      'events',
+      'movers',
+    ]);
+    expect(settingsPut1.body.homepageLayout?.visible.news).toBe(false);
+    expect(settingsPut1.body.homepageLayout?.visible.markets).toBe(true);
+    expect(settingsPut1.body.homepageLayout?.limits.bubbleCount).toBe(5);
+    expect(settingsPut1.body.homepageLayout?.limits.marketsCount).toBe(4);
+
+    // Partial update via overviewBubbleCount keeps homepageLayout.limits.bubbleCount synced & preserves prior layout fields
+    const settingsPut2 = await dispatchExpress<AppSettings>(app, {
+      method: 'PUT',
+      path: '/api/settings',
+      body: {
+        overviewBubbleCount: 7,
+        homepageLayout: {
+          limits: { moversCount: 6 },
+        },
+      },
+    });
+    expect(settingsPut2.status).toBe(200);
+    expect(settingsPut2.body.overviewBubbleCount).toBe(7);
+    expect(settingsPut2.body.homepageLayout?.limits.bubbleCount).toBe(7);
+    expect(settingsPut2.body.homepageLayout?.limits.marketsCount).toBe(4);
+    expect(settingsPut2.body.homepageLayout?.limits.moversCount).toBe(6);
+    expect(settingsPut2.body.homepageLayout?.visible.news).toBe(false);
 
     const addCustomRes = await dispatchExpress<{
       item: { symbol: string; isCustom: boolean };

@@ -1,6 +1,11 @@
 import React, { useRef } from 'react';
 import { cn } from './cn';
 import type { AppSegmentOption } from './AppPillSegmentedControl';
+import {
+  SlidingPillTrack,
+  useSlidingPillIndicatorReady,
+} from './motion/SlidingPillTrack';
+import { uxMotion, uxRadius } from './ux';
 
 export interface AppPillTabsProps<T extends string = string> {
   options: readonly AppSegmentOption<T>[];
@@ -11,6 +16,83 @@ export interface AppPillTabsProps<T extends string = string> {
   ariaLabel?: string;
   className?: string;
   'data-testid'?: string;
+}
+
+function TabItems<T extends string>({
+  options,
+  value,
+  onChange,
+  size,
+  fullWidth,
+  tabRefs,
+  handleKeyDown,
+}: {
+  options: readonly AppSegmentOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  size: 'sm' | 'md';
+  fullWidth: boolean;
+  tabRefs: React.MutableRefObject<Array<HTMLButtonElement | null>>;
+  handleKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => void;
+}) {
+  const indicatorReady = useSlidingPillIndicatorReady();
+
+  return (
+    <>
+      {options.map((opt, idx) => {
+        const active = opt.value === value;
+        const paddingSize =
+          size === 'sm' ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-xs md:text-sm';
+        return (
+          <button
+            key={opt.value}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            type="button"
+            role="tab"
+            data-pill-id={opt.value}
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            disabled={opt.disabled}
+            onClick={() => onChange(opt.value)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            className={cn(
+              'coarse-hit-target relative z-10 inline-flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap',
+              uxRadius('pill'),
+              uxMotion('fast'),
+              paddingSize,
+              fullWidth && 'flex-1',
+              active
+                ? indicatorReady
+                  ? 'text-[var(--text-primary)]'
+                  : 'bg-[var(--surface-lowest)] text-[var(--text-primary)] shadow-sm ring-1 ring-[var(--border-subtle)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              opt.disabled && 'opacity-45 cursor-not-allowed'
+            )}
+          >
+            {opt.icon && (
+              <span className="inline-flex shrink-0 items-center" aria-hidden="true">
+                {opt.icon}
+              </span>
+            )}
+            <span>{opt.label}</span>
+            {opt.count !== undefined && (
+              <span
+                className={cn(
+                  'bg-[var(--surface-high)] px-1.5 py-0.5 text-xs font-bold leading-none tabular-nums text-[var(--text-secondary)]',
+                  uxRadius('pill')
+                )}
+              >
+                {opt.count}
+              </span>
+            )}
+            {opt.badge && <span className="inline-flex shrink-0">{opt.badge}</span>}
+          </button>
+        );
+      })}
+    </>
+  );
 }
 
 export function AppPillTabs<T extends string = string>({
@@ -61,54 +143,27 @@ export function AppPillTabs<T extends string = string>({
       aria-label={ariaLabel}
       data-testid={dataTestId}
       className={cn(
-        'relative inline-flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] p-1',
+        'relative inline-flex border border-[var(--hairline-border)] bg-[var(--surface-low)] p-1',
+        uxRadius('pill'),
         fullWidth && 'w-full',
         className
       )}
     >
-      {options.map((opt, idx) => {
-        const active = opt.value === value;
-        const paddingSize =
-          size === 'sm' ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-xs md:text-sm';
-        return (
-          <button
-            key={opt.value}
-            ref={(el) => {
-              tabRefs.current[idx] = el;
-            }}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            disabled={opt.disabled}
-            onClick={() => onChange(opt.value)}
-            onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={cn(
-              'coarse-hit-target relative inline-flex items-center justify-center gap-1.5 rounded-full font-semibold whitespace-nowrap transition-[background-color,color,box-shadow]',
-              'duration-[var(--motion-effects-fast)] ease-out motion-reduce:transition-none',
-              paddingSize,
-              fullWidth && 'flex-1',
-              active
-                ? 'bg-[var(--surface-lowest)] text-[var(--text-primary)] shadow-sm ring-1 ring-[var(--border-subtle)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
-              opt.disabled && 'opacity-45 cursor-not-allowed'
-            )}
-          >
-            {opt.icon && (
-              <span className="inline-flex shrink-0 items-center" aria-hidden="true">
-                {opt.icon}
-              </span>
-            )}
-            <span>{opt.label}</span>
-            {opt.count !== undefined && (
-              <span className="rounded-full bg-[var(--surface-high)] px-1.5 py-0.5 text-xs font-bold leading-none tabular-nums text-[var(--text-secondary)]">
-                {opt.count}
-              </span>
-            )}
-            {opt.badge && <span className="inline-flex shrink-0">{opt.badge}</span>}
-          </button>
-        );
-      })}
+      <SlidingPillTrack
+        activeId={value}
+        indicatorClassName="bg-[var(--surface-lowest)]"
+        className={cn('inline-flex items-center gap-0.5', fullWidth && 'w-full')}
+      >
+        <TabItems
+          options={options}
+          value={value}
+          onChange={onChange}
+          size={size}
+          fullWidth={fullWidth}
+          tabRefs={tabRefs}
+          handleKeyDown={handleKeyDown}
+        />
+      </SlidingPillTrack>
     </div>
   );
 }

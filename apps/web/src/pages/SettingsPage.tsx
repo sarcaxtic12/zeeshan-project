@@ -49,11 +49,14 @@ import { useAuth } from '../hooks/useAuth';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTheme } from '../hooks/useTheme';
 import {
-  AppPillButton,
   AppPillSegmentedControl,
   AppPillSwitch,
   EmptyState,
+  SurfaceTile,
+  cn,
   showSnackbar,
+  uxFocusRing,
+  uxMotion,
 } from '../design-system';
 import {
   apiDelete,
@@ -389,35 +392,29 @@ export const SettingsPage: React.FC = () => {
       ? Math.round(activeQuota.triageRemainingPct)
       : null;
 
+  const versionBadge = (
+    <GlassBadge
+      size="sm"
+      tone="accent"
+      data-testid="app-version-badge"
+      title={`Web v${APP_VERSION} (${APP_BUILD_SHA})${
+        serverHealth?.appVersion
+          ? ` · Server v${serverHealth.appVersion} (${serverHealth.buildSha ?? 'local'})`
+          : ''
+      }`}
+    >
+      v{serverHealth?.appVersion ?? APP_VERSION}
+      {(serverHealth?.buildSha ?? APP_BUILD_SHA) !== 'local'
+        ? ` · ${(serverHealth?.buildSha ?? APP_BUILD_SHA).slice(0, 7)}`
+        : ''}
+    </GlassBadge>
+  );
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-            Settings &amp; Preferences
-          </h1>
-          <p className="mt-0.5 text-xs text-secondary">
-            Theme, display currency, chart options, alert filters &amp; server
-            status
-          </p>
-        </div>
-        <GlassBadge
-          size="sm"
-          tone="accent"
-          data-testid="app-version-badge"
-          title={`Web v${APP_VERSION} (${APP_BUILD_SHA})${
-            serverHealth?.appVersion
-              ? ` · Server v${serverHealth.appVersion} (${serverHealth.buildSha ?? 'local'})`
-              : ''
-          }`}
-        >
-          v{serverHealth?.appVersion ?? APP_VERSION}
-          {(serverHealth?.buildSha ?? APP_BUILD_SHA) !== 'local'
-            ? ` · ${(serverHealth?.buildSha ?? APP_BUILD_SHA).slice(0, 7)}`
-            : ''}
-        </GlassBadge>
-      </div>
+      <h1 className="sr-only" tabIndex={-1}>
+        Settings
+      </h1>
 
       {isAdmin && (
         <div
@@ -443,6 +440,7 @@ export const SettingsPage: React.FC = () => {
               },
             ]}
           />
+          {versionBadge}
         </div>
       )}
 
@@ -454,11 +452,14 @@ export const SettingsPage: React.FC = () => {
           <GlassVessel
             padding="md"
             header={
-              <div className="flex items-center gap-2">
-                <User className="h-4 w-4 text-accent" aria-hidden="true" />
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                  Account
-                </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <User className="h-4 w-4 text-accent" aria-hidden="true" />
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                    Account
+                  </h2>
+                </div>
+                {!isAdmin && versionBadge}
               </div>
             }
           >
@@ -554,16 +555,33 @@ export const SettingsPage: React.FC = () => {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Daylight Mist (Default Light) */}
-          <AppPillButton
-            variant="subtle"
-            active={
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={
+              String(theme) === 'light' || String(theme) === 'daylight'
+                ? 'accent'
+                : 'neutral'
+            }
+            interactive={
+              !(String(theme) === 'light' || String(theme) === 'daylight')
+            }
+            pressable
+            aria-pressed={
               String(theme) === 'light' || String(theme) === 'daylight'
             }
-            activeTone="accent"
             onClick={() => {
               setTheme('daylight');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              (String(theme) === 'light' || String(theme) === 'daylight') &&
+                'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Sun
@@ -579,17 +597,27 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* Soft Sand (Warm Light) */}
-          <AppPillButton
-            variant="subtle"
-            active={theme === 'sand'}
-            activeTone="accent"
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={theme === 'sand' ? 'accent' : 'neutral'}
+            interactive={theme !== 'sand'}
+            pressable
+            aria-pressed={theme === 'sand'}
             onClick={() => {
               setTheme('sand');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              theme === 'sand' && 'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Sun
@@ -605,19 +633,36 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* Twilight Slate (Soft Dark) */}
-          <AppPillButton
-            variant="subtle"
-            active={
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={
+              String(theme) === 'dark' || String(theme) === 'twilight'
+                ? 'accent'
+                : 'neutral'
+            }
+            interactive={
+              !(String(theme) === 'dark' || String(theme) === 'twilight')
+            }
+            pressable
+            aria-pressed={
               String(theme) === 'dark' || String(theme) === 'twilight'
             }
-            activeTone="accent"
             onClick={() => {
               setTheme('twilight');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              (String(theme) === 'dark' || String(theme) === 'twilight') &&
+                'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Moon
@@ -633,17 +678,27 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* Midnight Navy */}
-          <AppPillButton
-            variant="subtle"
-            active={theme === 'midnight'}
-            activeTone="accent"
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={theme === 'midnight' ? 'accent' : 'neutral'}
+            interactive={theme !== 'midnight'}
+            pressable
+            aria-pressed={theme === 'midnight'}
             onClick={() => {
               setTheme('midnight');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              theme === 'midnight' && 'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Moon
@@ -659,17 +714,27 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* Emerald Slate */}
-          <AppPillButton
-            variant="subtle"
-            active={theme === 'emerald'}
-            activeTone="accent"
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={theme === 'emerald' ? 'accent' : 'neutral'}
+            interactive={theme !== 'emerald'}
+            pressable
+            aria-pressed={theme === 'emerald'}
             onClick={() => {
               setTheme('emerald');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              theme === 'emerald' && 'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Moon
@@ -685,17 +750,27 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* Warm Obsidian */}
-          <AppPillButton
-            variant="subtle"
-            active={theme === 'obsidian'}
-            activeTone="accent"
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={theme === 'obsidian' ? 'accent' : 'neutral'}
+            interactive={theme !== 'obsidian'}
+            pressable
+            aria-pressed={theme === 'obsidian'}
             onClick={() => {
               setTheme('obsidian');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              theme === 'obsidian' && 'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Moon
@@ -711,17 +786,27 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* OLED Black (True Black Dark) */}
-          <AppPillButton
-            variant="subtle"
-            active={theme === 'oled'}
-            activeTone="accent"
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={theme === 'oled' ? 'accent' : 'neutral'}
+            interactive={theme !== 'oled'}
+            pressable
+            aria-pressed={theme === 'oled'}
             onClick={() => {
               setTheme('oled');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              theme === 'oled' && 'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Moon
@@ -737,17 +822,27 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
 
           {/* System Match OS */}
-          <AppPillButton
-            variant="subtle"
-            active={theme === 'system'}
-            activeTone="accent"
+          <SurfaceTile
+            as="button"
+            tier="nested"
+            padding="none"
+            border="hairline"
+            tone={theme === 'system' ? 'accent' : 'neutral'}
+            interactive={theme !== 'system'}
+            pressable
+            aria-pressed={theme === 'system'}
             onClick={() => {
               setTheme('system');
             }}
-            className="h-auto min-h-[60px] w-full justify-start rounded-2xl p-3.5 text-start whitespace-normal"
+            className={cn(
+              'coarse-hit-target flex min-h-[60px] w-full cursor-pointer items-center justify-start p-3.5 text-start whitespace-normal',
+              uxMotion('micro'),
+              uxFocusRing(),
+              theme === 'system' && 'border-[var(--accent)] font-semibold',
+            )}
           >
             <span className="flex items-center gap-3 text-start">
               <Monitor
@@ -763,7 +858,7 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </span>
             </span>
-          </AppPillButton>
+          </SurfaceTile>
         </div>
 
         <p className="mt-2.5 text-xs text-muted">
@@ -781,7 +876,11 @@ export const SettingsPage: React.FC = () => {
             description="Keep mobile top status bar and bottom gesture bar black even on light themes"
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5">
+          <SurfaceTile
+            tier="nested"
+            padding="none"
+            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+          >
             <div>
               <div className="text-sm font-medium text-primary">
                 Spacing Density
@@ -801,7 +900,7 @@ export const SettingsPage: React.FC = () => {
                 { value: 'spacious', label: 'Spacious' },
               ]}
             />
-          </div>
+          </SurfaceTile>
 
           <AppPillSwitch
             checked={contrastLevel === 'high'}
@@ -921,7 +1020,6 @@ export const SettingsPage: React.FC = () => {
       {/* 3. Discord Alerts & Alert Sensitivity */}
       <GlassVessel
         padding="md"
-        readingWell
         header={
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1186,7 +1284,7 @@ export const SettingsPage: React.FC = () => {
             </button>
           ) : (
             <div className="grid w-full grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3">
+              <SurfaceTile tier="nested" padding="none" className="p-3">
                 <div className="font-semibold text-primary">
                   Chrome / Edge (Phone &amp; Desktop)
                 </div>
@@ -1195,8 +1293,8 @@ export const SettingsPage: React.FC = () => {
                   <strong className="text-primary">Add to Home screen</strong>{' '}
                   or <strong className="text-primary">Install app</strong>.
                 </p>
-              </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] p-3">
+              </SurfaceTile>
+              <SurfaceTile tier="nested" padding="none" className="p-3">
                 <div className="font-semibold text-primary">
                   Safari (iPhone / iPad)
                 </div>
@@ -1204,7 +1302,7 @@ export const SettingsPage: React.FC = () => {
                   Tap <strong className="text-primary">Share</strong> and choose{' '}
                   <strong className="text-primary">Add to Home Screen</strong>.
                 </p>
-              </div>
+              </SurfaceTile>
             </div>
           )}
           {installOutcome === 'accepted' && !isStandalone && (

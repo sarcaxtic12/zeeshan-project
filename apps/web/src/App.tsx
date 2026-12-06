@@ -11,8 +11,8 @@ import { AppShell } from './components/layout/AppShell';
 import { useAuth } from './hooks/useAuth';
 import { AccessStatusPage } from './pages/AccessStatusPage';
 import { FundProfilePage } from './pages/FundProfilePage';
+import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
-import { MarketOverviewPage } from './pages/MarketOverviewPage';
 import { NewsPage } from './pages/NewsPage';
 import { PortfolioPage } from './pages/PortfolioPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -55,7 +55,7 @@ export const App: React.FC = () => {
             onNavigateHome={() => navigate('/')}
           >
             <Routes>
-              <Route path="/" element={<MarketOverviewPage />} />
+              <Route path="/" element={<HomePage />} />
               <Route path="/stock/:symbol" element={<StockDetailPage />} />
               <Route path="/news" element={<NewsPage />} />
               <Route path="/portfolio" element={<PortfolioPage />} />

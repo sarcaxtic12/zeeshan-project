@@ -24,6 +24,7 @@ import {
   AppStatusBadge,
   FlatDataCard,
   InlineError,
+  SurfaceTile,
   showSnackbar,
 } from '../../design-system';
 import { GlassOrb } from '../glass';
@@ -631,9 +632,11 @@ export const AdminServerHealthTab: React.FC = () => {
 
               <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
                 {filteredServices.map((svc) => (
-                  <div
+                  <SurfaceTile
                     key={svc.name}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-2 text-xs"
+                    tier="nested"
+                    padding="xs"
+                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold text-primary">
@@ -701,7 +704,7 @@ export const AdminServerHealthTab: React.FC = () => {
                         </>
                       )}
                     </div>
-                  </div>
+                  </SurfaceTile>
                 ))}
               </div>
             </div>

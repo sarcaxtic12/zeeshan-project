@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from './cn';
+import { uxRadius } from './ux';
 
 export type AppBadgeTone = 'neutral' | 'accent' | 'gain' | 'loss' | 'warn' | 'critical';
 export type AppBadgeShape = 'rounded' | 'capsule' | 'orb';
@@ -28,11 +29,11 @@ export interface AppStatusBadgeProps
 }
 
 const TONE_MAP: Record<AppBadgeTone, string> = {
-  neutral: 'bg-[var(--surface-low)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
-  accent: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border-outline)]',
-  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-[var(--gain-border)]',
-  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss-border)]',
-  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border-[var(--warn-border)]',
+  neutral: 'bg-[var(--surface-high)] text-[var(--text-secondary)] border-[var(--hairline-border)]',
+  accent: 'bg-[var(--accent-soft)] text-[var(--accent)] border-transparent',
+  gain: 'bg-[var(--gain-soft)] text-[var(--gain-text)] border-transparent',
+  loss: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-transparent',
+  warn: 'bg-[var(--warn-soft)] text-[var(--warn-text)] border-transparent',
   critical: 'bg-[var(--loss-soft)] text-[var(--loss-text)] border-[var(--loss-border)]',
 };
 
@@ -101,10 +102,10 @@ export const AppStatusBadge: React.FC<AppStatusBadgeProps> = ({
 
   const shapeClass =
     shape === 'capsule'
-      ? 'rounded-full'
+      ? uxRadius('pill')
       : shape === 'orb'
-        ? 'rounded-full aspect-square p-1 justify-center'
-        : 'rounded';
+        ? cn(uxRadius('pill'), 'aspect-square p-1 justify-center')
+        : uxRadius('badge');
 
   return (
     <span

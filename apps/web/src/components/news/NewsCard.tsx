@@ -17,6 +17,7 @@ import {
   ThumbsUp,
 } from 'lucide-react';
 import { GlassBadge, GlassButton, GlassOrb, GlassVessel } from '../glass';
+import { SurfaceTile, uxMotion, uxRadius } from '../../design-system';
 import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
@@ -41,26 +42,6 @@ function sentimentTone(sentiment: SentimentLabel): {
     return { label: 'Bearish', arrow: '▼', tone: 'loss' };
   }
   return { label: 'Neutral', arrow: '•', tone: 'warn' };
-}
-
-function formatTimeHorizon(horizon: NewsTriageRecord['timeHorizon']): string {
-  switch (horizon) {
-    case 'intraday':
-      return 'Intraday';
-    case 'multi_day':
-      return 'Multi-Day';
-    case 'structural':
-      return 'Structural';
-    default:
-      return 'Horizon N/A';
-  }
-}
-
-function formatCatalystType(catalyst: NewsTriageRecord['catalystType']): string {
-  return catalyst
-    .split('_')
-    .map((part) => (part === '8k' ? '8-K' : part === 'ma' ? 'M&A' : part.charAt(0).toUpperCase() + part.slice(1)))
-    .join(' ');
 }
 
 export const NewsCard: React.FC<NewsCardProps> = ({
@@ -135,6 +116,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
       : triage.severity === 'HIGH'
         ? 'warn'
         : 'neutral';
+    const primaryTicker = triage.affectedTickers[0];
+    const extraTickersCount = Math.max(0, triage.affectedTickers.length - 1);
 
     return (
       <GlassVessel
@@ -143,7 +126,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         padding="md"
         data-testid={`triage-card-${triage.id}`}
         data-analysis-status={triage.analysisStatus}
-        className="transition-colors"
+        className={uxMotion('fast')}
       >
         <div className="flex items-start gap-3.5">
           {/* Live AI Analysis Pulse Orb: spins while pending, morphs to score orb on complete */}
@@ -177,18 +160,13 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           </div>
 
           <div className="min-w-0 flex-1 space-y-2.5">
-            {/* Top Status & Scored Intelligence Pills */}
+            {/* Top Status & Essential Intelligence Pills */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 {isPending ? (
-                  <>
-                    <GlassBadge tone="accent" dot pulse size="xs">
-                      Analyzing with Gemini…
-                    </GlassBadge>
-                    <GlassBadge tone="neutral" size="xs">
-                      Stage 1 Score {Math.round(triage.localScore)}
-                    </GlassBadge>
-                  </>
+                  <GlassBadge tone="accent" dot pulse size="xs">
+                    Analyzing with Gemini…
+                  </GlassBadge>
                 ) : (
                   <>
                     <GlassBadge
@@ -213,34 +191,14 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                         size="xs"
                       />
                     )}
-                    {triage.timeHorizon !== 'unknown' && (
-                      <GlassBadge tone="neutral" size="xs">
-                        {formatTimeHorizon(triage.timeHorizon)}
-                      </GlassBadge>
-                    )}
-                    <GlassBadge tone="neutral" size="xs">
-                      {formatCatalystType(triage.catalystType)}
-                    </GlassBadge>
                   </>
-                )}
-
-                {triage.sourceCount > 1 && (
-                  <GlassBadge tone="accent" size="xs">
-                    {triage.sourceCount} sources
-                  </GlassBadge>
-                )}
-
-                {triage.dispatchedToDiscord && (
-                  <GlassBadge tone="gain" size="xs">
-                    Discord Sent
-                  </GlassBadge>
                 )}
               </div>
 
               <time
                 dateTime={triage.createdAt}
                 title={formatDateShort(triage.createdAt)}
-                className="font-mono text-xs text-[var(--text-secondary)]"
+                className="font-mono text-xs tabular-nums text-[var(--text-secondary)]"
                 style={TABULAR_STYLE}
               >
                 {formatRelativeSeconds(triage.createdAt)}
@@ -259,9 +217,12 @@ export const NewsCard: React.FC<NewsCardProps> = ({
               </a>
             </div>
 
-            {/* AI "Why It Matters" Calm Reading Well */}
+            {/* AI "Why It Matters" Quiet Tonal Summary Tile */}
             {triage.whyItMatters && (
-              <div className="lg-reading-well rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
+              <SurfaceTile
+                padding="sm"
+                className="text-xs leading-relaxed text-[var(--text-primary)]"
+              >
                 <span className="me-1.5 font-semibold text-[var(--accent)]">
                   Why It Matters:
                 </span>
@@ -271,40 +232,34 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     Expected Effect: {triage.marketImpactHypothesis}
                   </div>
                 )}
-              </div>
+              </SurfaceTile>
             )}
 
-            {/* Matched Entity Badges + Affected Tickers */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {triage.affectedTickers.map((sym) =>
-                onSelectTicker ? (
+            {/* Primary Ticker */}
+            {primaryTicker && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onSelectTicker ? (
                   <button
-                    key={sym}
                     type="button"
-                    onClick={() => onSelectTicker(sym)}
-                    className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+                    onClick={() => onSelectTicker(primaryTicker)}
+                    className={`coarse-hit-target ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]`}
                   >
-                    {sym}
+                    {primaryTicker}
                   </button>
                 ) : (
                   <span
-                    key={sym}
-                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold"
+                    className={`${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold`}
                   >
-                    {sym}
+                    {primaryTicker}
                   </span>
-                ),
-              )}
-
-              {triage.matchedEntities.map((entity) => (
-                <GlassBadge
-                  key={entity}
-                  variant="entity"
-                  value={entity}
-                  size="xs"
-                />
-              ))}
-            </div>
+                )}
+                {extraTickersCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    +{extraTickersCount} more
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Footer: Source link + Interactive Feedback Actions */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
@@ -318,6 +273,11 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   <span>{triage.source}</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
+                {triage.sourceCount > 1 && (
+                  <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    · {triage.sourceCount} sources
+                  </span>
+                )}
                 {triage.modelUsed && (
                   <span className="font-mono text-xs text-[var(--text-muted)]">
                     · {triage.modelUsed}
@@ -379,6 +339,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
     cluster.articles?.length || 0,
     1,
   );
+  const primaryTicker = cluster.tickers[0];
+  const extraTickersCount = Math.max(0, cluster.tickers.length - 1);
 
   const relativeTime = formatRelativeSeconds(cluster.latestPublishedAt);
 
@@ -400,7 +362,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           <GlassBadge tone={sMeta.tone} size="xs">
             <span aria-hidden="true">{sMeta.arrow}</span>
             <span>{sMeta.label}</span>
-            <span className="opacity-80">
+            <span className="tabular-nums opacity-80">
               ({cluster.sentimentScore >= 0 ? '+' : ''}
               {cluster.sentimentScore.toFixed(2)})
             </span>
@@ -411,7 +373,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
               type="button"
               onClick={() => setSourcesExpanded((v) => !v)}
               aria-expanded={sourcesExpanded}
-              className="coarse-hit-target inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)]"
+              className={`coarse-hit-target inline-flex items-center gap-1 ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)] tabular-nums`}
               style={TABULAR_STYLE}
             >
               <Layers className="h-3 w-3" aria-hidden="true" />
@@ -428,7 +390,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         <time
           dateTime={cluster.latestPublishedAt}
           title={formatDateShort(cluster.latestPublishedAt)}
-          className="text-xs text-[var(--text-secondary)]"
+          className="text-xs tabular-nums text-[var(--text-secondary)]"
           style={TABULAR_STYLE}
         >
           {relativeTime}
@@ -441,7 +403,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           <button
             type="button"
             onClick={() => onOpenArticle(cluster)}
-            className="text-start text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] hover:underline sm:text-base"
+            className={`text-start text-sm font-semibold leading-snug text-[var(--text-primary)] ${uxMotion('fast')} hover:text-[var(--accent)] hover:underline sm:text-base`}
           >
             {rep.title}
           </button>
@@ -465,7 +427,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
 
       {/* Expandable Multi-Source Outlet Credits */}
       {sourcesExpanded && sourceCredits.length > 0 && (
-        <div className="lg-reading-well mt-3 rounded-2xl p-3 text-xs">
+        <SurfaceTile padding="sm" className="mt-3 text-xs">
           <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
             Outlet Coverage ({sourceCredits.length})
           </div>
@@ -494,7 +456,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   />
                 </a>
                 <span
-                  className="text-xs text-[var(--text-secondary)]"
+                  className="text-xs tabular-nums text-[var(--text-secondary)]"
                   style={TABULAR_STYLE}
                 >
                   {formatRelativeSeconds(credit.publishedAt)}
@@ -502,35 +464,33 @@ export const NewsCard: React.FC<NewsCardProps> = ({
               </li>
             ))}
           </ul>
-        </div>
+        </SurfaceTile>
       )}
 
-      {/* Footer: Tickers + Matched Entities + Source Links */}
+      {/* Footer: Primary Ticker + Source Links */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {cluster.tickers.map((sym) =>
-            onSelectTicker ? (
+          {primaryTicker &&
+            (onSelectTicker ? (
               <button
-                key={sym}
                 type="button"
-                onClick={() => onSelectTicker(sym)}
-                className="coarse-hit-target rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+                onClick={() => onSelectTicker(primaryTicker)}
+                className={`coarse-hit-target ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]`}
               >
-                {sym}
+                {primaryTicker}
               </button>
             ) : (
               <span
-                key={sym}
-                className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold"
+                className={`${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 py-0.5 font-mono text-xs font-semibold`}
               >
-                {sym}
+                {primaryTicker}
               </span>
-            ),
+            ))}
+          {extraTickersCount > 0 && (
+            <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+              +{extraTickersCount} more
+            </span>
           )}
-
-          {(cluster.matchedEntities ?? []).map((ent) => (
-            <GlassBadge key={ent} variant="entity" value={ent} size="xs" />
-          ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">

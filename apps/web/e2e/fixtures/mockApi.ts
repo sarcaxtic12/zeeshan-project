@@ -6,6 +6,7 @@ export interface MockApiOptions {
   unauthenticated?: boolean;
   pendingApproval?: boolean;
   adminUser?: boolean;
+  theme?: string;
 }
 
 const NOW_ISO = '2026-12-01T15:30:00.000Z';
@@ -107,6 +108,64 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
     },
   ];
 
+  let currentSettings: Record<string, unknown> = {
+    theme: opts.theme ?? 'daylight',
+    glassQuality: 'reduced',
+    primaryCurrency: 'USD',
+    defaultChartRange: '1Y',
+    showMovingAverages: true,
+    showDrawdowns: true,
+    showCatalystMarkers: true,
+    overviewBubbleCount: 8,
+    overviewBubbleSymbols: [],
+    homepageLayout: {
+      sectionOrder: [
+        'markets',
+        'news',
+        'portfolio',
+        'bubbleMap',
+        'events',
+        'movers',
+        'equities',
+      ],
+      visible: {
+        markets: true,
+        news: true,
+        portfolio: true,
+        bubbleMap: true,
+        events: true,
+        movers: true,
+        equities: true,
+      },
+      limits: {
+        marketsCount: 8,
+        newsCount: 2,
+        bubbleCount: 8,
+        eventsCount: 6,
+        moversCount: 4,
+        equitiesDefaultFilter: 'focused',
+      },
+    },
+    discordAlertProfile: 'high_signal',
+    discordCategories: {
+      executive: true,
+      sec_8k: true,
+      anomaly: true,
+      supply_chain: true,
+      macro: true,
+      insiders: true,
+      earnings: true,
+    },
+    quietHoursEnabled: false,
+    quietHoursStartEt: '23:00',
+    quietHoursEndEt: '07:00',
+    quietHoursAllowCritical: true,
+    anomalyPctThreshold: 2.5,
+    anomalyRelVolThreshold: 3.0,
+    updatedAt: NOW_ISO,
+  };
+
+  await page.unroute('**/api/**');
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -146,35 +205,36 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
     }
 
     if (p === '/api/settings') {
-      if (method === 'PUT') return json({ settings: JSON.parse(route.request().postData() || '{}') });
-      return json({
-        settings: {
-          theme: 'daylight',
-          glassQuality: 'reduced',
-          primaryCurrency: 'USD',
-          defaultChartRange: '1Y',
-          showMovingAverages: true,
-          showDrawdowns: true,
-          showCatalystMarkers: true,
-          discordAlertProfile: 'high_signal',
-          discordCategories: {
-            executive: true,
-            sec_8k: true,
-            anomaly: true,
-            supply_chain: true,
-            macro: true,
-            insiders: true,
-            earnings: true,
-          },
-          quietHoursEnabled: false,
-          quietHoursStartEt: '23:00',
-          quietHoursEndEt: '07:00',
-          quietHoursAllowCritical: true,
-          anomalyPctThreshold: 2.5,
-          anomalyRelVolThreshold: 3.0,
+      if (method === 'PUT') {
+        const patch = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
+        const prevLayout = currentSettings.homepageLayout as Record<string, unknown>;
+        const patchLayout =
+          typeof patch.homepageLayout === 'object' && patch.homepageLayout !== null
+            ? (patch.homepageLayout as Record<string, unknown>)
+            : null;
+        currentSettings = {
+          ...currentSettings,
+          ...patch,
+          ...(patchLayout
+            ? {
+                homepageLayout: {
+                  ...prevLayout,
+                  ...patchLayout,
+                  visible: {
+                    ...(prevLayout.visible as Record<string, unknown>),
+                    ...((patchLayout.visible as Record<string, unknown>) ?? {}),
+                  },
+                  limits: {
+                    ...(prevLayout.limits as Record<string, unknown>),
+                    ...((patchLayout.limits as Record<string, unknown>) ?? {}),
+                  },
+                },
+              }
+            : {}),
           updatedAt: NOW_ISO,
-        },
-      });
+        };
+      }
+      return json({ settings: currentSettings });
     }
 
     if (p === '/api/market/overview') {
@@ -204,8 +264,8 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
     if (p === '/api/calendar') {
       return json({
         events: [
-          { id: 'cal-1', kind: 'earnings', symbol: 'NVDA', title: 'NVDA Q4 Earnings', date: '2026-12-18', importance: 'HIGH', source: 'calendar' },
-          { id: 'cal-2', kind: 'macro', title: 'FOMC Rate Decision', date: '2026-12-16', importance: 'CRITICAL', source: 'macro' },
+          { id: 'cal-1', kind: 'earnings', symbol: 'NVDA', title: 'NVDA Q4 Earnings', eventDate: '2026-12-18', importance: 'HIGH', source: 'calendar', updatedAt: NOW_ISO },
+          { id: 'cal-2', kind: 'macro', title: 'FOMC Rate Decision', eventDate: '2026-12-16', importance: 'CRITICAL', source: 'macro', updatedAt: NOW_ISO },
         ],
         provenance: 'live',
       });

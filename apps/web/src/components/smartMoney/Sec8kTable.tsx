@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { Sec8kFilingEvent, Sec8kTableProps } from '@meridian/shared';
 import { ArrowUpDown, ExternalLink, FileWarning } from 'lucide-react';
 import { GlassBadge, GlassVessel } from '../glass';
+import { uxRadius, uxSurface } from '../../design-system';
 import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
@@ -78,7 +79,7 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
   if (isLoading && events.length === 0) {
     return (
       <div
-        className="skeleton-shimmer h-56 rounded-2xl"
+        className={`skeleton-shimmer h-56 ${uxRadius('card')}`}
         role="status"
         aria-label="Loading SEC Form 8-K filings"
       />
@@ -99,7 +100,7 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
   const renderRow = (ev: Sec8kFilingEvent) => (
     <tr
       key={ev.id}
-      className="border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--glass-fill-subtle)]"
+      className="border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--surface-hover)]"
     >
       <td className="px-3 py-3 align-top">
         <GlassBadge variant="severity" value={ev.severity} size="xs" />
@@ -111,12 +112,14 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicker(ev.symbol)}
-              className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]"
+              className={`${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle', interactive: true })} px-2.5 py-0.5 font-mono font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]`}
             >
               {ev.symbol}
             </button>
           ) : (
-            <span className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono font-semibold">
+            <span
+              className={`${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle' })} px-2.5 py-0.5 font-mono font-semibold`}
+            >
               {ev.symbol}
             </span>
           )}

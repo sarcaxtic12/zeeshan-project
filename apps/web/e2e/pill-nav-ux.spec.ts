@@ -1,0 +1,173 @@
+import { expect, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { installMockApi } from './fixtures/mockApi';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'test-results', 'screenshots');
+
+const TAB_EXPECTATIONS = [
+  { id: 'home', expectedTitle: 'Meridian — Homepage' },
+  { id: 'news', expectedTitle: 'Meridian — News' },
+  { id: 'portfolio', expectedTitle: 'Meridian — Portfolio' },
+  { id: 'smart-money', expectedTitle: 'Meridian — Smart Money' },
+  { id: 'watchlist', expectedTitle: 'Meridian — Watchlist & Alerts' },
+  { id: 'settings', expectedTitle: 'Meridian — Settings' },
+] as const;
+
+test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customization', () => {
+  test('mobile bottom dock expands only active label without clipping across all 6 tabs & moves indicator', async ({
+    page,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Mobile bottom dock test');
+
+    await installMockApi(page, { theme: 'obsidian' });
+    await page.addInitScript(() => {
+      localStorage.setItem('meridian:theme', 'obsidian');
+    });
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('main');
+    await page.waitForSelector('[data-testid="glass-dock-track-bottom"]');
+    await page.waitForTimeout(250);
+
+    mkdirSync(SCREENSHOTS_DIR, { recursive: true });
+    await page.screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'mobile-390-homepage-obsidian.png'),
+      fullPage: false,
+    });
+
+    // Check stronger control toolbar blur(15px) & translucency (~0.70 alpha) vs opaque content layer
+    const elevationMetrics = await page.evaluate(() => {
+      const dockNav = document.querySelector<HTMLElement>(
+        '[data-testid="glass-pill-dock-mobile"] .control-toolbar-surface',
+      );
+      const card = document.querySelector<HTMLElement>('[data-layer="content"]');
+      if (!dockNav || !card) return null;
+      const dockStyle = window.getComputedStyle(dockNav);
+      const cardStyle = window.getComputedStyle(card);
+      const bg = dockStyle.backgroundColor;
+      const rgbaMatch = /rgba?\(\s*[\d.]+\s*[,\s]\s*[\d.]+\s*[,\s]\s*[\d.]+\s*(?:[,/]\s*([\d.]+))?\s*\)/i.exec(
+        bg,
+      );
+      const alpha = rgbaMatch?.[1] !== undefined ? Number(rgbaMatch[1]) : 1;
+      return {
+        backdropFilter:
+          dockStyle.backdropFilter ||
+          dockStyle.getPropertyValue('-webkit-backdrop-filter'),
+        alpha,
+        cardBackdrop:
+          cardStyle.backdropFilter ||
+          cardStyle.getPropertyValue('-webkit-backdrop-filter'),
+      };
+    });
+
+    expect(elevationMetrics).not.toBeNull();
+    expect(elevationMetrics?.backdropFilter).toContain('blur(15px)');
+    expect(elevationMetrics?.alpha).toBeLessThan(0.8);
+    expect(elevationMetrics?.cardBackdrop).toBe('none');
+
+    let previousClipPath = '';
+
+    for (const tab of TAB_EXPECTATIONS) {
+      const btn = page.locator(
+        `[data-testid="glass-dock-track-bottom"] [data-pill-id="${tab.id}"]`,
+      );
+      await btn.click();
+      await page.waitForTimeout(360);
+
+      await expect(page).toHaveTitle(tab.expectedTitle);
+
+      const audit = await page.evaluate((activeId) => {
+        const track = document.querySelector<HTMLElement>(
+          '[data-testid="glass-dock-track-bottom"]',
+        );
+        if (!track) return null;
+        const trackRect = track.getBoundingClientRect();
+        const indicator = track.querySelector<HTMLElement>(
+          '[data-testid="sliding-pill-indicator"]',
+        );
+        const clipPath = indicator?.style.clipPath ?? '';
+
+        const items = Array.from(
+          track.querySelectorAll<HTMLElement>('[data-pill-id]'),
+        ).map((el) => {
+          const wrap = el.querySelector<HTMLElement>('.pill-tab-label-wrap');
+          const inner = el.querySelector<HTMLElement>('.pill-tab-label-inner > span');
+          const elRect = el.getBoundingClientRect();
+          const wrapRect = wrap?.getBoundingClientRect();
+          return {
+            id: el.dataset.pillId,
+            expanded: wrap?.getAttribute('data-expanded'),
+            ariaHidden: wrap?.getAttribute('aria-hidden'),
+            wrapWidth: wrapRect?.width ?? 0,
+            textOverflow: inner ? inner.scrollWidth > inner.clientWidth + 2 : false,
+            outsideTrack:
+              elRect.left < trackRect.left - 1 || elRect.right > trackRect.right + 1,
+          };
+        });
+
+        return {
+          clipPath,
+          viewportOverflow:
+            document.documentElement.scrollWidth >
+            document.documentElement.clientWidth + 1,
+          items,
+        };
+      }, tab.id);
+
+      expect(audit).not.toBeNull();
+      expect(audit?.viewportOverflow).toBe(false);
+      if (previousClipPath) {
+        expect(audit?.clipPath).not.toBe(previousClipPath);
+      }
+      previousClipPath = audit?.clipPath ?? '';
+
+      for (const item of audit!.items) {
+        expect(item.outsideTrack).toBe(false);
+        if (item.id === tab.id) {
+          expect(item.expanded).toBe('true');
+          expect(item.ariaHidden).toBe('false');
+          expect(item.wrapWidth).toBeGreaterThan(10);
+          expect(item.textOverflow).toBe(false);
+        } else {
+          expect(item.expanded).toBe('false');
+          expect(item.ariaHidden).toBe('true');
+          expect(item.wrapWidth).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
+  test('homepage AppCustomizationSheet toggles sections, persists across reload, and resets defaults', async ({
+    page,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('desktop-1440'), 'Run customization roundtrip on desktop-1440');
+
+    await installMockApi(page);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="overview-markets-strip"]');
+
+    const customizeBtn = page.getByRole('button', { name: /Customize/i });
+    await customizeBtn.click();
+
+    await expect(
+      page.getByTestId('homepage-customization-sheet'),
+    ).toBeVisible();
+
+    await page.getByTestId('customizer-toggle-markets').click();
+    await expect(page.getByTestId('overview-markets-strip')).toHaveCount(0);
+
+    await page.getByTestId('homepage-customization-sheet-done').click();
+    await page.waitForTimeout(250);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('main');
+    await expect(page.getByTestId('overview-markets-strip')).toHaveCount(0);
+
+    await page.getByRole('button', { name: /Customize/i }).click();
+    await page.getByTestId('homepage-customization-sheet-reset').click();
+    await expect(page.getByTestId('overview-markets-strip')).toBeVisible();
+  });
+});

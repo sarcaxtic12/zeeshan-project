@@ -8,6 +8,7 @@ import {
 } from '@meridian/shared';
 import { ArrowUpDown, Building2, Clock, ExternalLink } from 'lucide-react';
 import { GlassBadge, GlassVessel } from '../glass';
+import { cn, uxRadius, uxSurface } from '../../design-system';
 import {
   formatCurrency,
   formatDateShort,
@@ -134,12 +135,14 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicker(h.symbol)}
-              className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono font-semibold hover:border-[var(--accent)]"
+              className={`${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle', interactive: true })} px-2.5 py-0.5 font-mono font-semibold hover:border-[var(--accent)]`}
             >
               {h.symbol}
             </button>
           ) : (
-            <span className="lg-surface lg-surface-subtle rounded-full px-2.5 py-0.5 font-mono font-semibold">
+            <span
+              className={`${uxSurface({ tier: 'nested', radius: 'pill', border: 'subtle' })} px-2.5 py-0.5 font-mono font-semibold`}
+            >
               {h.symbol}
             </span>
           )}
@@ -225,7 +228,15 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
       {/* Mandatory 45-Day Lag Notice Capsule */}
       <div
         role="note"
-        className="lg-surface flex items-start gap-2.5 rounded-2xl border-[var(--warn-border)] bg-[var(--warn-soft)] px-4 py-2.5 text-xs text-[var(--warn-text)]"
+        className={cn(
+          uxSurface({
+            tier: 'nested',
+            radius: 'card',
+            tone: 'warn',
+            border: 'subtle',
+          }),
+          'flex items-start gap-2.5 px-4 py-2.5 text-xs text-[var(--warn-text)]',
+        )}
       >
         <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <div>
@@ -236,7 +247,7 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
 
       {isLoading && holdings.length === 0 ? (
         <div
-          className="skeleton-shimmer h-56 rounded-2xl"
+          className={`skeleton-shimmer h-56 ${uxRadius('card')}`}
           role="status"
           aria-label="Loading institutional holdings"
         />

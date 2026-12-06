@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CurrencyCode } from '@meridian/shared';
+import { uxRadius, uxSurface } from '../../design-system';
 import { formatCurrency, formatDateShort } from '../../lib/format';
 
 export interface Point2D {
@@ -423,8 +424,12 @@ export function ChartSkeleton({
   return React.createElement(
     'div',
     {
-      className:
-        'rounded-2xl border border-[var(--hairline-border)] bg-[var(--surface-default)] p-5',
+      className: uxSurface({
+        tier: 'card',
+        radius: 'card',
+        padding: 'md',
+        border: 'hairline',
+      }),
       role: 'status',
       'aria-label': label,
     },
@@ -432,14 +437,14 @@ export function ChartSkeleton({
       'div',
       { className: 'mb-4 flex items-center justify-between gap-3' },
       React.createElement('div', {
-        className: 'h-5 w-48 skeleton-shimmer rounded-full',
+        className: `h-5 w-48 skeleton-shimmer ${uxRadius('pill')}`,
       }),
       React.createElement('div', {
-        className: 'h-7 w-64 skeleton-shimmer rounded-full',
+        className: `h-7 w-64 skeleton-shimmer ${uxRadius('pill')}`,
       }),
     ),
     React.createElement('div', {
-      className: 'w-full skeleton-shimmer rounded-xl',
+      className: `w-full skeleton-shimmer ${uxRadius('nested')}`,
       style: {
         height,
       },

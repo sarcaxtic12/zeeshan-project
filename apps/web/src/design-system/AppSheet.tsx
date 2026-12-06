@@ -1,6 +1,10 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from './cn';
+import { PresenceSurface } from './motion/PresenceSurface';
+import { usePresence } from './motion/usePresence';
+import { MOTION_TIMINGS_MS } from './motion/useReducedMotion';
+import { uxMotion, uxRadius } from './ux';
 
 export type AppSheetPlacement = 'center' | 'right' | 'bottom';
 export type AppSheetSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -16,6 +20,7 @@ export interface AppSheetProps {
   showCloseButton?: boolean;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
+  instantEnter?: boolean;
   className?: string;
   ariaLabel?: string;
   children: React.ReactNode;
@@ -55,6 +60,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
   showCloseButton = true,
   closeOnBackdrop = true,
   closeOnEscape = true,
+  instantEnter = false,
   className,
   ariaLabel,
   children,
@@ -62,6 +68,14 @@ export const AppSheet: React.FC<AppSheetProps> = ({
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const pointerDownInsideRef = useRef(false);
+
+  const isDrawer = placement === 'bottom' || placement === 'right';
+  const presence = usePresence(isOpen, {
+    enterDurationMs: isDrawer ? MOTION_TIMINGS_MS.drawer : MOTION_TIMINGS_MS.normal,
+    exitDurationMs: isDrawer ? MOTION_TIMINGS_MS.drawerExit : MOTION_TIMINGS_MS.exit,
+    instantEnter,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -123,7 +137,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     };
   }, [isOpen, closeOnEscape, onClose]);
 
-  if (!isOpen) return null;
+  if (!presence.isMounted) return null;
 
   const placementContainer =
     placement === 'right'
@@ -135,39 +149,66 @@ export const AppSheet: React.FC<AppSheetProps> = ({
   const sheetClasses =
     placement === 'right'
       ? cn(
-          'h-full w-full rounded-none sm:rounded-s-3xl border-s',
+          'h-full w-full rounded-none sm:rounded-s-sheet border-s',
           RIGHT_SIZES[size]
         )
       : placement === 'bottom'
         ? cn(
-            'w-full max-h-[90vh] rounded-t-3xl border-t',
+            'w-full max-h-[90vh] border-t',
+            uxRadius('sheet', 'top'),
             CENTER_SIZES[size === 'sm' ? 'md' : size]
           )
         : cn(
-            'w-full max-h-[88vh] rounded-3xl border',
+            'w-full max-h-[88vh] border',
+            uxRadius('sheet'),
             CENTER_SIZES[size]
           );
 
+  const presenceVariant =
+    placement === 'bottom'
+      ? 'drawer-bottom'
+      : placement === 'right'
+        ? 'drawer-right'
+        : 'modal';
+
   return (
     <div
-      className={cn('fixed inset-0 z-50 flex', placementContainer)}
+      className={cn('fixed inset-0 z-50 flex overscroll-contain', placementContainer)}
       role="dialog"
       aria-modal="true"
       aria-label={!title ? ariaLabel ?? 'Dialog' : undefined}
       aria-labelledby={title ? titleId : undefined}
     >
-      <div
+      <PresenceSurface
+        status={presence.status}
+        variant="backdrop"
+        instantEnter={instantEnter}
         data-testid="glass-sheet-backdrop"
-        onClick={() => closeOnBackdrop && onClose()}
+        onPointerDown={() => {
+          pointerDownInsideRef.current = false;
+        }}
+        onClick={() => {
+          if (pointerDownInsideRef.current) {
+            pointerDownInsideRef.current = false;
+            return;
+          }
+          if (closeOnBackdrop) onClose();
+        }}
         className="fixed inset-0 bg-[var(--scrim-bg)]"
       />
 
-      <div
+      <PresenceSurface
         ref={sheetRef}
+        status={presence.status}
+        variant={presenceVariant}
+        instantEnter={instantEnter}
         tabIndex={-1}
         data-testid="glass-sheet"
         data-layer="content"
         data-placement={placement}
+        onPointerDown={() => {
+          pointerDownInsideRef.current = true;
+        }}
         className={cn(
           'relative z-10 flex flex-col overflow-hidden border-[var(--hairline-border)] bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-2xl focus:outline-none',
           sheetClasses,
@@ -176,12 +217,12 @@ export const AppSheet: React.FC<AppSheetProps> = ({
       >
         {placement === 'bottom' && (
           <div className="flex justify-center pt-2.5 pb-1" aria-hidden="true">
-            <span className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+            <span className={cn('h-1 w-10 bg-[var(--border-strong)]', uxRadius('pill'))} />
           </div>
         )}
 
         {(title || showCloseButton) && (
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline-border)] px-5 py-4">
             <div className="min-w-0">
               {title && (
                 <h2
@@ -203,7 +244,11 @@ export const AppSheet: React.FC<AppSheetProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close sheet"
-                className="coarse-hit-target inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                className={cn(
+                  'coarse-hit-target inline-flex h-10 w-10 shrink-0 items-center justify-center border border-[var(--border-subtle)] bg-[var(--surface-low)] text-[var(--text-secondary)] pill-hover-surface hover:text-[var(--text-primary)]',
+                  uxRadius('pill'),
+                  uxMotion('micro')
+                )}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -214,11 +259,11 @@ export const AppSheet: React.FC<AppSheetProps> = ({
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] px-5 py-3.5">
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--hairline-border)] px-5 py-3.5">
             {footer}
           </div>
         )}
-      </div>
+      </PresenceSurface>
     </div>
   );
 };

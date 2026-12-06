@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
-import { AppPillButton } from '../design-system';
+import { AppPillButton, SurfaceTile } from '../design-system';
 import { GlassBadge, GlassButton, GlassVessel } from '../components/glass';
 import { useAuth } from '../hooks/useAuth';
 
@@ -94,9 +94,13 @@ export const UnlockPage: React.FC = () => {
             </div>
 
             {error && (
-              <div
+              <SurfaceTile
                 role="alert"
-                className="rounded-2xl border border-[var(--loss-border)] bg-[var(--loss-soft)] px-3.5 py-2.5 text-xs text-[var(--loss-text)]"
+                tier="nested"
+                tone="loss"
+                border="subtle"
+                padding="none"
+                className="px-3.5 py-2.5 text-xs text-[var(--loss-text)]"
               >
                 <p className="font-medium">
                   {errorCode === 'RATE_LIMITED'
@@ -105,7 +109,7 @@ export const UnlockPage: React.FC = () => {
                       ? 'Wrong access passphrase. Try again.'
                       : error}
                 </p>
-              </div>
+              </SurfaceTile>
             )}
 
             <GlassButton

@@ -6,7 +6,6 @@ import {
   Clock,
   ExternalLink,
   FileText,
-  Landmark,
   RefreshCw,
   Search,
   UserCheck,
@@ -28,7 +27,12 @@ import {
   GlassSegmentedPill,
   GlassVessel,
 } from '../components/glass';
-import { AppPillSwitch, InlineError } from '../design-system';
+import {
+  AppPillSwitch,
+  InlineError,
+  SurfaceTile,
+  uxRadius,
+} from '../design-system';
 import { InsiderTable } from '../components/smartMoney/InsiderTable';
 import { useLiveQuotes } from '../hooks/useLiveQuotes';
 import { apiGet } from '../lib/api';
@@ -215,83 +219,70 @@ export const SmartMoneyPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header Vessel */}
-      <GlassVessel padding="md" variant="elevated">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Landmark className="h-5 w-5 text-accent" aria-hidden="true" />
-              <h1 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">
-                Smart Money &amp; SEC Filings
-              </h1>
-              <GlassBadge variant="provenance" value={provenance} />
-            </div>
-            <p className="mt-1 text-xs text-secondary">
-              Official SEC filings • Major Company News (Form 8-K) • Form 4
-              Insider Trades • 13F Institutional Holdings
-            </p>
+      <h1 className="sr-only" tabIndex={-1}>
+        Smart Money
+      </h1>
+
+      {/* Filter & Tab Bar (unboxed) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <GlassSegmentedPill
+          ariaLabel="Smart Money categories"
+          options={[
+            {
+              value: 'SEC_8K',
+              label: 'SEC Form 8-K Events',
+              count: sec8kEvents.length,
+              icon: <FileText className="h-3.5 w-3.5" />,
+            },
+            {
+              value: 'INSIDERS',
+              label: 'Form 4 Insider Trades',
+              count: insiders.length,
+              icon: <UserCheck className="h-3.5 w-3.5" />,
+            },
+            {
+              value: 'FUNDS',
+              label: '13F Institutional Holdings',
+              count: funds.length,
+              icon: <Building2 className="h-3.5 w-3.5" />,
+            },
+          ]}
+          value={activeTab}
+          onChange={selectTab}
+        />
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <GlassBadge variant="provenance" value={provenance} />
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={symbolFilter}
+              onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
+              placeholder="Ticker (e.g. NVDA)"
+              aria-label="Filter smart money activity by ticker"
+              className={`h-9 w-44 ${uxRadius('pill')} border border-[var(--border-outline)] bg-[var(--surface-input)] pl-8 pr-3 font-mono text-base text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48 md:text-xs`}
+            />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                aria-hidden="true"
+          <GlassButton
+            size="sm"
+            variant="subtle"
+            leftIcon={
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
               />
-              <input
-                type="text"
-                value={symbolFilter}
-                onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
-                placeholder="Ticker (e.g. NVDA)"
-                aria-label="Filter smart money activity by ticker"
-                className="h-9 w-44 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] pl-8 pr-3 font-mono text-base text-primary placeholder:text-muted focus:border-accent focus:outline-none sm:w-48 md:text-xs"
-              />
-            </div>
-
-            <GlassButton
-              size="sm"
-              variant="subtle"
-              leftIcon={
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
-                />
-              }
-              onClick={() => void loadSmartMoney()}
-            >
-              Refresh
-            </GlassButton>
-          </div>
+            }
+            onClick={() => void loadSmartMoney()}
+          >
+            Refresh
+          </GlassButton>
         </div>
-
-        {/* 3 Smart Money Tabs */}
-        <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5">
-          <GlassSegmentedPill
-            ariaLabel="Smart Money categories"
-            options={[
-              {
-                value: 'SEC_8K',
-                label: 'SEC Form 8-K Events',
-                count: sec8kEvents.length,
-                icon: <FileText className="h-3.5 w-3.5" />,
-              },
-              {
-                value: 'INSIDERS',
-                label: 'Form 4 Insider Trades',
-                count: insiders.length,
-                icon: <UserCheck className="h-3.5 w-3.5" />,
-              },
-              {
-                value: 'FUNDS',
-                label: '13F Institutional Holdings',
-                count: funds.length,
-                icon: <Building2 className="h-3.5 w-3.5" />,
-              },
-            ]}
-            value={activeTab}
-            onChange={selectTab}
-          />
-        </div>
-      </GlassVessel>
+      </div>
 
       {/* Notable Activity Highlights */}
       {alerts.length > 0 && (
@@ -306,19 +297,22 @@ export const SmartMoneyPage: React.FC = () => {
         >
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {alerts.slice(0, 6).map((alert) => (
-              <button
+              <SurfaceTile
                 key={alert.id}
-                type="button"
+                as="button"
+                interactive
+                pressable
+                padding="sm"
                 onClick={() =>
                   navigate(`/stock/${encodeURIComponent(alert.symbol)}`)
                 }
-                className="lg-surface lg-surface-subtle rounded-2xl p-3 text-left text-xs transition-colors hover:border-accent"
+                className="text-left text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-bold text-accent">
                     {alert.symbol}
                   </span>
-                  <span className="font-mono text-xs text-secondary">
+                  <span className="tabular-nums font-mono text-xs text-secondary">
                     {formatDateShort(alert.date)}
                   </span>
                 </div>
@@ -328,7 +322,7 @@ export const SmartMoneyPage: React.FC = () => {
                 <p className="mt-0.5 line-clamp-2 text-xs text-secondary">
                   {alert.description}
                 </p>
-              </button>
+              </SurfaceTile>
             ))}
           </div>
         </GlassVessel>

@@ -1,15 +1,18 @@
 import React from 'react';
 import { Activity } from 'lucide-react';
-import type { DataProvenance, MacroQuote } from '@meridian/shared';
-import { GlassBadge, GlassVessel } from '../glass';
+import type { MacroQuote } from '@meridian/shared';
+import {
+  FlatDataCard,
+  SurfaceTile,
+  cn,
+  uxFocusRing,
+} from '../../design-system';
 import { formatSignedPercent } from '../../lib/format';
 
-export interface OverviewMarketsStripProps {
+export interface HomeMarketsStripProps {
   items: readonly MacroQuote[];
-  fxRate: number;
-  fxSource?: string;
-  provenance: DataProvenance;
   onSelectSymbol: (symbol: string) => void;
+  className?: string;
 }
 
 function formatMacroPrice(quote: MacroQuote): string {
@@ -26,37 +29,28 @@ function formatMacroPrice(quote: MacroQuote): string {
   return quote.price.toFixed(2);
 }
 
-export const OverviewMarketsStrip: React.FC<OverviewMarketsStripProps> = ({
+export const HomeMarketsStrip: React.FC<HomeMarketsStripProps> = ({
   items,
-  fxRate,
-  fxSource,
-  provenance,
   onSelectSymbol,
+  className = '',
 }) => {
   return (
-    <section aria-label="Markets">
-      <GlassVessel
+    <section
+      aria-label="Markets"
+      data-testid="overview-markets-strip"
+      className={className}
+    >
+      <FlatDataCard
         padding="sm"
         header={
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-accent" aria-hidden="true" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Markets
-              </span>
+              <h2 className="text-sm font-semibold text-primary">Markets</h2>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="tabular-nums font-mono text-xs font-medium text-secondary">
-                USD/CAD{' '}
-                <strong className="text-primary">{fxRate.toFixed(4)}</strong> (
-                {fxSource || 'BoC'})
-              </span>
-              <GlassBadge
-                size="xs"
-                variant="provenance"
-                value={provenance}
-              />
-            </div>
+            <span className="tabular-nums font-mono text-xs text-muted">
+              {items.length} Benchmarks
+            </span>
           </div>
         }
       >
@@ -68,13 +62,19 @@ export const OverviewMarketsStrip: React.FC<OverviewMarketsStripProps> = ({
             const isGain = item.changePct > 0.05;
             const isLoss = item.changePct < -0.05;
             return (
-              <button
+              <SurfaceTile
                 key={item.symbol}
-                type="button"
+                as="button"
+                interactive
+                pressable
+                padding="xs"
                 data-testid={`macro-pill-${item.symbol}`}
                 onClick={() => onSelectSymbol(item.symbol)}
                 aria-label={`Open ${item.label} (${item.symbol}) chart`}
-                className="flex min-w-[146px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className={cn(
+                  'flex min-w-[146px] shrink-0 flex-col justify-between px-3.5 py-2.5',
+                  uxFocusRing(),
+                )}
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className="truncate text-xs font-semibold text-primary">
@@ -105,11 +105,11 @@ export const OverviewMarketsStrip: React.FC<OverviewMarketsStripProps> = ({
                     </span>
                   )}
                 </div>
-              </button>
+              </SurfaceTile>
             );
           })}
         </div>
-      </GlassVessel>
+      </FlatDataCard>
     </section>
   );
 };
