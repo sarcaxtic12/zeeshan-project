@@ -118,7 +118,7 @@ export const GlassOrb: React.FC<GlassOrbProps> = ({
         width: `${diameter}px`,
         height: `${diameter}px`,
       }}
-      className={`relative inline-flex aspect-square shrink-0 select-none flex-col items-center justify-center rounded-full bg-[var(--bg-surface)] text-center transition-colors ${
+      className={`relative inline-flex aspect-square shrink-0 select-none flex-col items-center justify-center rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-orb)] text-center transition-colors ${
         hasProgress ? '' : 'border border-[var(--border-subtle)]'
       } ${
         active ? 'bg-[var(--bg-elevated)] ring-2 ring-[var(--accent)]' : ''

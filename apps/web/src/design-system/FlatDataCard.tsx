@@ -19,8 +19,8 @@ export interface FlatDataCardProps extends React.HTMLAttributes<HTMLElement> {
 }
 
 const VARIANT_CLASSES: Record<FlatDataCardVariant, string> = {
-  default: 'bg-[var(--surface-default)] border border-[var(--hairline-border)]',
-  elevated: 'bg-[var(--surface-elevated)] border border-[var(--border-subtle)] shadow-sm',
+  default: 'bg-[var(--surface-default)] border border-[var(--hairline-border)] shadow-[var(--shadow-card)]',
+  elevated: 'bg-[var(--surface-elevated)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]',
   subtle: 'bg-[var(--surface-low)] border border-[var(--hairline-border)]',
 };
 

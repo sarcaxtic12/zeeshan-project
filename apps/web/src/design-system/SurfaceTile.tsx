@@ -67,7 +67,7 @@ export const SurfaceTile = React.forwardRef<HTMLElement, SurfaceTileProps>(
             interactive,
             pressable,
           }),
-          'text-[var(--text-primary)]',
+          'shadow-[var(--shadow-tile)] text-[var(--text-primary)]',
           Component === 'button' && 'text-start',
           className,
         )}

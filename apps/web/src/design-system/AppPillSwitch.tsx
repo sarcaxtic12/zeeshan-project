@@ -83,7 +83,7 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
           <span
             aria-hidden="true"
             className={cn(
-              'meridian-switch-thumb pointer-events-none inline-block h-4 w-4 bg-[var(--surface-lowest)] shadow-sm',
+              'meridian-switch-thumb pointer-events-none inline-block h-4 w-4 bg-[var(--surface-lowest)] shadow-[var(--shadow-pill)]',
               uxRadius('pill'),
               checked ? 'translate-x-4' : 'translate-x-0'
             )}
@@ -146,7 +146,7 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
         <span
           aria-hidden="true"
           className={cn(
-            'meridian-switch-thumb pointer-events-none inline-block h-5 w-5 bg-[var(--surface-lowest)] shadow-sm',
+            'meridian-switch-thumb pointer-events-none inline-block h-5 w-5 bg-[var(--surface-lowest)] shadow-[var(--shadow-pill)]',
             uxRadius('pill'),
             checked ? 'translate-x-5' : 'translate-x-0'
           )}

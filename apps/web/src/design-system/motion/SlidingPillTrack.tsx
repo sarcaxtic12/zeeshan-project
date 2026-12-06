@@ -50,6 +50,11 @@ export interface SlidingPillTrackProps {
    */
   onSelectId?: (id: string) => void;
   /**
+   * Optional callback fired when horizontal pointer drag starts (`true`) and
+   * ends or cancels (`false`).
+   */
+  onDragStateChange?: (dragging: boolean) => void;
+  /**
    * Optional label resolver for a floating pill preview rendered directly above
    * the dragged highlight showing the currently hovered item's full title.
    */
@@ -61,9 +66,7 @@ export interface SlidingPillTrackProps {
 
 interface PillBox {
   x: number;
-  y: number;
   width: number;
-  height: number;
 }
 
 interface DragItemSnapshot {
@@ -113,27 +116,16 @@ function measurePillBox(trackEl: HTMLElement, itemEl: HTMLElement): PillBox {
   const trackRect = trackEl.getBoundingClientRect();
   const itemRect = itemEl.getBoundingClientRect();
   return {
-    x:
-      Math.round(
-        (itemRect.left - trackRect.left - trackEl.clientLeft + trackEl.scrollLeft) * 100,
-      ) / 100,
-    y:
-      Math.round(
-        (itemRect.top - trackRect.top - trackEl.clientTop + trackEl.scrollTop) * 100,
-      ) / 100,
-    width: Math.round(itemRect.width * 100) / 100,
-    height: Math.round(itemRect.height * 100) / 100,
+    x: Math.round(
+      itemRect.left - trackRect.left - trackEl.clientLeft + trackEl.scrollLeft,
+    ),
+    width: Math.round(itemRect.width),
   };
 }
 
 function boxesClose(a: PillBox | null, b: PillBox, eps = 0.5): boolean {
   if (!a) return false;
-  return (
-    Math.abs(a.x - b.x) < eps &&
-    Math.abs(a.y - b.y) < eps &&
-    Math.abs(a.width - b.width) < eps &&
-    Math.abs(a.height - b.height) < eps
-  );
+  return Math.abs(a.x - b.x) < eps && Math.abs(a.width - b.width) < eps;
 }
 
 /**
@@ -222,19 +214,17 @@ function computeDeterministicPillBox(
 
   if (!canComputeDeterministic) {
     return {
-      ...liveTargetBox,
+      x: liveTargetBox.x,
       width:
         liveTargetBox.width > 0
-          ? Math.max(MIN_PILL_WIDTH, liveTargetBox.width)
+          ? Math.round(Math.max(MIN_PILL_WIDTH, liveTargetBox.width))
           : 0,
     };
   }
 
   return {
-    x: targetX,
-    y: liveTargetBox.y,
-    width: Math.max(MIN_PILL_WIDTH, targetWidth),
-    height: liveTargetBox.height,
+    x: Math.round(targetX),
+    width: Math.round(Math.max(MIN_PILL_WIDTH, targetWidth)),
   };
 }
 
@@ -284,8 +274,9 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   collapseInactiveLabels = false,
   draggable = false,
   onSelectId,
+  onDragStateChange,
   getDragLabel,
-  indicatorClassName = 'bg-[var(--accent)] shadow-sm',
+  indicatorClassName = 'bg-[var(--accent)] shadow-[var(--shadow-pill)]',
   className,
   'data-testid': dataTestId,
 }) => {
@@ -296,9 +287,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   const [dragTargetId, setDragTargetId] = useState<string | null>(null);
 
   const indicatorX = useMotionValue(0);
-  const indicatorY = useMotionValue(0);
   const indicatorWidth = useMotionValue(0);
-  const indicatorHeight = useMotionValue(0);
   const previewCenterX = useTransform<number, number>(
     [indicatorX, indicatorWidth],
     ([x, w]) => x + w / 2,
@@ -312,6 +301,8 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   reducedMotionRef.current = reducedMotion;
   const onSelectIdRef = useRef(onSelectId);
   onSelectIdRef.current = onSelectId;
+  const onDragStateChangeRef = useRef(onDragStateChange);
+  onDragStateChangeRef.current = onDragStateChange;
   const collapseInactiveLabelsRef = useRef(collapseInactiveLabels);
   collapseInactiveLabelsRef.current = collapseInactiveLabels;
 
@@ -347,17 +338,13 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       lastTargetBoxRef.current = box;
       if (instant || reducedMotionRef.current) {
         indicatorX.jump(box.x);
-        indicatorY.jump(box.y);
         indicatorWidth.jump(box.width);
-        indicatorHeight.jump(box.height);
         return;
       }
       animate(indicatorX, box.x, SPRING_TRANSITION);
-      animate(indicatorY, box.y, SPRING_TRANSITION);
       animate(indicatorWidth, box.width, SPRING_TRANSITION);
-      animate(indicatorHeight, box.height, SPRING_TRANSITION);
     },
-    [indicatorHeight, indicatorWidth, indicatorX, indicatorY],
+    [indicatorWidth, indicatorX],
   );
 
   const syncToItemId = useCallback(
@@ -394,10 +381,10 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
         const liveBox = measurePillBox(trackEl, activeEl);
         box = collapseInactiveLabels
           ? {
-              ...liveBox,
+              x: liveBox.x,
               width:
                 liveBox.width > 0
-                  ? Math.max(MIN_PILL_WIDTH, liveBox.width)
+                  ? Math.round(Math.max(MIN_PILL_WIDTH, liveBox.width))
                   : 0,
             }
           : liveBox;
@@ -409,7 +396,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
         }
       }
 
-      if (box.width <= 0 || box.height <= 0) {
+      if (box.width <= 0) {
         return;
       }
 
@@ -455,6 +442,10 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     return () => {
       clearSettleTimer();
       detachWindowDragListeners();
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        onDragStateChangeRef.current?.(false);
+      }
     };
   }, [clearSettleTimer, detachWindowDragListeners]);
 
@@ -523,6 +514,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
         if (dx <= DRAG_THRESHOLD_PX) return;
         isDraggingRef.current = true;
         setIsDragging(true);
+        onDragStateChangeRef.current?.(true);
         clearSettleTimer();
         dragBoxesRef.current = snapshotDragItems(trackEl);
         if (typeof trackEl.setPointerCapture === 'function') {
@@ -559,9 +551,11 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
         setDragTargetId(hoveredId);
       }
 
-      const pillWidth = collapseInactiveLabelsRef.current
-        ? Math.max(MIN_PILL_WIDTH, hoveredBox.width)
-        : hoveredBox.width;
+      const pillWidth = Math.round(
+        collapseInactiveLabelsRef.current
+          ? Math.max(MIN_PILL_WIDTH, hoveredBox.width)
+          : hoveredBox.width,
+      );
       const firstBox = boxes[0].box;
       const lastBox = boxes[boxes.length - 1].box;
       const minX = firstBox.x;
@@ -579,8 +573,6 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       // Invalidate resting box cache so release ALWAYS spring-snaps cleanly back to a tab
       lastTargetBoxRef.current = null;
 
-      indicatorY.jump(hoveredBox.y);
-      indicatorHeight.jump(hoveredBox.height);
       if (reducedMotionRef.current) {
         indicatorX.jump(blendedX);
         indicatorWidth.jump(pillWidth);
@@ -590,13 +582,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       }
       setIndicatorReady(true);
     },
-    [
-      clearSettleTimer,
-      indicatorHeight,
-      indicatorWidth,
-      indicatorX,
-      indicatorY,
-    ],
+    [clearSettleTimer, indicatorWidth, indicatorX],
   );
 
   const finishDrag = useCallback(
@@ -634,6 +620,8 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       setDragTargetId(null);
 
       if (!wasDragging) return;
+
+      onDragStateChangeRef.current?.(false);
 
       suppressClickRef.current = true;
       window.setTimeout(() => {
@@ -729,12 +717,10 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
           transition={reducedMotion ? { duration: 0 } : SPRING_TRANSITION}
           style={{
             x: indicatorX,
-            y: indicatorY,
             width: indicatorWidth,
-            height: indicatorHeight,
           }}
           className={cn(
-            'sliding-pill-indicator pointer-events-none absolute left-0 top-0 z-0 rounded-full',
+            'sliding-pill-indicator pointer-events-none absolute inset-y-0 left-0 z-0 rounded-full',
             indicatorClassName,
             isDragging && 'shadow-md ring-1 ring-[var(--border-strong)]',
             indicatorReady ? 'opacity-100' : 'opacity-0',

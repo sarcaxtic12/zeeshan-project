@@ -68,7 +68,7 @@ function TabItems<T extends string>({
               active
                 ? indicatorReady
                   ? 'text-[var(--text-primary)]'
-                  : 'bg-[var(--surface-lowest)] text-[var(--text-primary)] shadow-sm ring-1 ring-[var(--border-subtle)]'
+                  : 'bg-[var(--surface-lowest)] text-[var(--text-primary)] shadow-[var(--shadow-pill)] ring-1 ring-[var(--border-subtle)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
               opt.disabled && 'opacity-45 cursor-not-allowed'
             )}
@@ -156,7 +156,7 @@ export function AppPillTabs<T extends string = string>({
       >
         <SlidingPillTrack
           activeId={value}
-          indicatorClassName="bg-[var(--surface-lowest)]"
+          indicatorClassName="bg-[var(--surface-lowest)] shadow-[var(--shadow-pill)]"
           className={cn(
             'inline-flex items-center gap-0.5',
             fullWidth && 'w-full min-w-0'

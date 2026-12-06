@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   AppPillSegmentedControl,
+  AppPillSwitch,
   AppPillTabs,
   AppSheet,
   FlatDataCard,
@@ -14,6 +15,8 @@ import {
   uxDensityStack,
 } from '../design-system';
 import { GlassOrb } from '../components/glass/GlassOrb';
+import { GlassPillDock } from '../components/glass/GlassPillDock';
+import { useScrollNavVisibility } from '../hooks/useScrollNavVisibility';
 
 function mockRect(left: number, top: number, width: number, height: number): DOMRect {
   return {
@@ -430,6 +433,139 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
     expect(sublabelEl.className).toContain('text-xs');
     expect(sublabelEl.parentElement?.className).toContain('max-w-[78%]');
     expect(sublabelEl.parentElement?.className).toContain('text-center');
+
+    cleanup();
+  });
+
+  it('useScrollNavVisibility ignores tiny/slow scroll, hides on fast downward scroll, returns on upward scroll or 180ms idle, and respects paused', () => {
+    vi.useFakeTimers();
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+    let currentScrollY = 0;
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    });
+
+    const ScrollHarness: React.FC<{ paused?: boolean }> = ({ paused = false }) => {
+      const hidden = useScrollNavVisibility({ enabled: true, paused });
+      return <div data-testid="scroll-nav-state" data-hidden={hidden ? 'true' : 'false'} />;
+    };
+
+    const emitScroll = (nextY: number, advanceMs: number) => {
+      act(() => {
+        vi.advanceTimersByTime(advanceMs);
+        currentScrollY = nextY;
+        window.dispatchEvent(new Event('scroll'));
+      });
+    };
+
+    try {
+      const { rerender } = render(<ScrollHarness paused={false} />);
+      const stateEl = screen.getByTestId('scroll-nav-state');
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+
+      // Tiny scroll (below minDownTravelPx and minScrollY) stays visible
+      emitScroll(30, 16);
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+
+      // Slow downward scroll (dy=60 over 150ms => 0.4px/ms < 0.9px/ms) stays visible
+      emitScroll(90, 150);
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+
+      // Fast downward scroll (dy=60 over 20ms => 3.0px/ms >= 0.9, travel >= 48, scrollY=150 > 80) hides
+      emitScroll(150, 20);
+      expect(stateEl).toHaveAttribute('data-hidden', 'true');
+
+      // Upward scroll (dy=-10 <= -6) immediately reveals
+      emitScroll(140, 16);
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+
+      // Hide again via fast downward scroll, then wait 180ms idle -> immediately returns
+      emitScroll(210, 20);
+      expect(stateEl).toHaveAttribute('data-hidden', 'true');
+      act(() => {
+        vi.advanceTimersByTime(180);
+      });
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+
+      // Hide again after idle (initial frame + fast downward flick), then set paused={true} -> stays visible
+      emitScroll(220, 20);
+      emitScroll(280, 16);
+      expect(stateEl).toHaveAttribute('data-hidden', 'true');
+      rerender(<ScrollHarness paused={true} />);
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+      emitScroll(300, 16);
+      emitScroll(380, 16);
+      expect(stateEl).toHaveAttribute('data-hidden', 'false');
+    } finally {
+      if (originalScrollY) {
+        Object.defineProperty(window, 'scrollY', originalScrollY);
+      } else {
+        delete (window as { scrollY?: number }).scrollY;
+      }
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
+  it('pixel-locks SlidingPillTrack indicator vertically with inset-y-0 and gives GlassPillDock mobile labels leading-snug descender headroom', () => {
+    render(
+      <MotionProvider>
+        <GlassPillDock
+          placement="bottom"
+          activeId="settings"
+          onSelect={vi.fn()}
+          items={[
+            { id: 'home', label: 'Home' },
+            { id: 'settings', label: 'Settings' },
+          ]}
+        />
+      </MotionProvider>,
+    );
+
+    const indicator = screen.getByTestId('sliding-pill-indicator');
+    expect(indicator.className).toContain('inset-y-0');
+    expect(indicator.className).toContain('shadow-[var(--shadow-pill)]');
+
+    const settingsLabel = screen.getByText('Settings');
+    expect(settingsLabel.className).toContain('leading-snug');
+    expect(settingsLabel.className).not.toContain('leading-none');
+
+    cleanup();
+  });
+
+  it('applies semantic --shadow-* elevation depth tokens on FlatDataCard, SurfaceTile, GlassOrb, and AppPillSwitch', () => {
+    render(
+      <div>
+        <FlatDataCard data-testid="depth-card">
+          <SurfaceTile data-testid="depth-tile">Tile</SurfaceTile>
+        </FlatDataCard>
+        <GlassOrb data-testid="depth-orb" label="99%" />
+        <AppPillSwitch
+          checked={true}
+          onChange={vi.fn()}
+          label="Depth Switch Card"
+          variant="card"
+          data-testid="depth-switch-card"
+        />
+        <AppPillSwitch
+          checked={false}
+          onChange={vi.fn()}
+          label="Depth Switch Inline"
+          variant="inline"
+          data-testid="depth-switch-inline"
+        />
+      </div>,
+    );
+
+    expect(screen.getByTestId('depth-card').className).toContain('shadow-[var(--shadow-card)]');
+    expect(screen.getByTestId('depth-tile').className).toContain('shadow-[var(--shadow-tile)]');
+    expect(screen.getByTestId('depth-orb').className).toContain('shadow-[var(--shadow-orb)]');
+
+    const cardThumb = screen.getByTestId('depth-switch-card').querySelector('.meridian-switch-thumb');
+    const inlineThumb = screen.getByTestId('depth-switch-inline').querySelector('.meridian-switch-thumb');
+    expect(cardThumb?.className).toContain('shadow-[var(--shadow-pill)]');
+    expect(inlineThumb?.className).toContain('shadow-[var(--shadow-pill)]');
 
     cleanup();
   });
