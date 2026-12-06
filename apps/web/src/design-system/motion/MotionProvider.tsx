@@ -1,8 +1,5 @@
 import React from 'react';
-import { LazyMotion, MotionConfig } from 'motion/react';
-
-const loadDomDragFeatures = () =>
-  import('./domDragFeatures').then((m) => m.default);
+import { LazyMotion, MotionConfig, domDrag } from 'motion/react';
 
 export interface MotionProviderProps {
   children: React.ReactNode;
@@ -10,11 +7,12 @@ export interface MotionProviderProps {
 
 /**
  * Application-wide Motion runtime provider.
- * Lazily loads `domDrag` in strict mode and respects user reduced-motion preferences.
+ * Synchronously provides `domDrag` in strict mode (avoiding cold-boot async
+ * feature loading races) and respects user reduced-motion preferences.
  */
 export const MotionProvider: React.FC<MotionProviderProps> = ({ children }) => {
   return (
-    <LazyMotion features={loadDomDragFeatures} strict>
+    <LazyMotion features={domDrag} strict>
       <MotionConfig reducedMotion="user">{children}</MotionConfig>
     </LazyMotion>
   );

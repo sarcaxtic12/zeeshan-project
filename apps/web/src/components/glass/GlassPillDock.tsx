@@ -112,7 +112,7 @@ const DesktopDockItems: React.FC<{
               uxMotion('fast'),
               active
                 ? indicatorReady
-                  ? 'text-[var(--accent-fg)]'
+                  ? 'text-[var(--accent-fg)] group-data-[dragging=true]/pill-track:[&:not([data-drag-target=true])]:text-[var(--text-secondary)]'
                   : 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             )}
@@ -168,7 +168,7 @@ const MobileDockItems: React.FC<{
               uxMotion('fast'),
               active
                 ? indicatorReady
-                  ? 'text-[var(--accent-fg)]'
+                  ? 'text-[var(--accent-fg)] group-data-[dragging=true]/pill-track:[&:not([data-drag-target=true])]:text-[var(--text-secondary)]'
                   : 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             )}
@@ -213,6 +213,8 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
 }) => {
   const showTop = placement === 'top' || placement === 'responsive';
   const showBottom = placement === 'bottom' || placement === 'responsive';
+  const getDragLabel = (id: string) =>
+    items.find((i) => i.id === id)?.label ?? '';
 
   return (
     <>
@@ -280,6 +282,7 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
               activeId={activeId}
               collapseInactiveLabels
               draggable
+              getDragLabel={getDragLabel}
               onSelectId={(id) => {
                 const item = items.find((i) => i.id === id);
                 if (item) onSelect(item.id, item);

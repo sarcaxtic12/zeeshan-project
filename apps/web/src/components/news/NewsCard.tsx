@@ -35,6 +35,7 @@ export interface NewsCardProps {
   onOpenArticle?: (cluster: NewsCluster) => void;
   onFeedback?: (triageId: string, action: TriageFeedbackAction) => void;
   highlighted?: boolean;
+  testIdPrefix?: string;
 }
 
 function formatImpactDirection(direction: ImpactDirection): string {
@@ -110,6 +111,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
   onOpenArticle,
   onFeedback,
   highlighted = false,
+  testIdPrefix = 'triage-card',
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
@@ -171,8 +173,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
   if (triage) {
     const isPending = triage.analysisStatus === 'pending';
     const isCritical = triage.severity === 'CRITICAL';
-    const isHigh = triage.severity === 'HIGH';
-    const showUrgencyMarker = !isPending && (isCritical || isHigh);
+    const showUrgencyMarker = !isPending && isCritical;
     const primaryTicker = triage.affectedTickers[0];
     const extraTickersCount = Math.max(0, triage.affectedTickers.length - 1);
     const priceDeltaPct = triage.priceContext?.dayChangePct;
@@ -189,7 +190,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
         border="hairline"
         tone="neutral"
         padding="md"
-        data-testid={`triage-card-${triage.id}`}
+        data-testid={`${testIdPrefix}-${triage.id}`}
         data-analysis-status={triage.analysisStatus}
         className={cn(
           uxMotion('fast'),
@@ -198,7 +199,10 @@ export const NewsCard: React.FC<NewsCardProps> = ({
       >
         <div className="flex items-start gap-3">
           {isPending && (
-            <div className="shrink-0 pt-0.5">
+            <div
+              data-testid={`triage-pending-spinner-${triage.id}`}
+              className="shrink-0 pt-0.5"
+            >
               <GlassOrb
                 loading
                 size="sm"
@@ -317,11 +321,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 {showUrgencyMarker && (
                   <span
                     className={cn(
-                      'inline-flex items-center border border-[var(--hairline-border)] bg-[var(--surface-low)] px-2 py-0.5 font-mono text-xs font-semibold tracking-wide',
+                      'inline-flex items-center border border-[var(--hairline-border)] bg-[var(--surface-low)] px-2 py-0.5 font-mono text-xs font-semibold tracking-wide text-[var(--loss-text)]',
                       uxRadius('badge'),
-                      isCritical
-                        ? 'text-[var(--loss-text)]'
-                        : 'text-[var(--warn-text)]',
                     )}
                   >
                     {triage.severity}

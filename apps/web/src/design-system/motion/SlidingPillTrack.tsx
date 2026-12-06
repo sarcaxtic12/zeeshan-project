@@ -7,8 +7,15 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { animate, m, useMotionValue } from 'motion/react';
+import {
+  AnimatePresence,
+  animate,
+  m,
+  useMotionValue,
+  useTransform,
+} from 'motion/react';
 import { cn } from '../cn';
+import { uxRadius } from '../ux';
 import { useReducedMotion } from './useReducedMotion';
 
 interface SlidingPillContextValue {
@@ -27,19 +34,26 @@ export interface SlidingPillTrackProps {
   activeId: string;
   children: React.ReactNode;
   /**
-   * Retained for API compatibility with expanding mobile dock labels;
-   * ResizeObserver + Motion spring retargeting tracks label expansion smoothly.
+   * Computes deterministic resting geometry from collapsed icon widths + active
+   * expanded label width so expanding mobile dock labels never chase mid-transition
+   * ResizeObserver frames.
    */
   collapseInactiveLabels?: boolean;
   /**
-   * Enables horizontal pointer-drag scrubbing across pill items.
-   * Normal taps (< 6px movement) still trigger standard button clicks.
+   * Enables horizontal pointer-drag scrubbing across pill items with magnetic
+   * detent blending and pop-out lens lift.
+   * Normal taps (<= 5px movement) still trigger standard button clicks.
    */
   draggable?: boolean;
   /**
-   * Invoked when a drag gesture releases over a pill item.
+   * Invoked when a drag gesture releases over a different pill item.
    */
   onSelectId?: (id: string) => void;
+  /**
+   * Optional label resolver for a floating pill preview rendered directly above
+   * the dragged highlight showing the currently hovered item's full title.
+   */
+  getDragLabel?: (id: string) => string;
   indicatorClassName?: string;
   className?: string;
   'data-testid'?: string;
@@ -52,14 +66,41 @@ interface PillBox {
   height: number;
 }
 
+interface DragItemSnapshot {
+  id: string;
+  el: HTMLElement;
+  box: PillBox;
+}
+
 const SPRING_TRANSITION = {
   type: 'spring' as const,
-  stiffness: 480,
-  damping: 36,
-  mass: 0.8,
+  stiffness: 420,
+  damping: 32,
+  mass: 0.75,
 };
 
-const DRAG_THRESHOLD_PX = 6;
+const DRAG_FOLLOW_SPRING = {
+  type: 'spring' as const,
+  stiffness: 680,
+  damping: 42,
+  mass: 0.45,
+};
+
+const DRAG_PREVIEW_SPRING = {
+  type: 'spring' as const,
+  stiffness: 520,
+  damping: 34,
+  mass: 0.65,
+};
+
+const DRAG_THRESHOLD_PX = 5;
+const MIN_PILL_WIDTH = 36;
+const SETTLE_DELAY_MS = 260;
+const MAGNETIC_PULL_FACTOR = 0.35;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
 
 function escapeSelectorValue(value: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
@@ -90,9 +131,146 @@ function boxesClose(a: PillBox | null, b: PillBox, eps = 0.5): boolean {
 }
 
 /**
+ * Computes the deterministic final resting box of `targetId` inside `trackEl`.
+ * When `collapseInactiveLabels` is enabled, uses each tab's collapsed icon width
+ * plus the active tab's natural expanded label width so the spring arcs directly
+ * to the final destination without chasing CSS `grid-template-columns` frames.
+ */
+function computeDeterministicPillBox(
+  trackEl: HTMLElement,
+  targetId: string,
+  collapseInactiveLabels: boolean,
+): PillBox | null {
+  const items = Array.from(
+    trackEl.querySelectorAll<HTMLElement>('[data-pill-id]'),
+  );
+  const targetIdx = items.findIndex((el) => el.dataset.pillId === targetId);
+  if (targetIdx < 0) return null;
+
+  const targetEl = items[targetIdx];
+  const liveTargetBox = measurePillBox(trackEl, targetEl);
+
+  if (!collapseInactiveLabels) {
+    return liveTargetBox;
+  }
+
+  const trackStyle = window.getComputedStyle(trackEl);
+  const gap = parseFloat(trackStyle.columnGap || trackStyle.gap || '0') || 0;
+  const padLeft = parseFloat(trackStyle.paddingLeft || '0') || 0;
+
+  let cursorX = padLeft;
+  let targetX = liveTargetBox.x;
+  let targetWidth = liveTargetBox.width;
+  let canComputeDeterministic = true;
+
+  for (let i = 0; i < items.length; i += 1) {
+    const el = items[i];
+    const labelWrap = el.querySelector<HTMLElement>('.pill-tab-label-wrap');
+    const iconEl = el.querySelector<HTMLElement>('[data-pill-icon]');
+    const itemStyle = window.getComputedStyle(el);
+    const padX =
+      (parseFloat(itemStyle.paddingLeft) || 0) +
+      (parseFloat(itemStyle.paddingRight) || 0);
+    const borderX =
+      (parseFloat(itemStyle.borderLeftWidth) || 0) +
+      (parseFloat(itemStyle.borderRightWidth) || 0);
+    const minW = parseFloat(itemStyle.minWidth) || 0;
+
+    let collapsedWidth: number;
+    let expandedExtraWidth = 0;
+
+    if (labelWrap) {
+      const iconWidth = iconEl ? iconEl.getBoundingClientRect().width : 0;
+      collapsedWidth = Math.max(minW, padX + borderX + iconWidth);
+      const labelInner = labelWrap.querySelector<HTMLElement>(
+        '.pill-tab-label-inner',
+      );
+      const labelTextEl = labelInner?.firstElementChild as HTMLElement | null;
+      const intrinsicLabelWidth = Math.max(
+        labelInner?.scrollWidth ?? 0,
+        labelTextEl ? labelTextEl.getBoundingClientRect().width : 0,
+        labelTextEl?.offsetWidth ?? 0,
+      );
+      expandedExtraWidth = intrinsicLabelWidth;
+    } else {
+      collapsedWidth = el.getBoundingClientRect().width;
+    }
+
+    if (collapsedWidth <= 0) {
+      canComputeDeterministic = false;
+      break;
+    }
+
+    const finalWidth =
+      i === targetIdx
+        ? Math.max(MIN_PILL_WIDTH, collapsedWidth + expandedExtraWidth)
+        : collapsedWidth;
+
+    if (i === targetIdx) {
+      targetX = cursorX;
+      targetWidth = finalWidth;
+    }
+
+    cursorX += finalWidth + gap;
+  }
+
+  if (!canComputeDeterministic) {
+    return {
+      ...liveTargetBox,
+      width:
+        liveTargetBox.width > 0
+          ? Math.max(MIN_PILL_WIDTH, liveTargetBox.width)
+          : 0,
+    };
+  }
+
+  return {
+    x: targetX,
+    y: liveTargetBox.y,
+    width: Math.max(MIN_PILL_WIDTH, targetWidth),
+    height: liveTargetBox.height,
+  };
+}
+
+function snapshotDragItems(trackEl: HTMLElement): DragItemSnapshot[] {
+  const items = Array.from(
+    trackEl.querySelectorAll<HTMLElement>('[data-pill-id]'),
+  );
+  const snapshots: DragItemSnapshot[] = [];
+  for (const el of items) {
+    const id = el.dataset.pillId;
+    if (!id) continue;
+    snapshots.push({
+      id,
+      el,
+      box: measurePillBox(trackEl, el),
+    });
+  }
+  return snapshots;
+}
+
+function findHoveredIndex(
+  boxes: readonly DragItemSnapshot[],
+  pointerXInTrack: number,
+): number {
+  if (boxes.length <= 1) return 0;
+  for (let i = 0; i < boxes.length - 1; i += 1) {
+    const cur = boxes[i].box;
+    const next = boxes[i + 1].box;
+    const midpoint = (cur.x + cur.width + next.x) / 2;
+    if (pointerXInTrack < midpoint) {
+      return i;
+    }
+  }
+  return boxes.length - 1;
+}
+
+/**
  * Compositor-driven sliding pill indicator for docks, tabs, and segmented controls.
  * Animates `x` and `width` via Motion springs (or instant jump under reduced motion),
- * supports optional pointer-drag scrubbing, and falls back cleanly in non-layout environments.
+ * computes deterministic resting geometry for collapsing mobile docks, supports
+ * magnetic detent pointer-drag scrubbing with pop-out lift and floating title preview,
+ * and falls back cleanly in non-layout environments.
  */
 export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   activeId,
@@ -100,6 +278,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   collapseInactiveLabels = false,
   draggable = false,
   onSelectId,
+  getDragLabel,
   indicatorClassName = 'bg-[var(--accent)] shadow-sm',
   className,
   'data-testid': dataTestId,
@@ -107,23 +286,43 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   const trackRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
   const [indicatorReady, setIndicatorReady] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragTargetId, setDragTargetId] = useState<string | null>(null);
 
   const indicatorX = useMotionValue(0);
   const indicatorY = useMotionValue(0);
   const indicatorWidth = useMotionValue(0);
   const indicatorHeight = useMotionValue(0);
+  const previewCenterX = useTransform<number, number>(
+    [indicatorX, indicatorWidth],
+    ([x, w]) => x + w / 2,
+  );
 
   const hasSnappedInitialRef = useRef(false);
   const lastTargetBoxRef = useRef<PillBox | null>(null);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
+
+  // Deterministic label-expansion settle refs
+  const settleTimerRef = useRef<number | null>(null);
+  const transitioningUntilRef = useRef(0);
 
   // Pointer-drag tracking refs
   const pointerIdRef = useRef<number | null>(null);
   const startXRef = useRef(0);
   const isDraggingRef = useRef(false);
   const dragTargetIdRef = useRef<string | null>(null);
+  const dragBoxesRef = useRef<DragItemSnapshot[] | null>(null);
   const suppressClickRef = useRef(false);
+
+  const clearSettleTimer = useCallback(() => {
+    if (settleTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  }, []);
 
   const moveIndicatorTo = useCallback(
     (box: PillBox, instant: boolean) => {
@@ -144,7 +343,19 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   );
 
   const syncToItemId = useCallback(
-    (targetId: string, forceInstant = false) => {
+    (
+      targetId: string,
+      options: {
+        forceInstant?: boolean;
+        forceAnimate?: boolean;
+        useLiveMeasurement?: boolean;
+      } = {},
+    ) => {
+      const {
+        forceInstant = false,
+        forceAnimate = false,
+        useLiveMeasurement = false,
+      } = options;
       const trackEl = trackRef.current;
       if (!trackEl || typeof window === 'undefined') return;
 
@@ -153,15 +364,33 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
         return;
       }
 
-      const activeEl = trackEl.querySelector<HTMLElement>(
-        `[data-pill-id="${escapeSelectorValue(targetId)}"]`,
-      );
-      if (!activeEl) {
-        setIndicatorReady(false);
-        return;
+      let box: PillBox | null = null;
+      if (useLiveMeasurement || !collapseInactiveLabels) {
+        const activeEl = trackEl.querySelector<HTMLElement>(
+          `[data-pill-id="${escapeSelectorValue(targetId)}"]`,
+        );
+        if (!activeEl) {
+          setIndicatorReady(false);
+          return;
+        }
+        const liveBox = measurePillBox(trackEl, activeEl);
+        box = collapseInactiveLabels
+          ? {
+              ...liveBox,
+              width:
+                liveBox.width > 0
+                  ? Math.max(MIN_PILL_WIDTH, liveBox.width)
+                  : 0,
+            }
+          : liveBox;
+      } else {
+        box = computeDeterministicPillBox(trackEl, targetId, true);
+        if (!box) {
+          setIndicatorReady(false);
+          return;
+        }
       }
 
-      const box = measurePillBox(trackEl, activeEl);
       if (box.width <= 0 || box.height <= 0) {
         return;
       }
@@ -169,40 +398,75 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       const shouldSnap = forceInstant || !hasSnappedInitialRef.current;
       hasSnappedInitialRef.current = true;
 
-      if (shouldSnap || !boxesClose(lastTargetBoxRef.current, box)) {
+      if (
+        shouldSnap ||
+        forceAnimate ||
+        !boxesClose(lastTargetBoxRef.current, box)
+      ) {
         moveIndicatorTo(box, shouldSnap);
       }
       setIndicatorReady(true);
     },
-    [moveIndicatorTo],
+    [collapseInactiveLabels, moveIndicatorTo],
+  );
+
+  const scheduleSettleCheck = useCallback(
+    (targetId: string) => {
+      if (!collapseInactiveLabels || typeof window === 'undefined') return;
+      clearSettleTimer();
+      transitioningUntilRef.current = Date.now() + SETTLE_DELAY_MS;
+      settleTimerRef.current = window.setTimeout(() => {
+        settleTimerRef.current = null;
+        if (isDraggingRef.current) return;
+        if (activeIdRef.current !== targetId) return;
+        syncToItemId(targetId, { useLiveMeasurement: true });
+      }, SETTLE_DELAY_MS);
+    },
+    [clearSettleTimer, collapseInactiveLabels, syncToItemId],
   );
 
   useLayoutEffect(() => {
     if (isDraggingRef.current) return;
     syncToItemId(activeId);
-  }, [activeId, collapseInactiveLabels, syncToItemId]);
+    if (collapseInactiveLabels && hasSnappedInitialRef.current) {
+      scheduleSettleCheck(activeId);
+    }
+  }, [activeId, collapseInactiveLabels, scheduleSettleCheck, syncToItemId]);
 
-  // Smoothly re-sync on resize or font load without killing in-flight transitions
+  useEffect(() => {
+    return () => {
+      clearSettleTimer();
+    };
+  }, [clearSettleTimer]);
+
+  // Re-sync on idle viewport/container resize or font load without chasing CSS transitions
   useEffect(() => {
     const trackEl = trackRef.current;
     if (!trackEl || typeof window === 'undefined') return;
 
     const syncIfIdle = () => {
       if (!hasSnappedInitialRef.current || isDraggingRef.current) return;
-      syncToItemId(activeId);
+      if (collapseInactiveLabels && Date.now() < transitioningUntilRef.current) {
+        return;
+      }
+      syncToItemId(activeId, { useLiveMeasurement: true });
     };
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(syncIfIdle);
       ro.observe(trackEl);
-      const activeEl = trackEl.querySelector<HTMLElement>(
-        `[data-pill-id="${escapeSelectorValue(activeId)}"]`,
-      );
-      if (activeEl) {
-        ro.observe(activeEl);
+      if (!collapseInactiveLabels) {
+        const activeEl = trackEl.querySelector<HTMLElement>(
+          `[data-pill-id="${escapeSelectorValue(activeId)}"]`,
+        );
+        if (activeEl) {
+          ro.observe(activeEl);
+        }
       }
     }
+
+    window.addEventListener('resize', syncIfIdle, { passive: true });
 
     let fontCancelled = false;
     if (document.fonts?.ready) {
@@ -216,8 +480,9 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     return () => {
       fontCancelled = true;
       ro?.disconnect();
+      window.removeEventListener('resize', syncIfIdle);
     };
-  }, [activeId, syncToItemId]);
+  }, [activeId, collapseInactiveLabels, syncToItemId]);
 
   const clearDragTargets = (trackEl: HTMLElement | null) => {
     if (!trackEl) return;
@@ -231,15 +496,17 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     if (!draggable) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-    pointerIdRef.current = e.pointerId;
+    pointerIdRef.current = e.pointerId ?? 0;
     startXRef.current = e.clientX;
     isDraggingRef.current = false;
     dragTargetIdRef.current = null;
+    dragBoxesRef.current = null;
     suppressClickRef.current = false;
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggable || pointerIdRef.current !== e.pointerId) return;
+    const pointerId = e.pointerId ?? 0;
+    if (!draggable || pointerIdRef.current !== pointerId) return;
     const trackEl = trackRef.current;
     if (!trackEl) return;
 
@@ -247,63 +514,65 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     if (!isDraggingRef.current) {
       if (dx <= DRAG_THRESHOLD_PX) return;
       isDraggingRef.current = true;
+      setIsDragging(true);
+      clearSettleTimer();
+      dragBoxesRef.current = snapshotDragItems(trackEl);
       if (typeof trackEl.setPointerCapture === 'function') {
         try {
-          trackEl.setPointerCapture(e.pointerId);
+          trackEl.setPointerCapture(pointerId);
         } catch {
           // ignore if capture is unavailable in synthetic test environments
         }
       }
     }
 
-    const items = Array.from(
-      trackEl.querySelectorAll<HTMLElement>('[data-pill-id]'),
-    );
-    if (items.length === 0) return;
+    const boxes =
+      dragBoxesRef.current && dragBoxesRef.current.length > 0
+        ? dragBoxesRef.current
+        : snapshotDragItems(trackEl);
+    if (boxes.length === 0) return;
 
     const trackRect = trackEl.getBoundingClientRect();
-    let hoveredItem = items[0];
-    let bestDist = Number.POSITIVE_INFINITY;
+    const pointerXInTrack = e.clientX - trackRect.left + trackEl.scrollLeft;
+    const hoveredIdx = findHoveredIndex(boxes, pointerXInTrack);
+    const hovered = boxes[hoveredIdx];
+    const hoveredId = hovered.id;
+    const hoveredBox = hovered.box;
 
-    for (const item of items) {
-      const rect = item.getBoundingClientRect();
-      if (e.clientX >= rect.left && e.clientX <= rect.right) {
-        hoveredItem = item;
-        break;
-      }
-      const center = rect.left + rect.width / 2;
-      const dist = Math.abs(e.clientX - center);
-      if (dist < bestDist) {
-        bestDist = dist;
-        hoveredItem = item;
-      }
-    }
-
-    const hoveredId = hoveredItem.dataset.pillId ?? null;
     if (dragTargetIdRef.current !== hoveredId) {
       clearDragTargets(trackEl);
-      hoveredItem.setAttribute('data-drag-target', 'true');
+      hovered.el.setAttribute('data-drag-target', 'true');
       dragTargetIdRef.current = hoveredId;
+      setDragTargetId(hoveredId);
     }
 
-    const hoveredBox = measurePillBox(trackEl, hoveredItem);
-    const firstBox = measurePillBox(trackEl, items[0]);
-    const lastBox = measurePillBox(trackEl, items[items.length - 1]);
+    const pillWidth = collapseInactiveLabels
+      ? Math.max(MIN_PILL_WIDTH, hoveredBox.width)
+      : hoveredBox.width;
+    const firstBox = boxes[0].box;
+    const lastBox = boxes[boxes.length - 1].box;
     const minX = firstBox.x;
-    const maxX = Math.max(minX, lastBox.x + lastBox.width - hoveredBox.width);
-    const pointerXInTrack = e.clientX - trackRect.left + trackEl.scrollLeft;
-    const clampedX = Math.min(
+    const maxX = Math.max(minX, lastBox.x + lastBox.width - pillWidth);
+
+    const clampedPointerX = clamp(pointerXInTrack - pillWidth / 2, minX, maxX);
+    const nearestCenterX = hoveredBox.x + (hoveredBox.width - pillWidth) / 2;
+    const blendedX = clamp(
+      clampedPointerX + (nearestCenterX - clampedPointerX) * MAGNETIC_PULL_FACTOR,
+      minX,
       maxX,
-      Math.max(minX, pointerXInTrack - hoveredBox.width / 2),
     );
 
-    indicatorX.jump(clampedX);
+    // Invalidate resting box cache so release ALWAYS spring-snaps cleanly back to a tab
+    lastTargetBoxRef.current = null;
+
     indicatorY.jump(hoveredBox.y);
     indicatorHeight.jump(hoveredBox.height);
     if (reducedMotionRef.current) {
-      indicatorWidth.jump(hoveredBox.width);
+      indicatorX.jump(blendedX);
+      indicatorWidth.jump(pillWidth);
     } else {
-      animate(indicatorWidth, hoveredBox.width, SPRING_TRANSITION);
+      animate(indicatorX, blendedX, DRAG_FOLLOW_SPRING);
+      animate(indicatorWidth, pillWidth, SPRING_TRANSITION);
     }
     setIndicatorReady(true);
   };
@@ -312,7 +581,8 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     e: React.PointerEvent<HTMLDivElement>,
     cancelled: boolean,
   ) => {
-    if (!draggable || pointerIdRef.current !== e.pointerId) return;
+    const pointerId = e.pointerId ?? 0;
+    if (!draggable || pointerIdRef.current !== pointerId) return;
     const trackEl = trackRef.current;
     const wasDragging = isDraggingRef.current;
     const targetId = dragTargetIdRef.current;
@@ -326,9 +596,9 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       try {
         if (
           typeof trackEl.hasPointerCapture !== 'function' ||
-          trackEl.hasPointerCapture(e.pointerId)
+          trackEl.hasPointerCapture(pointerId)
         ) {
-          trackEl.releasePointerCapture(e.pointerId);
+          trackEl.releasePointerCapture(pointerId);
         }
       } catch {
         // ignore release errors
@@ -338,6 +608,9 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     pointerIdRef.current = null;
     isDraggingRef.current = false;
     dragTargetIdRef.current = null;
+    dragBoxesRef.current = null;
+    setIsDragging(false);
+    setDragTargetId(null);
 
     if (!wasDragging) return;
 
@@ -346,11 +619,13 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       suppressClickRef.current = false;
     }, 0);
 
+    const resolvedId = !cancelled && targetId ? targetId : activeId;
     if (!cancelled && targetId && targetId !== activeId && onSelectId) {
       onSelectId(targetId);
-      syncToItemId(targetId);
-    } else {
-      syncToItemId(activeId);
+    }
+    syncToItemId(resolvedId, { forceInstant: false, forceAnimate: true });
+    if (collapseInactiveLabels) {
+      scheduleSettleCheck(resolvedId);
     }
   };
 
@@ -362,22 +637,29 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     }
   };
 
+  const dragLabel =
+    isDragging && dragTargetId && getDragLabel ? getDragLabel(dragTargetId) : '';
+
   return (
     <SlidingPillContext.Provider value={{ indicatorReady }}>
       <div
         ref={trackRef}
         data-testid={dataTestId}
+        data-dragging={isDragging ? 'true' : undefined}
         style={draggable ? { touchAction: 'none' } : undefined}
         onPointerDown={draggable ? handlePointerDown : undefined}
         onPointerMove={draggable ? handlePointerMove : undefined}
         onPointerUp={draggable ? (e) => finishDrag(e, false) : undefined}
         onPointerCancel={draggable ? (e) => finishDrag(e, true) : undefined}
+        onLostPointerCapture={draggable ? (e) => finishDrag(e, true) : undefined}
         onClickCapture={draggable ? handleClickCapture : undefined}
-        className={cn('relative', className)}
+        className={cn('group/pill-track relative', className)}
       >
         <m.span
           aria-hidden="true"
           data-testid="sliding-pill-indicator"
+          animate={{ scale: isDragging && !reducedMotion ? 1.07 : 1 }}
+          transition={reducedMotion ? { duration: 0 } : SPRING_TRANSITION}
           style={{
             x: indicatorX,
             y: indicatorY,
@@ -387,9 +669,50 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
           className={cn(
             'sliding-pill-indicator pointer-events-none absolute left-0 top-0 z-0 rounded-full',
             indicatorClassName,
+            isDragging && 'shadow-md ring-1 ring-[var(--border-strong)]',
             indicatorReady ? 'opacity-100' : 'opacity-0',
           )}
         />
+
+        <AnimatePresence>
+          {isDragging && dragLabel && (
+            <m.div
+              key="sliding-pill-drag-preview"
+              data-testid="sliding-pill-drag-preview"
+              aria-hidden="true"
+              style={{
+                x: previewCenterX,
+                translate: '-50% 0',
+                transformOrigin: 'center bottom',
+              }}
+              initial={
+                reducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 6, scale: 0.92 }
+              }
+              animate={
+                reducedMotion
+                  ? { opacity: 1 }
+                  : { opacity: 1, y: 0, scale: 1 }
+              }
+              exit={
+                reducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 4, scale: 0.94 }
+              }
+              transition={
+                reducedMotion ? { duration: 0.08 } : DRAG_PREVIEW_SPRING
+              }
+              className={cn(
+                'pointer-events-none absolute left-0 bottom-[calc(100%+10px)] z-30 whitespace-nowrap border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-semibold leading-tight text-[var(--text-primary)] shadow-md',
+                uxRadius('pill'),
+              )}
+            >
+              {dragLabel}
+            </m.div>
+          )}
+        </AnimatePresence>
+
         {children}
       </div>
     </SlidingPillContext.Provider>

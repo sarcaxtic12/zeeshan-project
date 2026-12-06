@@ -170,4 +170,72 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
     await page.getByTestId('homepage-customization-sheet-reset').click();
     await expect(page.getByTestId('overview-markets-strip')).toBeVisible();
   });
+
+  test('mobile cold load on Homepage and Settings keeps window.scrollY === 0 (no scroll-yank)', async ({
+    page,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Mobile 390x844 cold-load scroll check');
+
+    await installMockApi(page, { adminUser: true });
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="overview-markets-strip"]');
+    await page.waitForTimeout(400);
+
+    const homeScrollY = await page.evaluate(() => window.scrollY);
+    expect(homeScrollY).toBe(0);
+
+    await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('main');
+    await page.waitForSelector('[data-scrollable-pill-shell]');
+    await page.waitForTimeout(400);
+
+    const settingsScrollY = await page.evaluate(() => window.scrollY);
+    expect(settingsScrollY).toBe(0);
+  });
+
+  test('mobile News and Settings/Admin segmented & tab pill capsules have zero page-level horizontal overflow', async ({
+    page,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Mobile 390x844 pill capsule overflow check');
+
+    await installMockApi(page, { adminUser: true });
+
+    for (const route of ['/news', '/settings', '/settings?tab=admin']) {
+      await page.goto(route, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('main');
+      await page.waitForSelector('[data-scrollable-pill-shell]');
+      await page.waitForTimeout(300);
+
+      const layoutAudit = await page.evaluate(() => {
+        const innerWidth = window.innerWidth;
+        const scrollWidth = document.documentElement.scrollWidth;
+        const shells = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-scrollable-pill-shell]'),
+        ).map((el) => {
+          const rect = el.getBoundingClientRect();
+          const style = window.getComputedStyle(el);
+          return {
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            overflowX: style.overflowX,
+            overflowY: style.overflowY,
+          };
+        });
+        return { innerWidth, scrollWidth, shells };
+      });
+
+      expect(layoutAudit.scrollWidth, `Route ${route} horizontal overflow`).toBeLessThanOrEqual(
+        layoutAudit.innerWidth + 1,
+      );
+      expect(layoutAudit.shells.length, `Route ${route} has ScrollablePillShell`).toBeGreaterThan(0);
+      for (const shell of layoutAudit.shells) {
+        expect(shell.overflowX).toBe('hidden');
+        expect(shell.left).toBeGreaterThanOrEqual(-1);
+        expect(shell.right).toBeLessThanOrEqual(layoutAudit.innerWidth + 1);
+      }
+    }
+  });
 });
+

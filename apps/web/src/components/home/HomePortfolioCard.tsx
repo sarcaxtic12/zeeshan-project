@@ -1,11 +1,12 @@
 import React from 'react';
 import { ArrowUpRight, Briefcase, TrendingDown, TrendingUp } from 'lucide-react';
 import type { CurrencyCode, PortfolioSummary } from '@meridian/shared';
-import { GlassBadge, GlassOrb } from '../glass';
+import { GlassOrb } from '../glass';
 import {
   AppPillButton,
   FlatDataCard,
   SurfaceTile,
+  cn,
 } from '../../design-system';
 import {
   formatCurrency,
@@ -74,6 +75,14 @@ export const HomePortfolioCard: React.FC<HomePortfolioCardProps> = ({
         ? `Down ${formatSignedPercent(earnedPct)}`
         : 'Flat (0.00%)';
 
+  const orbTone: 'gain' | 'loss' | 'neutral' = !hasPositions
+    ? 'neutral'
+    : dayDeltaPct > 0.05
+      ? 'gain'
+      : dayDeltaPct < -0.05
+        ? 'loss'
+        : 'neutral';
+
   return (
     <FlatDataCard
       className={className}
@@ -98,9 +107,8 @@ export const HomePortfolioCard: React.FC<HomePortfolioCardProps> = ({
       <div className="flex flex-col items-center gap-4 sm:flex-row">
         <GlassOrb
           size="xl"
-          tone={dayDeltaPct >= 0 ? 'gain' : 'loss'}
+          tone={orbTone}
           progress={hasPositions ? 100 : 18}
-          pulseBead={dayDeltaPct >= 0 ? 'gain' : 'loss'}
           onClick={onOpenPortfolio}
           ariaLabel="Open Portfolio"
           label={
@@ -134,17 +142,27 @@ export const HomePortfolioCard: React.FC<HomePortfolioCardProps> = ({
             <SurfaceTile padding="xs">
               <div className="text-xs font-medium text-secondary">Earned</div>
               <div
-                className={`tabular-nums mt-0.5 font-mono text-xs font-semibold ${
-                  earnedPrimary >= 0 ? 'text-gain-text' : 'text-loss-text'
-                }`}
+                className={cn(
+                  'tabular-nums mt-0.5 font-mono text-xs font-semibold',
+                  !hasPositions
+                    ? 'text-[var(--text-secondary)]'
+                    : earnedPrimary >= 0
+                      ? 'text-[var(--gain-text)]'
+                      : 'text-[var(--loss-text)]',
+                )}
               >
                 {formatSignedDollar(earnedPrimary, primaryCurrency)} (
                 {formatSignedPercent(earnedPct, { withArrow: true })})
               </div>
               <div
-                className={`tabular-nums mt-0.5 font-mono text-xs ${
-                  dayDeltaPrimary >= 0 ? 'text-gain-text' : 'text-loss-text'
-                }`}
+                className={cn(
+                  'tabular-nums mt-0.5 font-mono text-xs',
+                  !hasPositions
+                    ? 'text-[var(--text-muted)]'
+                    : dayDeltaPrimary >= 0
+                      ? 'text-[var(--gain-text)]'
+                      : 'text-[var(--loss-text)]',
+                )}
               >
                 Today: {formatSignedDollar(dayDeltaPrimary, primaryCurrency)} (
                 {formatSignedPercent(dayDeltaPct, { withArrow: true })})
@@ -158,19 +176,23 @@ export const HomePortfolioCard: React.FC<HomePortfolioCardProps> = ({
               </div>
               <div className="mt-1 flex items-center justify-center gap-1.5 sm:justify-start">
                 <span className="text-xs text-secondary">Trajectory:</span>
-                <GlassBadge
-                  size="xs"
-                  tone={trajectoryTone}
-                  icon={
-                    trajectoryTone === 'gain' ? (
-                      <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                    ) : trajectoryTone === 'loss' ? (
-                      <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                    ) : undefined
-                  }
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums',
+                    trajectoryTone === 'gain'
+                      ? 'text-[var(--gain-text)]'
+                      : trajectoryTone === 'loss'
+                        ? 'text-[var(--loss-text)]'
+                        : 'text-[var(--text-secondary)]',
+                  )}
                 >
+                  {trajectoryTone === 'gain' ? (
+                    <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                  ) : trajectoryTone === 'loss' ? (
+                    <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                  ) : null}
                   {trajectoryLabel}
-                </GlassBadge>
+                </span>
               </div>
             </SurfaceTile>
           </div>

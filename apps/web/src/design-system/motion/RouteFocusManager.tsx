@@ -44,12 +44,15 @@ export function resolveDocumentTitle(pathname: string): string {
 }
 
 /**
- * Updates `document.title` declaratively on route changes and relocates keyboard
+ * Updates `document.title` declaratively on route changes, resets scroll to top
+ * on client-side navigation (unless a URL hash is present), and relocates keyboard
  * focus to the view's primary `<h1>` after client-side navigation (skipping cold load).
  */
 export const RouteFocusManager: React.FC = () => {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const isFirstRenderRef = useRef(true);
+  const hashRef = useRef(hash);
+  hashRef.current = hash;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -58,6 +61,19 @@ export const RouteFocusManager: React.FC = () => {
     if (isFirstRenderRef.current) {
       isFirstRenderRef.current = false;
       return;
+    }
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function' &&
+      !window.location.hash &&
+      !hashRef.current
+    ) {
+      window.scrollTo({
+        top: 0,
+        left: 0,
+        behavior: 'instant' as ScrollBehavior,
+      });
     }
 
     const focusHeading = () => {

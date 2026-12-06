@@ -1,18 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  BellOff,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Layers,
-  RefreshCw,
-  Search,
-  ShieldAlert,
-  Sparkles,
-} from 'lucide-react';
+import { RefreshCw, Search, Sparkles } from 'lucide-react';
 import type {
-  CatalystType,
   DataProvenance,
   ImpactTag,
   NewsCluster,
@@ -26,11 +15,11 @@ import type {
 import {
   GlassBadge,
   GlassButton,
-  GlassOrb,
   GlassSegmentedPill,
   GlassVessel,
 } from '../../components/glass';
 import { SkeletonBlock } from '../../components/layout/Skeletons';
+import { NewsCard } from '../../components/news/NewsCard';
 import { NewsFeed } from '../../components/news/NewsFeed';
 import {
   onRealtimeNews,
@@ -49,11 +38,7 @@ import {
   uxSurface,
 } from '../../design-system';
 import { apiGet, apiPost } from '../../lib/api';
-import {
-  formatCurrency,
-  formatRelativeSeconds,
-  formatSignedPercent,
-} from '../../lib/format';
+import { formatCurrency, formatRelativeSeconds } from '../../lib/format';
 
 type NewsViewMode = 'radar' | 'stocks';
 type SignalFilter = 'ALL' | 'CRITICAL' | 'HIGH_PLUS' | 'TRACKED_ONLY';
@@ -65,27 +50,6 @@ type CatalystFilter =
   | 'supply_chain'
   | 'macro_shock'
   | 'RAW_FEED';
-
-const CATALYST_LABELS: Record<CatalystType, string> = {
-  executive_conduct: 'Executive Governance',
-  sec_8k_material: 'SEC Form 8-K',
-  earnings_shock: 'Earnings Shock',
-  regulatory_legal: 'Regulatory / Legal',
-  supply_chain: 'Supply Chain',
-  ma_deal: 'M&A Deal',
-  macro_shock: 'Macro Shock',
-  price_anomaly: 'Price / Vol Anomaly',
-  product_launch: 'Product Catalyst',
-  insider_activity: 'Insider Activity',
-  general_news: 'Market News',
-};
-
-const TIME_HORIZON_LABELS: Record<NewsTriageRecord['timeHorizon'], string> = {
-  intraday: 'Immediate Intraday',
-  multi_day: 'Multi-Day Catalyst',
-  structural: 'Long-Term Structural',
-  unknown: 'Developing Horizon',
-};
 
 export const NewsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -1005,231 +969,19 @@ export const NewsPage: React.FC = () => {
             />
           ) : (
             <div className="space-y-3">
-              {filteredTriageItems.map((item) => {
-                const isPending = item.analysisStatus === 'pending';
-                return (
-                  <SurfaceTile
-                    as="article"
-                    key={item.id}
-                    data-testid={`triage-radar-card-${item.id}`}
-                    padding="sm"
-                    border={item.severity === 'CRITICAL' ? 'subtle' : 'hairline'}
-                    className={`p-4 ${
-                      item.severity === 'CRITICAL'
-                        ? 'border-[var(--loss-border)]'
-                        : ''
-                    }`}
-                  >
-                    {/* Top Row: Live AI Analysis Pulse Spinner OR Morphing Intelligence Badges */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {isPending ? (
-                          <div
-                            data-testid={`triage-pending-spinner-${item.id}`}
-                            className={`inline-flex items-center gap-2.5 ${uxSurface({ tier: 'nested', radius: 'pill', tone: 'accent', border: 'subtle' })} px-3 py-1 text-xs font-semibold text-accent`}
-                          >
-                            <GlassOrb
-                              size="xs"
-                              sizePx={24}
-                              loading
-                              loadingLabel="Analyzing with Gemini..."
-                            />
-                            <span>Analyzing with Gemini…</span>
-                          </div>
-                        ) : (
-                          <>
-                            <GlassBadge
-                              size="sm"
-                              variant="severity"
-                              value={item.severity}
-                            />
-                            <GlassBadge
-                              size="sm"
-                              variant="impact"
-                              value={item.impactDirection}
-                            />
-                            <GlassBadge
-                              size="sm"
-                              variant="relevancy"
-                              value={item.relevancyScore}
-                            />
-                            {item.surpriseFactor &&
-                              item.surpriseFactor !== 'unknown' && (
-                                <GlassBadge
-                                  size="sm"
-                                  variant="surprise"
-                                  value={item.surpriseFactor}
-                                />
-                              )}
-                            {item.timeHorizon &&
-                              item.timeHorizon !== 'unknown' && (
-                                <GlassBadge
-                                  size="xs"
-                                  tone="neutral"
-                                  icon={<Clock className="h-3 w-3" />}
-                                >
-                                  {TIME_HORIZON_LABELS[item.timeHorizon]}
-                                </GlassBadge>
-                              )}
-                            <GlassBadge
-                              size="xs"
-                              tone="neutral"
-                              icon={<Layers className="h-3 w-3" />}
-                            >
-                              {item.sourceCount}{' '}
-                              {item.sourceCount === 1 ? 'source' : 'sources'}
-                            </GlassBadge>
-                            <GlassBadge size="xs" tone="accent">
-                              {CATALYST_LABELS[item.catalystType] ??
-                                item.catalystType}
-                            </GlassBadge>
-                          </>
-                        )}
-
-                        {/* Affected Tickers */}
-                        {item.affectedTickers.map((sym) => (
-                          <button
-                            key={sym}
-                            type="button"
-                            onClick={() =>
-                              navigate(`/stock/${encodeURIComponent(sym)}`)
-                            }
-                            className={`coarse-hit-target ${uxRadius('pill')} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-0.5 font-mono text-xs font-bold text-accent hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]`}
-                          >
-                            {sym}
-                          </button>
-                        ))}
-
-                        {/* Matched Entity Knowledge Graph Badges (e.g., Jensen Huang (CEO -> NVDA)) */}
-                        {item.matchedEntities.map((entity) => (
-                          <GlassBadge
-                            key={entity}
-                            size="xs"
-                            variant="entity"
-                            value={entity}
-                          />
-                        ))}
-                      </div>
-
-                      <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-muted">
-                        <span>{item.source}</span>
-                        <span>•</span>
-                        <span>{formatRelativeSeconds(item.createdAt)}</span>
-                        {item.dispatchedToDiscord && (
-                          <GlassBadge size="xs" tone="gain">
-                            Discord Sent
-                          </GlassBadge>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Headline */}
-                    <h3 className="mt-2 text-base font-semibold tracking-tight text-primary">
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 hover:text-accent"
-                      >
-                        <span>{item.headline}</span>
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                      </a>
-                    </h3>
-
-                    {/* Gemini "Why It Matters" Explanation (unboxed editorial callout — max 2 tiers) */}
-                    {item.whyItMatters && (
-                      <div className="mt-2.5 border-s-2 border-[var(--accent)] py-0.5 ps-3 text-xs leading-relaxed text-primary">
-                        <span className="font-semibold text-accent">
-                          Why It Matters:{' '}
-                        </span>
-                        {item.whyItMatters}
-                        {item.marketImpactHypothesis && (
-                          <span className="ms-1.5 text-secondary">
-                            ({item.marketImpactHypothesis})
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Price Context & Interactive Feedback Controls */}
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-secondary">
-                        {item.priceContext && (
-                          <span className="tabular-nums font-mono">
-                            <strong>{item.priceContext.symbol}</strong>:{' '}
-                            {formatCurrency(
-                              item.priceContext.priceUsd,
-                              'USD',
-                            )}{' '}
-                            ({formatCurrency(item.priceContext.priceCad, 'CAD')}
-                            ) •{' '}
-                            {formatSignedPercent(
-                              item.priceContext.dayChangePct,
-                              { withArrow: true },
-                            )}
-                            {typeof item.priceContext.delta15mPct ===
-                              'number' && (
-                              <span className="ms-1 text-warn-text">
-                                (15m:{' '}
-                                {formatSignedPercent(
-                                  item.priceContext.delta15mPct,
-                                  { withArrow: true },
-                                )}
-                                )
-                              </span>
-                            )}
-                          </span>
-                        )}
-                        {item.modelUsed && (
-                          <span className="font-mono text-xs tabular-nums text-muted">
-                            AI: {item.modelUsed} •{' '}
-                            {Math.round(item.confidence * 100)}% sure
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <GlassButton
-                          size="xs"
-                          variant="subtle"
-                          active={item.userFeedback === 'useful'}
-                          activeTone="gain"
-                          leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                          onClick={() =>
-                            void handleTriageFeedback(item.id, 'useful')
-                          }
-                        >
-                          Useful
-                        </GlassButton>
-                        <GlassButton
-                          size="xs"
-                          variant="subtle"
-                          active={item.userFeedback === 'muted'}
-                          activeTone="warn"
-                          leftIcon={<BellOff className="h-3.5 w-3.5" />}
-                          onClick={() =>
-                            void handleTriageFeedback(item.id, 'mute_6h')
-                          }
-                        >
-                          Mute Story 6h
-                        </GlassButton>
-                        <GlassButton
-                          size="xs"
-                          variant="subtle"
-                          active={item.userFeedback === 'false_alarm'}
-                          activeTone="loss"
-                          leftIcon={<ShieldAlert className="h-3.5 w-3.5" />}
-                          onClick={() =>
-                            void handleTriageFeedback(item.id, 'false_alarm')
-                          }
-                        >
-                          False Alarm — Train Filter
-                        </GlassButton>
-                      </div>
-                    </div>
-                  </SurfaceTile>
-                );
-              })}
+              {filteredTriageItems.map((item) => (
+                <NewsCard
+                  key={item.id}
+                  triage={item}
+                  testIdPrefix="triage-radar-card"
+                  onSelectTicker={(sym) =>
+                    navigate(`/stock/${encodeURIComponent(sym)}`)
+                  }
+                  onFeedback={(triageId, action) => {
+                    void handleTriageFeedback(triageId, action);
+                  }}
+                />
+              ))}
             </div>
           )}
         </GlassVessel>

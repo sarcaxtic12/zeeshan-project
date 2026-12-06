@@ -29,6 +29,10 @@ export {
 } from './AppPillSegmentedControl';
 export { AppPillTabs, type AppPillTabsProps } from './AppPillTabs';
 export {
+  ScrollablePillShell,
+  type ScrollablePillShellProps,
+} from './ScrollablePillShell';
+export {
   AppFloatingToolbar,
   type AppFloatingToolbarProps,
 } from './AppFloatingToolbar';

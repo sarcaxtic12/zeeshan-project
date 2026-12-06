@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { cn } from './cn';
 import type { AppSegmentOption } from './AppPillSegmentedControl';
+import { ScrollablePillShell } from './ScrollablePillShell';
 import {
   SlidingPillTrack,
   useSlidingPillIndicatorReady,
@@ -55,14 +56,15 @@ function TabItems<T extends string>({
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             disabled={opt.disabled}
+            title={opt.title}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
-              'coarse-hit-target relative z-10 inline-flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap',
+              'coarse-hit-target relative z-10 inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold whitespace-nowrap',
               uxRadius('pill'),
               uxMotion('fast'),
               paddingSize,
-              fullWidth && 'flex-1',
+              fullWidth && 'min-w-0 flex-1 shrink',
               active
                 ? indicatorReady
                   ? 'text-[var(--text-primary)]'
@@ -76,7 +78,7 @@ function TabItems<T extends string>({
                 {opt.icon}
               </span>
             )}
-            <span>{opt.label}</span>
+            <span className={cn(fullWidth && 'truncate')}>{opt.label}</span>
             {opt.count !== undefined && (
               <span
                 className={cn(
@@ -138,32 +140,39 @@ export function AppPillTabs<T extends string = string>({
   };
 
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      data-testid={dataTestId}
-      className={cn(
-        'relative inline-flex border border-[var(--hairline-border)] bg-[var(--surface-low)] p-1',
-        uxRadius('pill'),
-        fullWidth && 'w-full',
-        className
-      )}
+    <ScrollablePillShell
+      activeValue={value}
+      fullWidth={fullWidth}
+      className={className}
     >
-      <SlidingPillTrack
-        activeId={value}
-        indicatorClassName="bg-[var(--surface-lowest)]"
-        className={cn('inline-flex items-center gap-0.5', fullWidth && 'w-full')}
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        data-testid={dataTestId}
+        className={cn(
+          'inline-flex items-center',
+          fullWidth ? 'w-full min-w-0' : 'shrink-0'
+        )}
       >
-        <TabItems
-          options={options}
-          value={value}
-          onChange={onChange}
-          size={size}
-          fullWidth={fullWidth}
-          tabRefs={tabRefs}
-          handleKeyDown={handleKeyDown}
-        />
-      </SlidingPillTrack>
-    </div>
+        <SlidingPillTrack
+          activeId={value}
+          indicatorClassName="bg-[var(--surface-lowest)]"
+          className={cn(
+            'inline-flex items-center gap-0.5',
+            fullWidth && 'w-full min-w-0'
+          )}
+        >
+          <TabItems
+            options={options}
+            value={value}
+            onChange={onChange}
+            size={size}
+            fullWidth={fullWidth}
+            tabRefs={tabRefs}
+            handleKeyDown={handleKeyDown}
+          />
+        </SlidingPillTrack>
+      </div>
+    </ScrollablePillShell>
   );
 }

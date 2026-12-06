@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { cn } from './cn';
+import { ScrollablePillShell } from './ScrollablePillShell';
 import {
   SlidingPillTrack,
   useSlidingPillIndicatorReady,
@@ -123,15 +124,6 @@ export function AppPillSegmentedControl<T extends string = string>({
     .map((opt, idx) => (!opt.disabled ? idx : -1))
     .filter((idx) => idx >= 0);
 
-  useEffect(() => {
-    const activeIdx = options.findIndex((opt) => opt.value === value);
-    if (activeIdx < 0) return;
-    const activeEl = itemRefs.current[activeIdx];
-    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-      activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-    }
-  }, [value, options]);
-
   const moveFocus = (nextIdx: number) => {
     const opt = options[nextIdx];
     if (!opt || opt.disabled) return;
@@ -161,21 +153,18 @@ export function AppPillSegmentedControl<T extends string = string>({
   };
 
   return (
-    <div
-      className={cn(
-        'max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-        fullWidth ? 'w-full' : 'inline-flex',
-        className
-      )}
+    <ScrollablePillShell
+      activeValue={value}
+      fullWidth={fullWidth}
+      className={className}
     >
       <div
         role="radiogroup"
         aria-label={ariaLabel}
         data-testid={dataTestId}
         className={cn(
-          'relative inline-flex border border-[var(--hairline-border)] bg-[var(--surface-low)] p-1',
-          uxRadius('pill'),
-          fullWidth ? 'w-full max-w-full' : 'shrink-0'
+          'inline-flex items-center',
+          fullWidth ? 'w-full min-w-0' : 'shrink-0'
         )}
       >
         <SlidingPillTrack
@@ -197,6 +186,6 @@ export function AppPillSegmentedControl<T extends string = string>({
           />
         </SlidingPillTrack>
       </div>
-    </div>
+    </ScrollablePillShell>
   );
 }

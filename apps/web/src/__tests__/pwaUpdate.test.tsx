@@ -13,7 +13,10 @@ import { UpdatePromptModal } from '../components/layout/UpdatePromptModal';
 import {
   PWA_UPDATED_TO_KEY,
   SNOOZE_DURATION_MS,
+  SW_ACTIVATE_TIMEOUT_MS,
+  buildCacheBustUrl,
   clearWorkboxPrecaches,
+  purgeAllPwaCaches,
   usePwaUpdate,
   type PwaUpdateState,
   type RegisterSwFn,
@@ -442,7 +445,7 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
     expect(screen.getByTestId('update-prompt-modal')).toBeTruthy();
   });
 
-  it('clears only workbox precaches, preserves localStorage, calls updateSW(true) or reloadFn on "Update Now", and shows post-reload toast', async () => {
+  it('purges all CacheStorage buckets, preserves localStorage, calls updateSW(true) with fallback guard on "Update Now", and shows post-reload toast', async () => {
     const deleteMock = vi.fn().mockResolvedValue(true);
     const cacheStorage = {
       keys: vi
@@ -450,6 +453,7 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
         .mockResolvedValue([
           'workbox-precache-v2-https://meridian.local/',
           'meridian-v2-api-cache',
+          'vite-chunk-runtime-cache',
         ]),
       delete: deleteMock,
     } as unknown as CacheStorage;
@@ -499,15 +503,25 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('update-now-btn'));
       await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
     });
 
-    expect(deleteMock).toHaveBeenCalledTimes(1);
+    expect(deleteMock).toHaveBeenCalledTimes(3);
     expect(deleteMock).toHaveBeenCalledWith(
       'workbox-precache-v2-https://meridian.local/',
     );
+    expect(deleteMock).toHaveBeenCalledWith('meridian-v2-api-cache');
+    expect(deleteMock).toHaveBeenCalledWith('vite-chunk-runtime-cache');
     expect(localStorage.getItem('meridian:theme')).toBe('daylight');
     expect(sessionStorage.getItem(PWA_UPDATED_TO_KEY)).toBe('2.4.0');
     expect(updateSwMock).toHaveBeenCalledWith(true);
+
+    // If waiting worker activation does not reload within 1500ms, fallback guard triggers reloadFn
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SW_ACTIVATE_TIMEOUT_MS);
+    });
+    expect(reloadFn).toHaveBeenCalledTimes(1);
 
     unmount();
 
@@ -542,7 +556,7 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
     expect(sessionStorage.getItem(PWA_UPDATED_TO_KEY)).toBeNull();
   });
 
-  it('clearWorkboxPrecaches only deletes caches matching workbox-precache', async () => {
+  it('purgeAllPwaCaches and clearWorkboxPrecaches alias delete every CacheStorage bucket (precache + runtime)', async () => {
     const deleteMock = vi.fn().mockResolvedValue(true);
     const cacheStorage = {
       keys: vi
@@ -551,14 +565,161 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
           'workbox-precache-v2-a',
           'WORKBOX-PRECACHE-v2-b',
           'meridian-v2-api-cache',
+          'meridian-runtime-chunks',
         ]),
       delete: deleteMock,
     } as unknown as CacheStorage;
 
-    const deletedCount = await clearWorkboxPrecaches(cacheStorage);
-    expect(deletedCount).toBe(2);
+    const purgedCount = await purgeAllPwaCaches(cacheStorage);
+    expect(purgedCount).toBe(4);
     expect(deleteMock).toHaveBeenCalledWith('workbox-precache-v2-a');
     expect(deleteMock).toHaveBeenCalledWith('WORKBOX-PRECACHE-v2-b');
-    expect(deleteMock).not.toHaveBeenCalledWith('meridian-v2-api-cache');
+    expect(deleteMock).toHaveBeenCalledWith('meridian-v2-api-cache');
+    expect(deleteMock).toHaveBeenCalledWith('meridian-runtime-chunks');
+
+    deleteMock.mockClear();
+    const aliasCount = await clearWorkboxPrecaches(cacheStorage);
+    expect(aliasCount).toBe(4);
+    expect(deleteMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('unregisters stale Service Workers and triggers reload when /api/release detects a newer version without a waiting SW', async () => {
+    const deleteMock = vi.fn().mockResolvedValue(true);
+    const cacheStorage = {
+      keys: vi
+        .fn()
+        .mockResolvedValue([
+          'workbox-precache-v2-stale',
+          'meridian-v2-api-cache',
+        ]),
+      delete: deleteMock,
+    } as unknown as CacheStorage;
+
+    const regUpdateMock = vi.fn().mockResolvedValue(undefined);
+    const unregisterOne = vi.fn().mockResolvedValue(true);
+    const unregisterTwo = vi.fn().mockResolvedValue(true);
+    const activeRegistration = {
+      update: regUpdateMock,
+      unregister: unregisterOne,
+    } as unknown as ServiceWorkerRegistration;
+    const staleRegistration = {
+      update: vi.fn().mockResolvedValue(undefined),
+      unregister: unregisterTwo,
+    } as unknown as ServiceWorkerRegistration;
+
+    const getRegistrationsMock = vi
+      .fn()
+      .mockResolvedValue([activeRegistration, staleRegistration]);
+
+    const updateSwMock = vi.fn().mockResolvedValue(undefined);
+    const registerSwFn: RegisterSwFn = (opts) => {
+      opts?.onRegisteredSW?.('/sw.js', activeRegistration);
+      return updateSwMock;
+    };
+
+    const releaseInfo = makeReleaseInfo({
+      currentServerVersion: '2.5.0',
+      releaseType: 'minor',
+      latestRelease: makeReleaseEntry({ version: '2.5.0' }),
+    });
+    const fetchFn = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(releaseInfo), { status: 200 }),
+    );
+    const reloadFn = vi.fn();
+
+    render(
+      <HookHarness
+        options={{
+          registerSwFn,
+          fetchFn: fetchFn as unknown as typeof fetch,
+          cacheStorage,
+          serviceWorker: { getRegistrations: getRegistrationsMock },
+          reloadFn,
+          currentVersion: '2.4.0',
+        }}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // onNeedRefresh never fired (common on Firefox Android); clicking Update Now must purge caches,
+    // check registration.update(), unregister stale SWs, and trigger reloadFn
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('update-now-btn'));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(deleteMock).toHaveBeenCalledTimes(2);
+    expect(regUpdateMock).toHaveBeenCalled();
+    expect(updateSwMock).not.toHaveBeenCalled();
+    expect(getRegistrationsMock).toHaveBeenCalledTimes(1);
+    expect(unregisterOne).toHaveBeenCalledTimes(1);
+    expect(unregisterTwo).toHaveBeenCalledTimes(1);
+    expect(reloadFn).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(PWA_UPDATED_TO_KEY)).toBe('2.5.0');
+  });
+
+  it('strips transient _v cache-bust query param on boot via history.replaceState while preserving path, params, and hash', async () => {
+    const initialHref = window.location.href;
+    window.history.replaceState(
+      { fromTest: true },
+      '',
+      '/settings?tab=admin&_v=2.5.0#logs',
+    );
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+    const fetchFn = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify(
+          makeReleaseInfo({
+            currentServerVersion: '2.5.0',
+            latestRelease: makeReleaseEntry({ version: '2.5.0' }),
+          }),
+        ),
+        { status: 200 },
+      ),
+    );
+
+    render(
+      <HookHarness
+        options={{
+          registerSwFn: () => vi.fn().mockResolvedValue(undefined),
+          fetchFn: fetchFn as unknown as typeof fetch,
+          currentVersion: '2.5.0',
+        }}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(replaceStateSpy).toHaveBeenCalledWith(
+      { fromTest: true },
+      '',
+      '/settings?tab=admin#logs',
+    );
+    expect(window.location.pathname).toBe('/settings');
+    expect(window.location.search).toBe('?tab=admin');
+    expect(window.location.hash).toBe('#logs');
+
+    // Verify buildCacheBustUrl appends _v while preserving existing path, query, and hash
+    expect(
+      buildCacheBustUrl('https://meridian.local/settings?tab=admin#logs', '2.6.0'),
+    ).toBe('https://meridian.local/settings?tab=admin&_v=2.6.0#logs');
+
+    // Restore original URL for subsequent tests
+    const restored = new URL(initialHref);
+    window.history.replaceState(
+      null,
+      '',
+      `${restored.pathname}${restored.search}${restored.hash}`,
+    );
   });
 });

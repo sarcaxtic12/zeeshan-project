@@ -71,9 +71,9 @@ const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 function toneForUserStatus(status: UserStatus): GlassBadgeTone {
-  if (status === 'approved') return 'gain';
   if (status === 'pending') return 'warn';
-  return 'loss';
+  if (status === 'suspended') return 'loss';
+  return 'neutral';
 }
 
 function toneForEventType(eventType: ActivityEventType | string): GlassBadgeTone {
@@ -409,7 +409,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
         data-testid="admin-stat-pills"
         className="grid grid-cols-2 gap-3 sm:grid-cols-4"
       >
-        <div className="flex items-center justify-between rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
+        <div className="flex items-center justify-between rounded-full border border-[var(--hairline-border)] bg-[var(--surface-default)] px-4 py-2.5">
           <span className="text-xs font-medium text-[var(--text-secondary)]">
             Total Users
           </span>
@@ -421,37 +421,42 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
           </span>
         </div>
 
-        <div className="flex items-center justify-between rounded-full border border-[var(--warn-border)] bg-[var(--warn-soft)] px-4 py-2.5">
-          <span className="text-xs font-medium text-[var(--warn-text)]">
+        <div className="flex items-center justify-between rounded-full border border-[var(--hairline-border)] bg-[var(--surface-default)] px-4 py-2.5">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
             Pending
           </span>
           <span
             data-testid="stat-pending-users"
-            className="tabular-nums font-mono text-sm font-bold text-[var(--warn-text)]"
+            className={cn(
+              'tabular-nums font-mono text-sm font-bold',
+              stats.pending > 0
+                ? 'text-[var(--warn-text)]'
+                : 'text-[var(--text-primary)]',
+            )}
           >
             {stats.pending} / {maxPendingUsers}
           </span>
         </div>
 
-        <div className="flex items-center justify-between rounded-full border border-[var(--gain-border)] bg-[var(--gain-soft)] px-4 py-2.5">
-          <span className="text-xs font-medium text-[var(--gain-text)]">
+        <div className="flex items-center justify-between rounded-full border border-[var(--hairline-border)] bg-[var(--surface-default)] px-4 py-2.5">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
             Approved
           </span>
           <span
             data-testid="stat-approved-users"
-            className="tabular-nums font-mono text-sm font-bold text-[var(--gain-text)]"
+            className="tabular-nums font-mono text-sm font-bold text-[var(--text-primary)]"
           >
             {stats.approved}
           </span>
         </div>
 
-        <div className="flex items-center justify-between rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
+        <div className="flex items-center justify-between rounded-full border border-[var(--hairline-border)] bg-[var(--surface-default)] px-4 py-2.5">
           <span className="text-xs font-medium text-[var(--text-secondary)]">
             Active Sessions
           </span>
           <span
             data-testid="stat-active-sessions"
-            className="tabular-nums font-mono text-sm font-bold text-[var(--accent)]"
+            className="tabular-nums font-mono text-sm font-bold text-[var(--text-primary)]"
           >
             {stats.activeSessions}
           </span>
@@ -621,7 +626,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                         <GlassBadge
                           size="xs"
                           tone={toneForUserStatus(entry.status)}
-                          dot
+                          dot={entry.status !== 'approved'}
                         >
                           {entry.status}
                         </GlassBadge>
@@ -665,7 +670,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                       {entry.status !== 'suspended' && (
                         <GlassButton
                           size="xs"
-                          variant="warn"
+                          variant="subtle"
                           disabled={isSelf || isBusy}
                           title={
                             isSelf
@@ -722,7 +727,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                       ) : (
                         <GlassButton
                           size="xs"
-                          variant="loss"
+                          variant="subtle"
                           disabled={isSelf || isBusy}
                           title={
                             isSelf

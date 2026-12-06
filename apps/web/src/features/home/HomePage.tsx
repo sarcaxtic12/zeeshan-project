@@ -875,7 +875,10 @@ export const HomePage: React.FC = () => {
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
                   Session Leaders
                 </h2>
-                <TrendingUp className="h-4 w-4 text-gain-text" aria-hidden="true" />
+                <TrendingUp
+                  className="h-4 w-4 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
               </div>
             }
           >
@@ -906,9 +909,18 @@ export const HomePage: React.FC = () => {
                       )}
                     </span>
                   </div>
-                  <GlassBadge size="xs" tone="gain">
+                  <span
+                    className={cn(
+                      'shrink-0 font-mono text-xs font-semibold tabular-nums',
+                      g.changePct > 0
+                        ? 'text-[var(--gain-text)]'
+                        : g.changePct < 0
+                          ? 'text-[var(--loss-text)]'
+                          : 'text-[var(--text-secondary)]',
+                    )}
+                  >
                     {formatSignedPercent(g.changePct, { withArrow: true })}
-                  </GlassBadge>
+                  </span>
                 </SurfaceTile>
               ))}
             </div>
@@ -921,7 +933,10 @@ export const HomePage: React.FC = () => {
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
                   Session Laggards
                 </h2>
-                <TrendingDown className="h-4 w-4 text-loss-text" aria-hidden="true" />
+                <TrendingDown
+                  className="h-4 w-4 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
               </div>
             }
           >
@@ -952,9 +967,18 @@ export const HomePage: React.FC = () => {
                       )}
                     </span>
                   </div>
-                  <GlassBadge size="xs" tone="loss">
+                  <span
+                    className={cn(
+                      'shrink-0 font-mono text-xs font-semibold tabular-nums',
+                      l.changePct > 0
+                        ? 'text-[var(--gain-text)]'
+                        : l.changePct < 0
+                          ? 'text-[var(--loss-text)]'
+                          : 'text-[var(--text-secondary)]',
+                    )}
+                  >
                     {formatSignedPercent(l.changePct, { withArrow: true })}
-                  </GlassBadge>
+                  </span>
                 </SurfaceTile>
               ))}
             </div>

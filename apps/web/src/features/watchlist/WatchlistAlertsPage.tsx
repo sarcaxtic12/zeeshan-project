@@ -586,9 +586,9 @@ export const WatchlistAlertsPage: React.FC = () => {
                 Enter any US or Canadian (.TO) ticker — prices &amp; news start
                 tracking automatically
               </span>
-              <GlassBadge size="sm" tone="accent">
-                Live Alerts Active
-              </GlassBadge>
+              <span className="text-xs text-[var(--text-muted)]">
+                · Live alerts active
+              </span>
             </div>
           </div>
         }
