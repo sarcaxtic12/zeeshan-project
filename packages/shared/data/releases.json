@@ -1,7 +1,25 @@
 {
-  "latestVersion": "4.2.1",
+  "latestVersion": "4.3.0",
   "minSupportedVersion": "4.0.0",
   "releases": [
+    {
+      "version": "4.3.0",
+      "tag": "v4.3.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-06T22:44:21.932Z",
+      "buildSha": "e883ee7",
+      "forceUpdate": false,
+      "summary": "pixel-lock nav alignment, fix descender clipping, add elevation depth tokens, and fast-scroll circle-collapse mobile dock",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "pixel-lock nav alignment, fix descender clipping, add elevation depth tokens, and fast-scroll circle-collapse mobile dock"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "markdown": "### What's New\n- pixel-lock nav alignment, fix descender clipping, add elevation depth tokens, and fast-scroll circle-collapse mobile dock"
+    },
     {
       "version": "4.2.1",
       "tag": "v4.2.1",
