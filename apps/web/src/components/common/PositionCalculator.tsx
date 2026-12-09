@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator } from 'lucide-react';
-import { convertUsdToCad, type CurrencyCode } from '@meridian/shared';
+import {
+  tryConvertCadToUsd,
+  tryConvertUsdToCad,
+  type CurrencyCode,
+} from '@meridian/shared';
 import {
   AppPillButton,
   AppPillSegmentedControl,
@@ -13,7 +17,7 @@ import { formatCurrency } from '../../lib/format';
 export interface PositionCalculatorProps {
   symbol: string;
   priceUsd: number;
-  fxRate: number;
+  fxRate: number | null | undefined;
   primaryCurrency?: CurrencyCode;
   className?: string;
 }
@@ -36,30 +40,42 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
     setAmountCurrency(primaryCurrency);
   }, [primaryCurrency]);
 
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1.38;
+  const validFx =
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : null;
   const safePriceUsd =
     Number.isFinite(priceUsd) && priceUsd > 0 ? priceUsd : 0;
 
-  const computed = useMemo(() => {
+  const computed = useMemo<{
+    shares: number | null;
+    totalUsd: number | null;
+    totalCad: number | null;
+  }>(() => {
     const parsed = Number.parseFloat(rawInput);
     const val = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 
     if (safePriceUsd <= 0) {
-      return { shares: 0, totalUsd: 0, totalCad: 0 };
+      return { shares: 0, totalUsd: 0, totalCad: validFx ? 0 : null };
     }
 
     if (mode === 'shares') {
       const totalUsd = val * safePriceUsd;
-      const totalCad = convertUsdToCad(totalUsd, safeFx);
+      const totalCad = tryConvertUsdToCad(totalUsd, validFx);
       return { shares: val, totalUsd, totalCad };
     }
 
-    const totalUsd = amountCurrency === 'CAD' ? val / safeFx : val;
-    const totalCad =
-      amountCurrency === 'CAD' ? val : convertUsdToCad(totalUsd, safeFx);
+    if (amountCurrency === 'CAD') {
+      const totalUsd = tryConvertCadToUsd(val, validFx);
+      const shares = totalUsd !== null ? totalUsd / safePriceUsd : null;
+      return { shares, totalUsd, totalCad: val };
+    }
+
+    const totalUsd = val;
+    const totalCad = tryConvertUsdToCad(totalUsd, validFx);
     const shares = totalUsd / safePriceUsd;
     return { shares, totalUsd, totalCad };
-  }, [rawInput, mode, amountCurrency, safePriceUsd, safeFx]);
+  }, [rawInput, mode, amountCurrency, safePriceUsd, validFx]);
 
   const presets =
     mode === 'shares'
@@ -67,11 +83,13 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
       : ['500', '1000', '5000', '10000'];
 
   const shareDisplay =
-    computed.shares === 0
-      ? '0'
-      : Number.isInteger(computed.shares)
-        ? computed.shares.toLocaleString('en-US')
-        : computed.shares.toFixed(4);
+    computed.shares === null
+      ? '—'
+      : computed.shares === 0
+        ? '0'
+        : Number.isInteger(computed.shares)
+          ? computed.shares.toLocaleString('en-US')
+          : computed.shares.toFixed(4);
 
   return (
     <GlassVessel

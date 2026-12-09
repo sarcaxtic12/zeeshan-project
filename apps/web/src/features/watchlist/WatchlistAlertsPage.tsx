@@ -67,7 +67,11 @@ import {
   uxSurface,
 } from '../../design-system';
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api';
-import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
+import {
+  computeDaysUntil,
+  formatDateShort,
+  formatRelativeSeconds,
+} from '../../lib/format';
 
 const RULE_TYPE_LABELS: Record<string, string> = {
   price_above: 'Price crosses above (USD)',
@@ -85,16 +89,10 @@ const NEEDS_THRESHOLD = new Set<string>([
   'pct_move',
 ]);
 
-function computeDaysUntil(dateStr: string): number {
-  const target = Date.parse(`${dateStr}T13:30:00Z`);
-  if (!Number.isFinite(target)) return 0;
-  return Math.max(0, Math.ceil((target - Date.now()) / 86_400_000));
-}
-
 interface SortableWatchRowProps {
   item: WatchlistItem;
   quote?: Quote;
-  fxRate: number;
+  fxRate: number | null;
   primaryCurrency: CurrencyCode;
   flashDirection?: 'up' | 'down' | null;
   onOpenTicker: (symbol: string) => void;
@@ -679,23 +677,24 @@ export const WatchlistAlertsPage: React.FC = () => {
                   strategy={verticalListSortingStrategy}
                 >
                   <div>
-                    {items.map((item) => (
-                      <SortableWatchRow
-                        key={item.symbol}
-                        item={item}
-                        quote={quotesBySymbol[item.symbol.toUpperCase()]}
-                        fxRate={fx.rate}
-                        primaryCurrency={primaryCurrency}
-                        flashDirection={
-                          flashBySymbol[item.symbol.toUpperCase()] ?? null
-                        }
-                        onOpenTicker={(sym) =>
-                          navigate(`/stock/${encodeURIComponent(sym)}`)
-                        }
-                        onRemove={handleRemoveSymbol}
-                        onChangeSensitivity={handleChangeSensitivity}
-                      />
-                    ))}
+                    {items.map((item) => {
+                      const key = normalizeTickerSymbol(item.symbol);
+                      return (
+                        <SortableWatchRow
+                          key={item.symbol}
+                          item={item}
+                          quote={quotesBySymbol[key]}
+                          fxRate={fx.rate}
+                          primaryCurrency={primaryCurrency}
+                          flashDirection={flashBySymbol[key] ?? null}
+                          onOpenTicker={(sym) =>
+                            navigate(`/stock/${encodeURIComponent(sym)}`)
+                          }
+                          onRemove={handleRemoveSymbol}
+                          onChangeSensitivity={handleChangeSensitivity}
+                        />
+                      );
+                    })}
                   </div>
                 </SortableContext>
               </DndContext>

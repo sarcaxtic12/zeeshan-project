@@ -349,15 +349,23 @@ export function squarifyTreemap<T>(
 export function formatAxisMoney(
   amountUsd: number,
   currency: CurrencyCode,
-  fxRate: number,
+  fxRate: number | null | undefined,
 ): string {
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1;
-  const converted = currency === 'CAD' ? amountUsd * safeFx : amountUsd;
-  if (!Number.isFinite(converted)) {
-    return formatCurrency(0, currency);
+  if (!Number.isFinite(amountUsd)) {
+    return '—';
   }
-  const abs = Math.abs(converted);
-  return formatCurrency(converted, currency, {
+  if (currency === 'CAD') {
+    if (typeof fxRate !== 'number' || !Number.isFinite(fxRate) || fxRate <= 0) {
+      return '—';
+    }
+    const converted = amountUsd * fxRate;
+    const abs = Math.abs(converted);
+    return formatCurrency(converted, 'CAD', {
+      decimals: abs >= 1000 ? 0 : abs >= 100 ? 1 : 2,
+    });
+  }
+  const abs = Math.abs(amountUsd);
+  return formatCurrency(amountUsd, 'USD', {
     decimals: abs >= 1000 ? 0 : abs >= 100 ? 1 : 2,
   });
 }

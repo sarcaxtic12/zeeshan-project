@@ -2,10 +2,12 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from 'react';
 import {
   getMarketStatus,
+  normalizeTickerSymbol,
   type AlertEvent,
   type FxRate,
   type GeminiQuotaStatus,
@@ -41,7 +43,6 @@ export interface LiveMarketStoreState {
   liveTriageItems: NewsTriageRecord[];
   recentAnomalies: PriceAnomalyEvent[];
   lastUpdatedAt: number | null;
-  nowMs: number;
   isConnected: boolean;
   connectionMode: 'ws' | 'sse' | 'polling' | 'offline';
   pendingNewsCount: number;
@@ -52,31 +53,34 @@ const DEFAULT_FX: FxRate = {
   pair: 'USD/CAD',
   base: 'USD',
   quote: 'CAD',
-  rate: 1.3842,
-  updatedAt: new Date().toISOString(),
-  asOf: new Date().toISOString(),
-  provenance: 'cached',
-  source: 'cached',
+  rate: null,
+  updatedAt: '',
+  asOf: '',
+  provenance: 'unavailable',
+  source: 'unavailable',
   isStale: true,
 };
 
-let storeState: LiveMarketStoreState = {
-  quotesBySymbol: {},
-  flashBySymbol: {},
-  fx: DEFAULT_FX,
-  macroQuotes: [],
-  marketStatus: getMarketStatus(new Date()),
-  quotaStatus: null,
-  serverHealthSummary: null,
-  liveTriageItems: [],
-  recentAnomalies: [],
-  lastUpdatedAt: null,
-  nowMs: Date.now(),
-  isConnected: false,
-  connectionMode: 'polling',
-  pendingNewsCount: 0,
-  pendingNewsTickers: [],
-};
+function createInitialStoreState(): LiveMarketStoreState {
+  return {
+    quotesBySymbol: {},
+    flashBySymbol: {},
+    fx: DEFAULT_FX,
+    macroQuotes: [],
+    marketStatus: getMarketStatus(new Date()),
+    quotaStatus: null,
+    serverHealthSummary: null,
+    liveTriageItems: [],
+    recentAnomalies: [],
+    lastUpdatedAt: null,
+    isConnected: false,
+    connectionMode: 'polling',
+    pendingNewsCount: 0,
+    pendingNewsTickers: [],
+  };
+}
+
+let storeState: LiveMarketStoreState = createInitialStoreState();
 
 const listeners = new Set<() => void>();
 const alertListeners = new Set<(alert: AlertEvent) => void>();
@@ -183,7 +187,8 @@ function applyQuotesUpdate(incoming: Quote[]): void {
   let latestTs = storeState.lastUpdatedAt ?? 0;
 
   for (const q of incoming) {
-    const key = q.symbol.toUpperCase();
+    const key = normalizeTickerSymbol(q.symbol);
+    if (!key) continue;
     const prev = nextQuotes[key];
     if (prev && Number.isFinite(prev.priceUsd) && Number.isFinite(q.priceUsd)) {
       if (q.priceUsd > prev.priceUsd + 1e-6) {
@@ -207,7 +212,6 @@ function applyQuotesUpdate(incoming: Quote[]): void {
     quotesBySymbol: nextQuotes,
     flashBySymbol: nextFlash,
     lastUpdatedAt: latestTs || now,
-    nowMs: now,
   };
   emit();
 }
@@ -244,7 +248,6 @@ function upsertLiveTriageItem(record: NewsTriageRecord): void {
     ...storeState,
     liveTriageItems: nextList.slice(0, 60),
     lastUpdatedAt: now,
-    nowMs: now,
   };
   emit();
 }
@@ -276,7 +279,6 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
         ...storeState,
         fx: msg.data,
         lastUpdatedAt: now,
-        nowMs: now,
       };
       emit();
       break;
@@ -287,7 +289,6 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
         ...storeState,
         fx: msg.fx,
         lastUpdatedAt: now,
-        nowMs: now,
       };
       emit();
       break;
@@ -298,7 +299,6 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
         ...storeState,
         macroQuotes: msg.data,
         lastUpdatedAt: now,
-        nowMs: now,
       };
       emit();
       break;
@@ -352,7 +352,6 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
         ...storeState,
         recentAnomalies: [msg.data, ...storeState.recentAnomalies].slice(0, 25),
         lastUpdatedAt: now,
-        nowMs: now,
       };
       emit();
       for (const listener of anomalyListeners) {
@@ -400,14 +399,28 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
   }
 }
 
-let wsInstance: WebSocket | null = null;
+interface WsLike {
+  readyState: number;
+  send: (data: string) => void;
+  close: () => void;
+}
+
+const WS_OPEN_STATE = 1;
+const TERMINAL_WS_CLOSE_CODES = new Set<number>([1008, 4001, 4003, 4401, 4403]);
+
+let wsInstance: WsLike | null = null;
 let sseInstance: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
-let statusTickTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
 let activeSubscribers = 0;
-const subscribedSymbols = new Set<string>();
+const subscribedSymbolCounts = new Map<string, number>();
+
+function computeReconnectDelayMs(attempt: number): number {
+  const base = Math.min(30_000, 1500 * Math.pow(2, attempt));
+  const jitterFactor = 0.75 + Math.random() * 0.5;
+  return Math.round(base * jitterFactor);
+}
 
 async function fetchInitialQuota(): Promise<void> {
   if (typeof window === 'undefined' || import.meta.env?.VITEST) return;
@@ -445,7 +458,6 @@ async function fetchInitialQuotesAndFx(): Promise<void> {
         fx: res.fx,
         ...(res.marketStatus ? { marketStatus: res.marketStatus } : {}),
         lastUpdatedAt: now,
-        nowMs: now,
       };
       emit();
     }
@@ -454,18 +466,54 @@ async function fetchInitialQuotesAndFx(): Promise<void> {
   }
 }
 
-function sendWsSubscriptions(): void {
+function sendWsMessage(
+  type: 'subscribe' | 'unsubscribe',
+  symbols: string[],
+): void {
   if (
-    wsInstance &&
-    wsInstance.readyState === WebSocket.OPEN &&
-    subscribedSymbols.size > 0
+    symbols.length === 0 ||
+    !wsInstance ||
+    wsInstance.readyState !== WS_OPEN_STATE
   ) {
-    wsInstance.send(
-      JSON.stringify({
-        type: 'subscribe',
-        symbols: Array.from(subscribedSymbols),
-      }),
-    );
+    return;
+  }
+  wsInstance.send(JSON.stringify({ type, symbols }));
+}
+
+function sendAllWsSubscriptions(): void {
+  if (subscribedSymbolCounts.size === 0) return;
+  sendWsMessage('subscribe', Array.from(subscribedSymbolCounts.keys()));
+}
+
+function retainWsSymbols(symbols: string[]): void {
+  const newlyAdded: string[] = [];
+  for (const sym of symbols) {
+    const prev = subscribedSymbolCounts.get(sym) ?? 0;
+    subscribedSymbolCounts.set(sym, prev + 1);
+    if (prev === 0) {
+      newlyAdded.push(sym);
+    }
+  }
+  if (newlyAdded.length > 0) {
+    sendWsMessage('subscribe', newlyAdded);
+  }
+}
+
+function releaseWsSymbols(symbols: string[]): void {
+  const removed: string[] = [];
+  for (const sym of symbols) {
+    const prev = subscribedSymbolCounts.get(sym) ?? 0;
+    if (prev <= 1) {
+      if (prev === 1) {
+        subscribedSymbolCounts.delete(sym);
+        removed.push(sym);
+      }
+    } else {
+      subscribedSymbolCounts.set(sym, prev - 1);
+    }
+  }
+  if (removed.length > 0) {
+    sendWsMessage('unsubscribe', removed);
   }
 }
 
@@ -533,7 +581,7 @@ function connectRealtime(): void {
         connectionMode: 'ws',
       };
       emit();
-      sendWsSubscriptions();
+      sendAllWsSubscriptions();
     };
 
     ws.onmessage = (evt) => {
@@ -545,7 +593,7 @@ function connectRealtime(): void {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (wsInstance === ws) wsInstance = null;
       storeState = {
         ...storeState,
@@ -554,9 +602,13 @@ function connectRealtime(): void {
       };
       emit();
 
+      if (TERMINAL_WS_CLOSE_CODES.has(event.code)) {
+        return;
+      }
+
       if (activeSubscribers > 0) {
         connectSseFallback();
-        const delay = Math.min(30_000, 1500 * Math.pow(2, reconnectAttempt));
+        const delay = computeReconnectDelayMs(reconnectAttempt);
         reconnectAttempt += 1;
         if (reconnectTimer) clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => {
@@ -586,28 +638,6 @@ function startSharedRealtime(): void {
         void fetchInitialQuota();
       }, 60_000);
     }
-
-    if (
-      !statusTickTimer &&
-      typeof window !== 'undefined' &&
-      !import.meta.env?.VITEST
-    ) {
-      statusTickTimer = setInterval(() => {
-        if (
-          typeof document !== 'undefined' &&
-          document.visibilityState === 'hidden'
-        ) {
-          return;
-        }
-        const now = Date.now();
-        storeState = {
-          ...storeState,
-          nowMs: now,
-          marketStatus: getMarketStatus(new Date(now)),
-        };
-        emit();
-      }, 1000);
-    }
   }
 }
 
@@ -621,10 +651,6 @@ function stopSharedRealtime(): void {
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
-    }
-    if (statusTickTimer) {
-      clearInterval(statusTickTimer);
-      statusTickTimer = null;
     }
     if (wsInstance) {
       wsInstance.close();
@@ -649,7 +675,7 @@ export function clearPendingNewsBadge(): void {
 
 export function seedLiveQuotesForTests(
   quotes: Quote[],
-  fx?: Partial<FxRate> & { rate: number; pair: string },
+  fx?: Partial<FxRate> & { rate: number | null; pair: string },
 ): void {
   applyQuotesUpdate(quotes);
   if (fx) {
@@ -659,11 +685,30 @@ export function seedLiveQuotesForTests(
         ...DEFAULT_FX,
         ...fx,
         asOf: fx.asOf ?? fx.updatedAt ?? new Date().toISOString(),
-        provenance: fx.provenance ?? 'live',
+        provenance:
+          fx.provenance ?? (fx.rate !== null ? 'live' : 'unavailable'),
+        isStale: fx.isStale ?? fx.rate === null,
       },
     };
     emit();
   }
+}
+
+export function resetLiveQuotesForTests(): void {
+  for (const timer of flashTimers.values()) {
+    clearTimeout(timer);
+  }
+  flashTimers.clear();
+  subscribedSymbolCounts.clear();
+  wsInstance = null;
+  activeSubscribers = 0;
+  reconnectAttempt = 0;
+  storeState = createInitialStoreState();
+  emit();
+}
+
+export function setWsInstanceForTests(ws: WsLike | null): void {
+  wsInstance = ws;
 }
 
 export function dispatchWsFrameForTests(frame: LegacyOrV2WsFrame): void {
@@ -679,8 +724,9 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
   const { symbols = [], autoConnect = true } = options;
   const snap = useSyncExternalStore(subscribeStore, getSnapshot, getSnapshot);
 
-  const normalizedSymbolsKey = symbols
-    .map((s) => s.toUpperCase())
+  const normalizedSymbolsKey = Array.from(
+    new Set(symbols.map((s) => normalizeTickerSymbol(s)).filter(Boolean)),
+  )
     .sort()
     .join(',');
 
@@ -695,10 +741,9 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
   useEffect(() => {
     if (!normalizedSymbolsKey) return;
     const list = normalizedSymbolsKey.split(',').filter(Boolean);
-    for (const sym of list) subscribedSymbols.add(sym);
-    sendWsSubscriptions();
+    retainWsSymbols(list);
     return () => {
-      for (const sym of list) subscribedSymbols.delete(sym);
+      releaseWsSymbols(list);
     };
   }, [normalizedSymbolsKey]);
 
@@ -709,7 +754,7 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
 
   const secondsSinceUpdate =
     snap.lastUpdatedAt !== null
-      ? Math.max(0, Math.floor((snap.nowMs - snap.lastUpdatedAt) / 1000))
+      ? Math.max(0, Math.floor((Date.now() - snap.lastUpdatedAt) / 1000))
       : null;
 
   const isStale =
@@ -743,21 +788,95 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
   };
 }
 
+interface SingleQuoteSlice {
+  quote: Quote | null;
+  flashDirection: FlashDirection | null;
+  fx: FxRate;
+  marketStatus: MarketStatusInfo;
+  isConnected: boolean;
+  quoteUpdatedAt: string | null;
+}
+
 export function useQuote(symbol: string) {
-  const normalized = symbol.toUpperCase();
-  const live = useLiveQuotes({ symbols: [normalized] });
-  const quote = live.quotesBySymbol[normalized] ?? null;
-  const flashDirection = live.flashBySymbol[normalized] ?? null;
-  const isStale = Boolean(quote?.isStale) || live.isStale;
+  const normalized = normalizeTickerSymbol(symbol);
+  const sliceRef = useRef<SingleQuoteSlice | null>(null);
+
+  const getQuoteSlice = useCallback((): SingleQuoteSlice => {
+    const s = storeState;
+    const quote = normalized ? (s.quotesBySymbol[normalized] ?? null) : null;
+    const flashDirection = normalized
+      ? (s.flashBySymbol[normalized] ?? null)
+      : null;
+    const quoteUpdatedAt = quote?.updatedAt ?? null;
+    const prev = sliceRef.current;
+    if (
+      prev &&
+      prev.quote === quote &&
+      prev.flashDirection === flashDirection &&
+      prev.fx === s.fx &&
+      prev.marketStatus === s.marketStatus &&
+      prev.isConnected === s.isConnected &&
+      prev.quoteUpdatedAt === quoteUpdatedAt
+    ) {
+      return prev;
+    }
+    const next: SingleQuoteSlice = {
+      quote,
+      flashDirection,
+      fx: s.fx,
+      marketStatus: s.marketStatus,
+      isConnected: s.isConnected,
+      quoteUpdatedAt,
+    };
+    sliceRef.current = next;
+    return next;
+  }, [normalized]);
+
+  const slice = useSyncExternalStore(
+    subscribeStore,
+    getQuoteSlice,
+    getQuoteSlice,
+  );
+
+  useEffect(() => {
+    startSharedRealtime();
+    return () => {
+      stopSharedRealtime();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!normalized) return;
+    retainWsSymbols([normalized]);
+    return () => {
+      releaseWsSymbols([normalized]);
+    };
+  }, [normalized]);
+
+  const parsedUpdatedAt = slice.quoteUpdatedAt
+    ? Date.parse(slice.quoteUpdatedAt)
+    : Number.NaN;
+  const secondsSinceUpdate = Number.isFinite(parsedUpdatedAt)
+    ? Math.max(0, Math.floor((Date.now() - parsedUpdatedAt) / 1000))
+    : null;
+
+  const isStale =
+    Boolean(slice.quote?.isStale) ||
+    slice.fx.isStale ||
+    (secondsSinceUpdate !== null && secondsSinceUpdate > 120);
+
+  const refreshNow = useCallback(async () => {
+    await Promise.all([fetchInitialQuotesAndFx(), fetchInitialQuota()]);
+  }, []);
 
   return {
-    quote,
-    fx: live.fx,
-    marketStatus: live.marketStatus,
-    flashDirection,
-    secondsSinceUpdate: live.secondsSinceUpdate,
+    quote: slice.quote,
+    fx: slice.fx,
+    marketStatus: slice.marketStatus,
+    flashDirection: slice.flashDirection,
+    secondsSinceUpdate,
     isStale,
-    isConnected: live.isConnected,
-    refreshNow: live.refreshNow,
+    isConnected: slice.isConnected,
+    refreshNow,
   };
 }

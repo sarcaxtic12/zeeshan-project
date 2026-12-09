@@ -36,7 +36,11 @@ import {
 import { InsiderTable } from '../../components/smartMoney/InsiderTable';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
 import { apiGet } from '../../lib/api';
-import { formatDateShort, formatMarketCap } from '../../lib/format';
+import {
+  formatDateShort,
+  formatMarketCap,
+  safeExternalHref,
+} from '../../lib/format';
 
 type SmartMoneyTab = 'SEC_8K' | 'INSIDERS' | 'FUNDS';
 
@@ -418,17 +422,19 @@ export const SmartMoneyPage: React.FC = () => {
                     </p>
                   )}
 
-                  <div className="mt-2">
-                    <a
-                      href={ev.edgarUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                    >
-                      Read Official SEC Form 8-K Filing
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
+                  {safeExternalHref(ev.edgarUrl) && (
+                    <div className="mt-2">
+                      <a
+                        href={safeExternalHref(ev.edgarUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                      >
+                        Read Official SEC Form 8-K Filing
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

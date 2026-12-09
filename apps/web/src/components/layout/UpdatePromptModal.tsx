@@ -1,6 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -17,6 +15,8 @@ import {
   cn,
   uxMotion,
 } from '../../design-system';
+
+const ReleaseNotesMarkdown = lazy(() => import('./ReleaseNotesMarkdown'));
 
 export interface UpdatePromptModalProps {
   isOpen: boolean;
@@ -213,9 +213,15 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
               padding="none"
               className="p-4 text-sm leading-relaxed text-[var(--text-primary)] [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3:first-child]:mt-0 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-[var(--text-primary)] [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:ps-5 [&_code]:rounded-badge [&_code]:bg-[var(--surface-default)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs"
             >
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {markdownBody}
-              </ReactMarkdown>
+              <Suspense
+                fallback={
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Loading release notes…
+                  </p>
+                }
+              >
+                <ReleaseNotesMarkdown>{markdownBody}</ReleaseNotesMarkdown>
+              </Suspense>
             </SurfaceTile>
 
             {earlierReleases.length > 0 && (
@@ -279,9 +285,17 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
                         </div>
                         {rel.markdown && (
                           <div className="text-xs leading-relaxed text-[var(--text-secondary)] [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:text-[var(--text-primary)] [&_ul]:list-disc [&_ul]:space-y-0.5 [&_ul]:ps-4">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {rel.markdown}
-                            </ReactMarkdown>
+                            <Suspense
+                              fallback={
+                                <p className="text-xs text-[var(--text-muted)]">
+                                  Loading release notes…
+                                </p>
+                              }
+                            >
+                              <ReleaseNotesMarkdown>
+                                {rel.markdown}
+                              </ReleaseNotesMarkdown>
+                            </Suspense>
                           </div>
                         )}
                       </SurfaceTile>

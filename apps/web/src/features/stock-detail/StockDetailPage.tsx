@@ -17,11 +17,11 @@ import {
 } from 'lucide-react';
 import {
   computePortfolioPositionMetrics,
-  convertUsdToCad,
   getEntitiesForTicker,
   getMacroSymbol,
   getTickerProfile,
   normalizeTickerSymbol,
+  tryConvertUsdToCad,
   type ChartCatalystMarker,
   type ChartRange,
   type CompanyProfile,
@@ -73,6 +73,7 @@ import {
   formatSignedDollar,
   formatSignedPercent,
   formatVolume,
+  safeExternalHref,
 } from '../../lib/format';
 
 type DetailTab = 'overview' | 'news' | 'sec-8k' | 'smart-money';
@@ -145,6 +146,8 @@ export const StockDetailPage: React.FC = () => {
     useState<SmartMoneyTickerResponse | null>(null);
 
   const [loadingCore, setLoadingCore] = useState(true);
+  const [coreError, setCoreError] = useState<string | null>(null);
+  const [coreReloadKey, setCoreReloadKey] = useState(0);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyReloadKey, setHistoryReloadKey] = useState(0);
@@ -186,6 +189,7 @@ export const StockDetailPage: React.FC = () => {
   useEffect(() => {
     setProfile(getTickerProfile(symbol) ?? null);
     setFetchedQuote(null);
+    setCoreError(null);
     setOwnedPosition(null);
     setHistory(null);
     setSentiment(null);
@@ -203,6 +207,7 @@ export const StockDetailPage: React.FC = () => {
     const controller = new AbortController();
 
     setLoadingCore(true);
+    setCoreError(null);
     setLoadingSentiment(true);
     setLoadingSmartMoney(true);
 
@@ -219,7 +224,16 @@ export const StockDetailPage: React.FC = () => {
         if (res?.quote) setFetchedQuote(res.quote);
         if (res?.position) setOwnedPosition(res.position);
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!active || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
+        setCoreError(
+          err instanceof Error
+            ? err.message
+            : `Could not load latest market details for ${symbol}.`,
+        );
+      })
       .finally(() => {
         if (active) setLoadingCore(false);
       });
@@ -285,7 +299,7 @@ export const StockDetailPage: React.FC = () => {
       active = false;
       controller.abort();
     };
-  }, [isMacroSymbol, symbol]);
+  }, [isMacroSymbol, symbol, coreReloadKey]);
 
   // Fetch historical OHLCV bars & catalyst markers
   useEffect(() => {
@@ -469,7 +483,7 @@ export const StockDetailPage: React.FC = () => {
   }, [history?.catalysts, smartMoney, triageRecords, symbol]);
 
   const effectiveQuote = liveQuote ?? fetchedQuote;
-  const effectiveFxRate = effectiveQuote?.fxRate ?? fx.rate ?? 1.38;
+  const effectiveFxRate = effectiveQuote?.fxRate ?? fx.rate ?? null;
   const lastHistoryBarClose =
     history?.bars && history.bars.length > 0
       ? history.bars[history.bars.length - 1].close
@@ -500,10 +514,9 @@ export const StockDetailPage: React.FC = () => {
         (effectivePriceUsd > 0
           ? {
               priceUsd: effectivePriceUsd,
-              priceCad: convertUsdToCad(effectivePriceUsd, effectiveFxRate),
+              priceCad: tryConvertUsdToCad(effectivePriceUsd, effectiveFxRate),
               changePct: 0,
               provenance: quoteProvenance,
-              isStale,
             }
           : null),
       effectiveFxRate,
@@ -599,7 +612,9 @@ export const StockDetailPage: React.FC = () => {
       })} pts`;
     }
     return formatCurrency(
-      primaryCurrency === 'CAD' ? convertUsdToCad(val, effectiveFxRate) : val,
+      primaryCurrency === 'CAD'
+        ? tryConvertUsdToCad(val, effectiveFxRate)
+        : val,
       primaryCurrency,
     );
   };
@@ -734,6 +749,13 @@ export const StockDetailPage: React.FC = () => {
           </GlassButton>
         </div>
       </div>
+
+      {coreError && !effectiveQuote && (
+        <InlineError
+          message={coreError}
+          onRetry={() => setCoreReloadKey((k) => k + 1)}
+        />
+      )}
 
       {/* Hero Header + Live Dual Price + "Your Position" P&L Pill */}
       <GlassVessel padding="lg" variant="elevated">
@@ -902,7 +924,7 @@ export const StockDetailPage: React.FC = () => {
                   {effectiveQuote && effectiveQuote.lowUsd > 0
                     ? `${formatCurrency(
                         primaryCurrency === 'CAD'
-                          ? convertUsdToCad(
+                          ? tryConvertUsdToCad(
                               effectiveQuote.lowUsd,
                               effectiveFxRate,
                             )
@@ -910,7 +932,7 @@ export const StockDetailPage: React.FC = () => {
                         primaryCurrency,
                       )} – ${formatCurrency(
                         primaryCurrency === 'CAD'
-                          ? convertUsdToCad(
+                          ? tryConvertUsdToCad(
                               effectiveQuote.highUsd,
                               effectiveFxRate,
                             )
@@ -923,7 +945,8 @@ export const StockDetailPage: React.FC = () => {
               <div>
                 <div className="text-xs text-muted">Company Size</div>
                 <div className="tabular-nums mt-0.5 font-mono font-medium text-primary">
-                  {displayProfile.marketCapBillions > 0
+                  {displayProfile.marketCapBillions !== null &&
+                  displayProfile.marketCapBillions > 0
                     ? formatMarketCap(displayProfile.marketCapBillions)
                     : '—'}
                 </div>
@@ -968,7 +991,7 @@ export const StockDetailPage: React.FC = () => {
                       52W Low{' '}
                       {formatCurrency(
                         primaryCurrency === 'CAD'
-                          ? convertUsdToCad(effective52Low, effectiveFxRate)
+                          ? tryConvertUsdToCad(effective52Low, effectiveFxRate)
                           : effective52Low,
                         primaryCurrency,
                       )}
@@ -977,7 +1000,7 @@ export const StockDetailPage: React.FC = () => {
                       52W High{' '}
                       {formatCurrency(
                         primaryCurrency === 'CAD'
-                          ? convertUsdToCad(effective52High, effectiveFxRate)
+                          ? tryConvertUsdToCad(effective52High, effectiveFxRate)
                           : effective52High,
                         primaryCurrency,
                       )}
@@ -1074,9 +1097,9 @@ export const StockDetailPage: React.FC = () => {
                   {selectedCatalyst.summary}
                 </p>
               )}
-              {selectedCatalyst.url && (
+              {safeExternalHref(selectedCatalyst.url) && (
                 <a
-                  href={selectedCatalyst.url}
+                  href={safeExternalHref(selectedCatalyst.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
@@ -1315,7 +1338,7 @@ export const StockDetailPage: React.FC = () => {
                       ))}
                     </div>
                     <a
-                      href={item.url}
+                      href={safeExternalHref(item.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-1.5 block text-sm font-semibold text-primary hover:text-accent"
@@ -1402,17 +1425,19 @@ export const StockDetailPage: React.FC = () => {
                       {ev.summary}
                     </p>
                   )}
-                  <div className="mt-2">
-                    <a
-                      href={ev.edgarUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                    >
-                      View official SEC EDGAR Form 8-K ({ev.id})
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
+                  {safeExternalHref(ev.edgarUrl) && (
+                    <div className="mt-2">
+                      <a
+                        href={safeExternalHref(ev.edgarUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                      >
+                        View official SEC EDGAR Form 8-K ({ev.id})
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

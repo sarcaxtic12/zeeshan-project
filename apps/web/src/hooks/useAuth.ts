@@ -14,16 +14,13 @@ import {
   getUnlockStatus,
   loginAccount,
   logoutSession,
-  purgeClientCaches,
+  purgeClientCaches as purgeApiAndSwCaches,
   registerWithUsername,
   registerAuthErrorHandler,
   unlockServer,
 } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 import { reloadAlertsForUser, resetAlertsForLogout } from './useAlerts';
-import {
-  reloadPortfolioForUser,
-  resetPortfolioForLogout,
-} from './usePortfolio';
 import { resetPreferencesOnLogout, syncPreferencesFromServer } from './useTheme';
 import {
   reloadWatchlistForUser,
@@ -93,9 +90,13 @@ function getSnapshot(): AuthStoreState {
   return state;
 }
 
+async function purgeClientCaches(): Promise<void> {
+  queryClient.clear();
+  await purgeApiAndSwCaches();
+}
+
 function resetPerUserStores(): void {
   resetWatchlistForLogout();
-  resetPortfolioForLogout();
   resetAlertsForLogout();
   resetPreferencesOnLogout();
 }
@@ -104,7 +105,6 @@ function reloadPerUserStores(): void {
   void Promise.allSettled([
     syncPreferencesFromServer(),
     reloadWatchlistForUser(),
-    reloadPortfolioForUser(),
     reloadAlertsForUser(),
   ]);
 }
@@ -142,6 +142,15 @@ function resetToAuthRequiredState(): void {
 function resetBrowserPathToRoot(): void {
   if (typeof window !== 'undefined' && window.location.pathname !== '/') {
     window.history.replaceState(null, '', '/');
+    try {
+      window.dispatchEvent(
+        typeof PopStateEvent === 'function'
+          ? new PopStateEvent('popstate')
+          : new Event('popstate'),
+      );
+    } catch {
+      // ignore synthetic popstate failure in restricted test environments
+    }
   }
 }
 

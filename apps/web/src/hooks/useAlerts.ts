@@ -4,7 +4,12 @@ import {
   useMemo,
   useSyncExternalStore,
 } from 'react';
-import type { AlertEvent, AlertRule, AlertRuleType } from '@meridian/shared';
+import {
+  normalizeTickerSymbol,
+  type AlertEvent,
+  type AlertRule,
+  type AlertRuleType,
+} from '@meridian/shared';
 import {
   createAlertRule as apiCreateAlertRule,
   deleteAlertRule as apiDeleteAlertRule,
@@ -94,8 +99,10 @@ function ensureAlertRealtimeListener(): void {
       });
     }
   });
-  onRealtimeStateSync(() => {
-    void fetchAlerts();
+  onRealtimeStateSync((domain) => {
+    if (domain === 'alerts') {
+      void fetchAlerts();
+    }
   });
 }
 
@@ -133,7 +140,7 @@ export function useAlerts() {
       notifyDiscord?: boolean;
     }) => {
       const created = await apiCreateAlertRule({
-        symbol: input.symbol.toUpperCase(),
+        symbol: normalizeTickerSymbol(input.symbol),
         type: input.type,
         threshold: input.threshold ?? null,
         enabled: true,
@@ -163,6 +170,7 @@ export function useAlerts() {
   }, []);
 
   const markAsRead = useCallback(async (eventId: string) => {
+    const prevEvents = state.events;
     emit({
       ...state,
       events: state.events.map((e) =>
@@ -171,8 +179,13 @@ export function useAlerts() {
     });
     try {
       await apiMarkAlertRead(eventId);
-    } catch {
-      // ignore offline
+    } catch (err) {
+      emit({
+        ...state,
+        events: prevEvents,
+        error:
+          err instanceof Error ? err.message : 'Unable to mark alert as read',
+      });
     }
   }, []);
 

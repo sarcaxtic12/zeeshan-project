@@ -70,6 +70,8 @@ export const AppSheet: React.FC<AppSheetProps> = ({
   const sheetRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const pointerDownInsideRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const isDrawer = placement === 'bottom' || placement === 'right';
   const presence = usePresence(isOpen, {
@@ -104,7 +106,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (closeOnEscape && e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -139,7 +141,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
       document.body.style.overflow = prevBodyOverflow;
       previousFocusRef.current?.focus?.();
     };
-  }, [isOpen, closeOnEscape, onClose]);
+  }, [isOpen, closeOnEscape]);
 
   if (!presence.isMounted) return null;
 

@@ -8,7 +8,6 @@ import React, {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  QueryClient,
   QueryClientContext,
   useQuery,
 } from '@tanstack/react-query';
@@ -29,8 +28,8 @@ import {
   TICKERS,
   TOP_12_BELLWETHERS,
   TOP_12_PROFILES,
-  convertUsdToCad,
   getTickerProfile,
+  tryConvertUsdToCad,
   type CalendarEvent,
   type CalendarResponse,
   type DataProvenance,
@@ -83,12 +82,14 @@ import {
 } from '../../design-system';
 import { apiGet } from '../../lib/api';
 import {
+  computeDaysUntil,
   formatCurrency,
   formatDateShort,
   formatMarketCap,
   formatRelativeSeconds,
   formatSignedPercent,
 } from '../../lib/format';
+import { queryClient as sharedQueryClient } from '../../lib/queryClient';
 
 interface UniverseRow {
   symbol: string;
@@ -96,7 +97,7 @@ interface UniverseRow {
   sector: string;
   marketCapBillions: number;
   priceUsd: number;
-  priceCad: number;
+  priceCad: number | null;
   changePct: number;
   changeUsd: number;
   volume: number;
@@ -140,17 +141,6 @@ const EMPTY_HOME_COMMAND_CENTER: HomeCommandCenterData = {
   calendarEvents: [],
   loadError: null,
 };
-
-const fallbackHomeQueryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: HOME_STALE_TIME_MS,
-      gcTime: HOME_GC_TIME_MS,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
 
 async function fetchHomeCommandCenter(
   signal: AbortSignal | undefined,
@@ -247,17 +237,10 @@ function formatEventOrbSublabel(ev: CalendarEvent): string {
   }
 }
 
-function computeDaysUntil(dateStr: string): number {
-  const target = Date.parse(`${dateStr}T13:30:00Z`);
-  if (!Number.isFinite(target)) return 0;
-  const diffDays = Math.ceil((target - Date.now()) / 86_400_000);
-  return Math.max(0, diffDays);
-}
-
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const contextQueryClient = useContext(QueryClientContext);
-  const activeQueryClient = contextQueryClient ?? fallbackHomeQueryClient;
+  const activeQueryClient = contextQueryClient ?? sharedQueryClient;
   const {
     primaryCurrency,
     overviewBubbleSymbols,
@@ -416,7 +399,7 @@ export const HomePage: React.FC = () => {
   const showSkeleton = useDelayedLoading(isHomePending && !overview);
 
   const effectiveFxRate =
-    macroPulse?.fx?.rate ?? overview?.fx?.rate ?? fx.rate ?? 1.38;
+    macroPulse?.fx?.rate ?? overview?.fx?.rate ?? fx.rate ?? null;
   const overviewProvenance: DataProvenance =
     overview?.provenance ?? (isStale ? 'cached' : 'live');
 
@@ -517,8 +500,8 @@ export const HomePage: React.FC = () => {
         live.priceUsd > 0;
       const priceUsd = hasLivePrice ? live.priceUsd : 0;
       const priceCad = hasLivePrice
-        ? live.priceCad || convertUsdToCad(priceUsd, effectiveFxRate)
-        : 0;
+        ? live.priceCad ?? tryConvertUsdToCad(priceUsd, effectiveFxRate)
+        : null;
       const provenance: DataProvenance = hasLivePrice
         ? live.provenance ?? (live.isStale ? 'cached' : 'live')
         : 'unavailable';

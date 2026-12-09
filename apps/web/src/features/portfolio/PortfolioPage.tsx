@@ -117,7 +117,7 @@ export const PortfolioPage: React.FC = () => {
     });
   }, [loadPortfolio]);
 
-  const effectiveFxRate = serverSummary?.fxRate ?? fx.rate ?? 1.38;
+  const effectiveFxRate = serverSummary?.fxRate ?? fx.rate ?? null;
 
   // Recompute live dual-currency P&L whenever live quotes or FX rate update
   const liveSummary = useMemo<PortfolioSummary>(() => {
@@ -171,7 +171,7 @@ export const PortfolioPage: React.FC = () => {
     }
 
     setSaving(true);
-    const optimisticPos: PortfolioPosition = {
+    const savedPos: PortfolioPosition = {
       id: `pos-${canonicalSymbol}`,
       symbol: canonicalSymbol,
       shares,
@@ -196,23 +196,17 @@ export const PortfolioPage: React.FC = () => {
         const filtered = prev.filter(
           (p) => normalizeTickerSymbol(p.symbol) !== canonicalSymbol,
         );
-        return [...filtered, optimisticPos];
+        return [...filtered, savedPos];
       });
       setFeedbackMsg(`Saved ${canonicalSymbol} (${shares} shares @ ${formatCurrency(avgCost, costCurrency)}).`);
       setSheetOpen(false);
       void loadPortfolio();
-    } catch {
-      // Keep optimistic update locally if server is unreachable in tests/offline
-      setPositions((prev) => {
-        const filtered = prev.filter(
-          (p) => normalizeTickerSymbol(p.symbol) !== canonicalSymbol,
-        );
-        return [...filtered, optimisticPos];
-      });
-      setOfflineWarning(
-        `Saved ${canonicalSymbol} on this device, but could not sync with the server yet.`,
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : `Could not save ${canonicalSymbol} to the server. Please try again.`,
       );
-      setSheetOpen(false);
     } finally {
       setSaving(false);
     }
@@ -220,40 +214,57 @@ export const PortfolioPage: React.FC = () => {
 
   const handleDeletePosition = async (symbol: string) => {
     const canonical = normalizeTickerSymbol(symbol);
-    const removed = positions.find(
+    const prevPositions = positions;
+    const removed = prevPositions.find(
       (p) => normalizeTickerSymbol(p.symbol) === canonical,
     );
+    setErrorMsg(null);
+    setOfflineWarning(null);
     setPositions((prev) =>
       prev.filter((p) => normalizeTickerSymbol(p.symbol) !== canonical),
     );
-    if (removed) {
-      showSnackbar({
-        message: `Removed ${canonical} from your portfolio.`,
-        actionLabel: 'Undo',
-        onAction: async () => {
-          setPositions((prev) => [
-            ...prev.filter((p) => normalizeTickerSymbol(p.symbol) !== canonical),
-            removed,
-          ]);
-          try {
-            await apiPut(`/api/portfolio/${encodeURIComponent(canonical)}`, {
-              symbol: canonical,
-              shares: removed.shares,
-              avgCost: removed.avgCost,
-              costCurrency: removed.costCurrency,
-              notes: removed.notes,
-            });
-          } catch {
-            // optimistic restore kept locally
-          }
-        },
-      });
-    }
     try {
       await apiDelete(`/api/portfolio/${encodeURIComponent(canonical)}`);
+      if (removed) {
+        showSnackbar({
+          message: `Removed ${canonical} from your portfolio.`,
+          actionLabel: 'Undo',
+          onAction: async () => {
+            try {
+              await apiPut(`/api/portfolio/${encodeURIComponent(canonical)}`, {
+                symbol: canonical,
+                shares: removed.shares,
+                avgCost: removed.avgCost,
+                costCurrency: removed.costCurrency,
+                notes: removed.notes,
+              });
+              setPositions((prev) => [
+                ...prev.filter(
+                  (p) => normalizeTickerSymbol(p.symbol) !== canonical,
+                ),
+                removed,
+              ]);
+              void loadPortfolio();
+            } catch (undoErr) {
+              showSnackbar({
+                message:
+                  undoErr instanceof Error
+                    ? undoErr.message
+                    : `Could not restore ${canonical}.`,
+                tone: 'loss',
+              });
+            }
+          },
+        });
+      }
       void loadPortfolio();
-    } catch {
-      setOfflineWarning(`Removed ${canonical} locally — server sync failed.`);
+    } catch (err) {
+      setPositions(prevPositions);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : `Could not remove ${canonical} from the server.`,
+      );
     }
   };
 
@@ -388,7 +399,10 @@ export const PortfolioPage: React.FC = () => {
             />
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <GlassBadge size="xs" tone="accent">
-                USD/CAD {effectiveFxRate.toFixed(4)}
+                USD/CAD{' '}
+                {effectiveFxRate !== null && Number.isFinite(effectiveFxRate)
+                  ? effectiveFxRate.toFixed(4)
+                  : '—'}
               </GlassBadge>
               {topHoldingWeight > 45 && (
                 <GlassBadge size="xs" tone="warn">

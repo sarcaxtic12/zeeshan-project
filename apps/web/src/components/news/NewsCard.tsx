@@ -25,6 +25,7 @@ import {
   formatDateShort,
   formatRelativeSeconds,
   formatSignedPercent,
+  safeExternalHref,
 } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
@@ -225,7 +226,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
             {/* Primary Scan Surface: Headline */}
             <div>
               <a
-                href={triage.url}
+                href={safeExternalHref(triage.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-base"
@@ -296,7 +297,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 )}
 
                 <a
-                  href={triage.url}
+                  href={safeExternalHref(triage.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:underline"
@@ -528,7 +529,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           </button>
         ) : (
           <a
-            href={rep.url}
+            href={safeExternalHref(rep.url)}
             target="_blank"
             rel="noopener noreferrer"
             className="text-sm font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline sm:text-base"
@@ -580,7 +581,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           )}
 
           <a
-            href={rep.url}
+            href={safeExternalHref(rep.url)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:underline"
@@ -656,7 +657,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 className="flex flex-wrap items-center justify-between gap-2"
               >
                 <a
-                  href={credit.url}
+                  href={safeExternalHref(credit.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--accent)] hover:underline"

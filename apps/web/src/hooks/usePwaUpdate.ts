@@ -7,6 +7,7 @@ import {
   type ReleaseInfoResponse,
 } from '@meridian/shared';
 import { showSnackbar } from '../design-system';
+import { buildApiUrl } from '../lib/api';
 
 export const PWA_UPDATED_TO_KEY = 'meridian:pwaUpdatedTo';
 export const PWA_CACHE_BUST_PARAM = '_v';
@@ -241,7 +242,9 @@ export async function fetchReleaseOrHealthInfo(params?: {
   if (!fetchImpl) return null;
 
   try {
-    const releaseRes = await fetchImpl('/api/release', { cache: 'no-store' });
+    const releaseRes = await fetchImpl(buildApiUrl('/api/release'), {
+      cache: 'no-store',
+    });
     if (releaseRes?.ok) {
       const data = (await releaseRes.json()) as Partial<ReleaseInfoResponse> | null;
       if (
@@ -269,7 +272,9 @@ export async function fetchReleaseOrHealthInfo(params?: {
   }
 
   try {
-    const healthRes = await fetchImpl('/api/health', { cache: 'no-store' });
+    const healthRes = await fetchImpl(buildApiUrl('/api/health'), {
+      cache: 'no-store',
+    });
     if (!healthRes || (!healthRes.ok && healthRes.status !== 503)) {
       return null;
     }

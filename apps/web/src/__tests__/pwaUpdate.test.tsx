@@ -308,6 +308,10 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
 
     // Expand via "Read more"
     fireEvent.click(screen.getByTestId('update-read-more-btn'));
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await Promise.resolve();
+    });
 
     expect(screen.getByTestId('glass-sheet').className).toContain('max-w-4xl');
     expect(screen.getByTestId('update-release-notes-expanded')).toBeTruthy();

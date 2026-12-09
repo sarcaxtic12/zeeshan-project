@@ -17,10 +17,10 @@ import {
   seedAuthForTests,
   seedUnlockStatusForTests,
 } from '../hooks/useAuth';
-import { resetPortfolioForLogout } from '../hooks/usePortfolio';
 import { resetPreferencesForTests } from '../hooks/useTheme';
 import { resetWatchlistForLogout } from '../hooks/useWatchlist';
 import { apiGet, clearApiCache, SW_API_CACHE_NAME } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 
 function installMatchMedia() {
   Object.defineProperty(window, 'matchMedia', {
@@ -228,7 +228,7 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     installMatchMedia();
     resetAuthForTests();
     resetWatchlistForLogout();
-    resetPortfolioForLogout();
+    queryClient.clear();
     resetAlertsForLogout();
     resetPreferencesForTests();
   });

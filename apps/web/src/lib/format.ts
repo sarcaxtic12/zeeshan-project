@@ -1,5 +1,5 @@
 import {
-  convertUsdToCad,
+  tryConvertUsdToCad,
   type CurrencyCode,
   type DataProvenance,
   type MacroUnit,
@@ -12,6 +12,7 @@ export interface FormatCurrencyOptions {
 }
 
 const currencyFormatterCache = new Map<string, Intl.NumberFormat>();
+const cadNumberFormatterCache = new Map<string, Intl.NumberFormat>();
 
 function getCurrencyFormatter(
   currency: CurrencyCode,
@@ -37,6 +38,23 @@ function getCurrencyFormatter(
   return formatter;
 }
 
+function getCadNumberFormatter(
+  decimals: number,
+  compact: boolean,
+): Intl.NumberFormat {
+  const key = `${decimals}:${compact ? 'c' : 's'}`;
+  let formatter = cadNumberFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: compact ? 0 : decimals,
+      maximumFractionDigits: decimals,
+      ...(compact ? { notation: 'compact' as const } : {}),
+    });
+    cadNumberFormatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatCurrency(
   amount: number | null | undefined,
   currency: CurrencyCode = 'USD',
@@ -55,11 +73,7 @@ export function formatCurrency(
         : 2;
 
   if (currency === 'CAD') {
-    const numStr = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: compact ? 0 : decimals,
-      maximumFractionDigits: decimals,
-      ...(compact ? { notation: 'compact' as const } : {}),
-    }).format(absVal);
+    const numStr = getCadNumberFormatter(decimals, compact).format(absVal);
     const sign = amount < 0 ? '-' : '';
     return options.showCode ? `${sign}CA$${numStr} CAD` : `${sign}CA$${numStr}`;
   }
@@ -74,7 +88,7 @@ export interface DualPriceFormatted {
   usd: string;
   cad: string;
   priceUsd: number;
-  priceCad: number;
+  priceCad: number | null;
   primary: string;
   secondary: string;
   primaryCode: CurrencyCode;
@@ -83,25 +97,18 @@ export interface DualPriceFormatted {
 
 export function formatDualPrice(
   priceUsd: number | null | undefined,
-  fxRate: number,
+  fxRate: number | null | undefined,
   primaryCurrency: CurrencyCode = 'USD',
   decimals?: number,
 ): DualPriceFormatted {
-  const safeUsd =
-    priceUsd !== null && priceUsd !== undefined && Number.isFinite(priceUsd)
-      ? priceUsd
-      : 0;
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1.38;
-  const priceCad = convertUsdToCad(safeUsd, safeFx);
+  const hasValidUsd =
+    priceUsd !== null && priceUsd !== undefined && Number.isFinite(priceUsd);
+  const safeUsd = hasValidUsd ? priceUsd : 0;
+  const priceCad = hasValidUsd ? tryConvertUsdToCad(safeUsd, fxRate) : null;
 
-  const usd =
-    priceUsd === null || priceUsd === undefined || !Number.isFinite(priceUsd)
-      ? '—'
-      : formatCurrency(safeUsd, 'USD', { decimals });
+  const usd = hasValidUsd ? formatCurrency(safeUsd, 'USD', { decimals }) : '—';
   const cad =
-    priceUsd === null || priceUsd === undefined || !Number.isFinite(priceUsd)
-      ? '—'
-      : formatCurrency(priceCad, 'CAD', { decimals });
+    priceCad !== null ? formatCurrency(priceCad, 'CAD', { decimals }) : '—';
 
   const isCadPrimary = primaryCurrency === 'CAD';
   return {
@@ -239,28 +246,61 @@ export function formatCountdown(totalSeconds: number): string {
   return `${pad(hours)}:${pad(mins)}:${pad(remSec)}`;
 }
 
+let localTimeShortFormatter: Intl.DateTimeFormat | null = null;
+const dateShortFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
 export function formatLocalTimeShort(
   iso: string | null | undefined,
 ): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(d);
+  if (!localTimeShortFormatter) {
+    localTimeShortFormatter = new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  }
+  return localTimeShortFormatter.format(d);
 }
 
 export function formatDateShort(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(d);
+  return dateShortFormatter.format(d);
+}
+
+export function computeDaysUntil(
+  dateStr: string,
+  nowMs: number = Date.now(),
+): number {
+  const target = Date.parse(`${dateStr}T13:30:00Z`);
+  if (!Number.isFinite(target)) return 0;
+  const diffDays = Math.ceil((target - nowMs) / 86_400_000);
+  return Math.max(0, diffDays);
+}
+
+export function safeExternalHref(
+  url: string | null | undefined,
+): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function formatProvenanceLabel(

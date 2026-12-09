@@ -19,6 +19,7 @@ import {
   formatDateShort,
   formatProvenanceLabel,
   formatRelativeSeconds,
+  safeExternalHref,
 } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 import { NewsCard } from './NewsCard';
@@ -422,10 +423,10 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
             : undefined
         }
         footer={
-          modalCluster ? (
+          modalCluster && safeExternalHref(modalCluster.representativeArticle.url) ? (
             <div className="flex justify-end">
               <a
-                href={modalCluster.representativeArticle.url}
+                href={safeExternalHref(modalCluster.representativeArticle.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`inline-flex min-h-[40px] items-center gap-1.5 ${uxRadius('pill')} bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]`}
@@ -484,7 +485,7 @@ export const NewsFeed: React.FC<ExtendedNewsFeedProps> = ({
                     className="flex flex-wrap items-center justify-between gap-2"
                   >
                     <a
-                      href={art.url}
+                      href={safeExternalHref(art.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] hover:underline"

@@ -80,7 +80,9 @@ const QUICK_COMPARE_SUGGESTIONS = [
   'AMZN',
 ];
 
-export interface ExtendedHistoricalChartProps extends HistoricalChartProps {
+export interface ExtendedHistoricalChartProps
+  extends Omit<HistoricalChartProps, 'fxRate'> {
+  fxRate?: number | null;
   /** Alias for `catalysts` so callers can pass either `catalysts` or `markers`. */
   markers?: ChartCatalystMarker[];
 }
@@ -88,7 +90,7 @@ export interface ExtendedHistoricalChartProps extends HistoricalChartProps {
 function formatDualMoney(
   usd: number,
   primaryCurrency: 'USD' | 'CAD',
-  fxRate: number,
+  fxRate: number | null | undefined,
 ): { primary: string; secondary: string } {
   const formatted = formatDualPrice(usd, fxRate, primaryCurrency);
   return { primary: formatted.primary, secondary: formatted.secondary };
@@ -217,7 +219,9 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
 
   const bars: OhlcvBar[] = useMemo(() => history?.bars ?? [], [history]);
   const safeFx =
-    Number.isFinite(fxRate) && fxRate > 0 ? fxRate : history?.fxRate ?? 1.38;
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : history?.fxRate ?? null;
 
   const allCatalysts: ChartCatalystMarker[] = useMemo(() => {
     return catalysts ?? markers ?? history?.catalysts ?? [];

@@ -95,7 +95,11 @@ export const AdminServerHealthTab: React.FC = () => {
   const [confirmText, setConfirmText] = useState('');
   const [powerBusy, setPowerBusy] = useState(false);
 
+  const inFlightRef = React.useRef(false);
+
   const loadHealth = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setError(null);
     try {
       const res = await getAdminHostHealth();
@@ -108,6 +112,7 @@ export const AdminServerHealthTab: React.FC = () => {
         err instanceof Error ? err.message : 'Could not load server health.',
       );
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, []);
@@ -123,10 +128,52 @@ export const AdminServerHealthTab: React.FC = () => {
       const parsed = Number.parseInt(customRefreshSec, 10);
       sec = Number.isFinite(parsed) ? Math.max(2, Math.min(300, parsed)) : 10;
     }
-    const timer = window.setInterval(() => {
-      void loadHealth();
-    }, sec * 1000);
-    return () => window.clearInterval(timer);
+
+    let timer: number | null = null;
+    const stopTimer = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const startTimer = () => {
+      if (timer !== null) return;
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      timer = window.setInterval(() => {
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'hidden'
+        ) {
+          return;
+        }
+        void loadHealth();
+      }, sec * 1000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopTimer();
+      } else {
+        void loadHealth();
+        startTimer();
+      }
+    };
+
+    startTimer();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    return () => {
+      stopTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [pollInterval, customRefreshSec, loadHealth]);
 
   const handleFanChange = async (level: FanSpeedLevel) => {

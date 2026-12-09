@@ -15,10 +15,10 @@ import type { AdminUserSummary } from '@meridian/shared';
 import App from '../App';
 import { resetAlertsForLogout } from '../hooks/useAlerts';
 import { resetAuthForTests, seedAuthForTests } from '../hooks/useAuth';
-import { resetPortfolioForLogout } from '../hooks/usePortfolio';
 import { resetPreferencesForTests } from '../hooks/useTheme';
 import { resetWatchlistForLogout } from '../hooks/useWatchlist';
 import { clearApiCache } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 
 function installMatchMedia() {
   Object.defineProperty(window, 'matchMedia', {
@@ -80,7 +80,7 @@ describe('Meridian Admin Console & Role Gating', () => {
     installMatchMedia();
     resetAuthForTests();
     resetWatchlistForLogout();
-    resetPortfolioForLogout();
+    queryClient.clear();
     resetAlertsForLogout();
     resetPreferencesForTests();
   });

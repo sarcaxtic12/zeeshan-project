@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import type { WatchlistAlertSensitivity, WatchlistItem } from '@meridian/shared';
+import {
+  normalizeTickerSymbol,
+  type WatchlistAlertSensitivity,
+  type WatchlistItem,
+} from '@meridian/shared';
 import {
   addCustomTicker as apiAddCustomTicker,
   getWatchlist,
@@ -59,7 +63,7 @@ function normalizeWatchlistItem(
   idx: number,
 ): WatchlistItem {
   return {
-    symbol: item.symbol.toUpperCase(),
+    symbol: normalizeTickerSymbol(item.symbol),
     sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
     notes: item.notes ?? null,
     isCustom: Boolean(item.isCustom),
@@ -76,9 +80,10 @@ function loadLocalWatchlist(): WatchlistItem[] {
     const parsed = JSON.parse(raw) as Array<
       Partial<WatchlistItem> & { symbol: string }
     >;
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       return parsed
         .map((item, idx) => normalizeWatchlistItem(item, idx))
+        .filter((item) => item.symbol.length > 0)
         .sort((a, b) => a.sortOrder - b.sortOrder);
     }
     return DEFAULT_WATCHLIST;
@@ -132,6 +137,7 @@ async function fetchWatchlistFromServer(): Promise<void> {
     if (Array.isArray(items)) {
       const normalized = items
         .map((item, idx) => normalizeWatchlistItem(item, idx))
+        .filter((item) => item.symbol.length > 0)
         .sort((a, b) => a.sortOrder - b.sortOrder);
       saveLocalWatchlist(normalized);
       emit({
@@ -174,24 +180,37 @@ export function resetWatchlistForLogout(): void {
   });
 }
 
-async function persistWatchlist(nextItems: WatchlistItem[]): Promise<void> {
-  const ordered = nextItems.map((item, idx) =>
-    normalizeWatchlistItem({ ...item, sortOrder: idx }, idx),
-  );
+async function persistWatchlist(nextItems: WatchlistItem[]): Promise<boolean> {
+  const prevItems = state.items;
+  const ordered = nextItems
+    .map((item, idx) =>
+      normalizeWatchlistItem({ ...item, sortOrder: idx }, idx),
+    )
+    .filter((item) => item.symbol.length > 0);
   saveLocalWatchlist(ordered);
   emit({ ...state, items: ordered, error: null });
 
   try {
     const serverItems = await updateWatchlist(ordered);
-    if (Array.isArray(serverItems) && serverItems.length > 0) {
-      const normalized = serverItems.map((it, idx) =>
-        normalizeWatchlistItem(it, idx),
-      );
+    if (Array.isArray(serverItems)) {
+      const normalized = serverItems
+        .map((it, idx) => normalizeWatchlistItem(it, idx))
+        .filter((it) => it.symbol.length > 0);
       saveLocalWatchlist(normalized);
       emit({ ...state, items: normalized, error: null });
     }
-  } catch {
-    // Keep optimistic local order seamlessly when offline
+    return true;
+  } catch (err) {
+    saveLocalWatchlist(prevItems);
+    emit({
+      ...state,
+      items: prevItems,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to save watchlist changes to the server.',
+    });
+    return false;
   }
 }
 
@@ -219,25 +238,27 @@ export function useWatchlist() {
   }, []);
 
   const symbolSet = useMemo(
-    () => new Set(snap.items.map((item) => item.symbol.toUpperCase())),
+    () => new Set(snap.items.map((item) => normalizeTickerSymbol(item.symbol))),
     [snap.items],
   );
 
   const symbols = useMemo(
-    () => snap.items.map((item) => item.symbol.toUpperCase()),
+    () => snap.items.map((item) => normalizeTickerSymbol(item.symbol)),
     [snap.items],
   );
 
   const isWatched = useCallback(
-    (symbol: string) => symbolSet.has(symbol.toUpperCase()),
+    (symbol: string) => symbolSet.has(normalizeTickerSymbol(symbol)),
     [symbolSet],
   );
 
   const getItem = useCallback(
     (symbol: string): WatchlistItem | null => {
-      const upper = symbol.trim().toUpperCase();
+      const canonical = normalizeTickerSymbol(symbol);
       return (
-        snap.items.find((item) => item.symbol.toUpperCase() === upper) ?? null
+        snap.items.find(
+          (item) => normalizeTickerSymbol(item.symbol) === canonical,
+        ) ?? null
       );
     },
     [snap.items],
@@ -249,13 +270,17 @@ export function useWatchlist() {
       notes?: string,
       alertSensitivity: WatchlistAlertSensitivity = 'normal',
     ) => {
-      const upper = symbol.trim().toUpperCase();
-      if (!upper) return;
-      if (state.items.some((i) => i.symbol.toUpperCase() === upper)) return;
+      const canonical = normalizeTickerSymbol(symbol);
+      if (!canonical) return;
+      if (
+        state.items.some((i) => normalizeTickerSymbol(i.symbol) === canonical)
+      ) {
+        return;
+      }
       const next: WatchlistItem[] = [
         ...state.items,
         {
-          symbol: upper,
+          symbol: canonical,
           sortOrder: state.items.length,
           isCustom: false,
           alertSensitivity,
@@ -274,18 +299,18 @@ export function useWatchlist() {
       notes?: string;
       alertSensitivity?: WatchlistAlertSensitivity;
     }) => {
-      const upper = input.symbol.trim().toUpperCase();
-      if (!upper) return null;
-      const res = await apiAddCustomTicker(input);
+      const canonical = normalizeTickerSymbol(input.symbol);
+      if (!canonical) return null;
+      const res = await apiAddCustomTicker({ ...input, symbol: canonical });
       if (res?.items && Array.isArray(res.items)) {
-        const normalized = res.items.map((it, idx) =>
-          normalizeWatchlistItem(it, idx),
-        );
+        const normalized = res.items
+          .map((it, idx) => normalizeWatchlistItem(it, idx))
+          .filter((it) => it.symbol.length > 0);
         saveLocalWatchlist(normalized);
         emit({ ...state, items: normalized, error: null });
       } else if (res?.item) {
         const filtered = state.items.filter(
-          (i) => i.symbol.toUpperCase() !== upper,
+          (i) => normalizeTickerSymbol(i.symbol) !== canonical,
         );
         const next = [
           ...filtered,
@@ -305,18 +330,21 @@ export function useWatchlist() {
   );
 
   const removeSymbol = useCallback((symbol: string) => {
-    const upper = symbol.trim().toUpperCase();
-    const next = state.items.filter((i) => i.symbol.toUpperCase() !== upper);
+    const canonical = normalizeTickerSymbol(symbol);
+    const next = state.items.filter(
+      (i) => normalizeTickerSymbol(i.symbol) !== canonical,
+    );
     void persistWatchlist(next);
   }, []);
 
   const toggleWatchlist = useCallback(
     (symbol: string) => {
-      const upper = symbol.trim().toUpperCase();
-      if (symbolSet.has(upper)) {
-        removeSymbol(upper);
+      const canonical = normalizeTickerSymbol(symbol);
+      if (!canonical) return;
+      if (symbolSet.has(canonical)) {
+        removeSymbol(canonical);
       } else {
-        addSymbol(upper);
+        addSymbol(canonical);
       }
     },
     [symbolSet, addSymbol, removeSymbol],
@@ -324,18 +352,21 @@ export function useWatchlist() {
 
   const setAlertSensitivity = useCallback(
     (symbol: string, alertSensitivity: WatchlistAlertSensitivity) => {
-      const upper = symbol.trim().toUpperCase();
-      const exists = state.items.some((i) => i.symbol.toUpperCase() === upper);
+      const canonical = normalizeTickerSymbol(symbol);
+      if (!canonical) return;
+      const exists = state.items.some(
+        (i) => normalizeTickerSymbol(i.symbol) === canonical,
+      );
       const next = exists
         ? state.items.map((item) =>
-            item.symbol.toUpperCase() === upper
+            normalizeTickerSymbol(item.symbol) === canonical
               ? { ...item, alertSensitivity }
               : item,
           )
         : [
             ...state.items,
             {
-              symbol: upper,
+              symbol: canonical,
               sortOrder: state.items.length,
               isCustom: false,
               alertSensitivity,

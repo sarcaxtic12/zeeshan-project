@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { SentimentLabel, SentimentPanelProps } from '@meridian/shared';
-import { convertUsdToCad } from '@meridian/shared';
+import { tryConvertUsdToCad } from '@meridian/shared';
 import {
   AlertCircle,
   MessageSquare,
@@ -74,18 +74,28 @@ function describeArc(
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
-export const SentimentPanel: React.FC<SentimentPanelProps> = ({
+export type ExtendedSentimentPanelProps = Omit<
+  SentimentPanelProps,
+  'fxRate'
+> & {
+  fxRate?: number | null;
+};
+
+export const SentimentPanel: React.FC<ExtendedSentimentPanelProps> = ({
   symbol,
   sentiment,
   primaryCurrency = 'USD',
-  fxRate = 1.38,
+  fxRate = null,
   isLoading = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const width = useContainerWidth(containerRef, 680);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1.38;
+  const safeFx =
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : null;
 
   if (isLoading && !sentiment) {
     return (
@@ -679,14 +689,14 @@ export const SentimentPanel: React.FC<SentimentPanelProps> = ({
                             (
                             {formatCurrency(
                               primaryCurrency === 'CAD'
-                                ? convertUsdToCad(ev.priceBeforeUsd, safeFx)
+                                ? tryConvertUsdToCad(ev.priceBeforeUsd, safeFx)
                                 : ev.priceBeforeUsd,
                               primaryCurrency,
                             )}{' '}
                             →{' '}
                             {formatCurrency(
                               primaryCurrency === 'CAD'
-                                ? convertUsdToCad(ev.priceAfterUsd, safeFx)
+                                ? tryConvertUsdToCad(ev.priceAfterUsd, safeFx)
                                 : ev.priceAfterUsd,
                               primaryCurrency,
                             )}

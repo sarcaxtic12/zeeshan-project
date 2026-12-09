@@ -11,7 +11,7 @@ import {
   uxMotion,
   uxRadius,
 } from '../../design-system';
-import { formatRelativeSeconds } from '../../lib/format';
+import { formatRelativeSeconds, safeExternalHref } from '../../lib/format';
 
 export interface HomeLiveNewsCardProps {
   items: readonly NewsTriageRecord[];
@@ -134,7 +134,7 @@ export const HomeLiveNewsCard: React.FC<HomeLiveNewsCardProps> = ({
                 </div>
 
                 <a
-                  href={item.url}
+                  href={safeExternalHref(item.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(

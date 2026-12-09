@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  convertUsdToCad,
+  tryConvertUsdToCad,
   type CurrencyCode,
   type DataProvenance,
 } from '@meridian/shared';
@@ -13,7 +13,7 @@ import {
 
 export interface DualPriceProps {
   priceUsd: number;
-  fxRate: number;
+  fxRate: number | null | undefined;
   primaryCurrency?: CurrencyCode;
   changePct?: number;
   changeUsd?: number;
@@ -101,7 +101,7 @@ export const DualPrice: React.FC<DualPriceProps> = ({
   const changePrimaryVal =
     changeUsd !== undefined
       ? primaryCurrency === 'CAD'
-        ? convertUsdToCad(changeUsd, fxRate)
+        ? tryConvertUsdToCad(changeUsd, fxRate)
         : changeUsd
       : undefined;
 

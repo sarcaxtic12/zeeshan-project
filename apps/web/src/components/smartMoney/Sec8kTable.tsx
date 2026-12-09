@@ -4,7 +4,11 @@ import type { Sec8kFilingEvent, Sec8kTableProps } from '@meridian/shared';
 import { ArrowUpDown, ExternalLink, FileWarning } from 'lucide-react';
 import { GlassBadge, GlassVessel } from '../glass';
 import { uxRadius, uxSurface } from '../../design-system';
-import { formatDateShort, formatRelativeSeconds } from '../../lib/format';
+import {
+  formatDateShort,
+  formatRelativeSeconds,
+  safeExternalHref,
+} from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
 type Sec8kSortKey = 'severity' | 'filingDate';
@@ -158,15 +162,17 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
       <td className="px-3 py-3 text-right align-top">
         <div className="inline-flex items-center justify-end gap-1.5 font-medium text-[var(--text-primary)]">
           <span>{formatDateShort(ev.filingDate)}</span>
-          <a
-            href={ev.edgarUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open SEC 8-K filing for ${ev.symbol}`}
-            className="text-[var(--accent)] hover:underline"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          {safeExternalHref(ev.edgarUrl) && (
+            <a
+              href={safeExternalHref(ev.edgarUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open SEC 8-K filing for ${ev.symbol}`}
+              className="text-[var(--accent)] hover:underline"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
         </div>
         <div className="mt-0.5 text-xs text-[var(--text-muted)]">
           {formatRelativeSeconds(ev.acceptedAt || ev.filingDate)}

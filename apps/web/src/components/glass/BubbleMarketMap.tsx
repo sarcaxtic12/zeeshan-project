@@ -17,7 +17,7 @@ export interface BubbleMarketItem {
   sector: string;
   marketCapBillions: number;
   priceUsd: number;
-  priceCad?: number;
+  priceCad?: number | null;
   changePct: number;
   volume?: number;
   isWatchlist?: boolean;
@@ -58,7 +58,7 @@ export interface BubbleMarketMapProps {
   pinnedSymbols?: readonly string[];
   onPinnedSymbolsChange?: (symbols: string[]) => void;
   primaryCurrency?: 'USD' | 'CAD';
-  fxRate?: number;
+  fxRate?: number | null;
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   height?: number;
@@ -80,14 +80,16 @@ function clamp(val: number, min: number, max: number): number {
 function formatCompactPrice(
   item: BubbleMarketItem,
   currency: 'USD' | 'CAD',
-  fxRate: number,
+  fxRate: number | null | undefined,
 ): string {
   if (currency === 'CAD') {
     const cad =
       typeof item.priceCad === 'number' && Number.isFinite(item.priceCad)
         ? item.priceCad
-        : item.priceUsd * fxRate;
-    return `CA$${cad.toFixed(cad >= 100 ? 1 : 2)}`;
+        : typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+          ? item.priceUsd * fxRate
+          : null;
+    return cad !== null ? `CA$${cad.toFixed(cad >= 100 ? 1 : 2)}` : '—';
   }
   return `$${item.priceUsd.toFixed(item.priceUsd >= 100 ? 1 : 2)}`;
 }
@@ -356,7 +358,7 @@ export const BubbleMarketMap: React.FC<BubbleMarketMapProps> = ({
   pinnedSymbols,
   onPinnedSymbolsChange,
   primaryCurrency = 'USD',
-  fxRate = 1.38,
+  fxRate = null,
   title = 'Market Field',
   subtitle = 'Circle area reflects market cap • Color reflects session delta',
   height = 480,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -17,7 +17,8 @@ import {
 import { useAlerts } from '../../hooks/useAlerts';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
-import { usePwaUpdate } from '../../hooks/usePwaUpdate';
+import { useMarketClock } from '../../hooks/useMarketClock';
+import { usePwaUpdate, type PwaUpdateState } from '../../hooks/usePwaUpdate';
 import { useTheme } from '../../hooks/useTheme';
 import {
   formatCountdown,
@@ -35,6 +36,7 @@ import {
 
 export interface AppShellProps {
   children: React.ReactNode;
+  pwaUpdate?: PwaUpdateState;
 }
 
 function resolveActiveDockId(pathname: string): string {
@@ -50,26 +52,85 @@ function resolveActiveDockId(pathname: string): string {
   return 'home';
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children }) => {
+const MarketStatusClockPill: React.FC = React.memo(() => {
+  const { marketStatus } = useMarketClock();
+
+  const sessionProgress =
+    marketStatus.session === 'open'
+      ? Math.max(
+          10,
+          Math.min(
+            98,
+            Math.round(((23400 - marketStatus.countdownSec) / 23400) * 100),
+          ),
+        )
+      : marketStatus.session === 'pre' || marketStatus.session === 'after'
+        ? 45
+        : 100;
+
+  const sessionTone =
+    marketStatus.session === 'pre' || marketStatus.session === 'after'
+      ? 'warn'
+      : 'neutral';
+
+  const nextTransitionLocal = formatLocalTimeShort(
+    marketStatus.nextTransitionIso,
+  );
+
+  return (
+    <div
+      data-testid="market-status-badge"
+      title={`${marketStatus.label} · ${marketStatus.nextTransitionLabel} in ${formatCountdown(
+        marketStatus.countdownSec,
+      )} (${nextTransitionLocal})`}
+      className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] py-0.5 ps-1 pe-2.5 text-xs 2xl:inline-flex"
+    >
+      <GlassOrb
+        size="xs"
+        sizePx={22}
+        progress={sessionProgress}
+        tone={sessionTone}
+        ariaLabel={`Market session: ${marketStatus.label}`}
+      />
+      <span className="font-medium text-[var(--text-primary)]">
+        {marketStatus.label}
+      </span>
+      <span className="tabular-nums font-mono text-xs font-semibold text-[var(--text-secondary)]">
+        {formatCountdown(marketStatus.countdownSec)}
+      </span>
+    </div>
+  );
+});
+
+MarketStatusClockPill.displayName = 'MarketStatusClockPill';
+
+interface AppShellInnerProps {
+  children: React.ReactNode;
+  pwaUpdate: PwaUpdateState;
+}
+
+const AppShellInner: React.FC<AppShellInnerProps> = ({
+  children,
+  pwaUpdate,
+}) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const {
-    primaryCurrency,
-    setPrimaryCurrency,
-  } = useTheme();
+  const { primaryCurrency, setPrimaryCurrency } = useTheme();
   const {
     quotesBySymbol,
     fx,
-    marketStatus,
     quotaStatus,
     isStale,
     pendingNewsCount,
     refreshNow,
   } = useLiveQuotes();
   const { unreadCount } = useAlerts();
-  const pwaUpdate = usePwaUpdate();
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const handleClosePalette = useCallback(() => {
+    setPaletteOpen(false);
+  }, []);
 
   // Global Ctrl/Cmd+K shortcut
   useEffect(() => {
@@ -137,25 +198,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const activeDockId = resolveActiveDockId(location.pathname);
 
-  // Market session radial progress estimate
-  const sessionProgress =
-    marketStatus.session === 'open'
-      ? Math.max(
-          10,
-          Math.min(
-            98,
-            Math.round(((23400 - marketStatus.countdownSec) / 23400) * 100),
-          ),
-        )
-      : marketStatus.session === 'pre' || marketStatus.session === 'after'
-        ? 45
-        : 100;
-
-  const sessionTone =
-    marketStatus.session === 'pre' || marketStatus.session === 'after'
-      ? 'warn'
-      : 'neutral';
-
   const quotaRemainingPct = quotaStatus
     ? Math.round(quotaStatus.triageRemainingPct)
     : null;
@@ -166,10 +208,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         ? 'warn'
         : 'neutral';
 
+  const hasFxRate =
+    fx.rate !== null && Number.isFinite(fx.rate) && fx.rate > 0;
   const fxTimeLocal = formatLocalTimeShort(fx.updatedAt);
-  const nextTransitionLocal = formatLocalTimeShort(
-    marketStatus.nextTransitionIso,
-  );
+  const fxTitle = hasFxRate
+    ? `1 USD = ${fx.rate!.toFixed(4)} CAD (${fx.source} · ${fxTimeLocal}) — Click to switch primary currency`
+    : 'USD/CAD exchange rate unavailable — Click to switch primary currency';
+  const fxAriaLabel = hasFxRate
+    ? `Primary currency ${primaryCurrency}. 1 USD equals ${fx.rate!.toFixed(
+        4,
+      )} CAD. Click to switch.`
+    : `Primary currency ${primaryCurrency}. USD to CAD exchange rate unavailable. Click to switch.`;
+  const fxDesktopText = hasFxRate ? `${fx.rate!.toFixed(4)} CAD` : '—';
+  const fxMobileText = hasFxRate ? fx.rate!.toFixed(3) : '—';
 
   const brandAndSearchSlot = (
     <div className="flex shrink-0 items-center gap-1.5">
@@ -207,28 +258,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const telemetrySlot = (
     <div className="flex shrink-0 items-center gap-1 xl:gap-1.5">
-      {/* Market Clock Orb + Countdown Pill */}
-      <div
-        data-testid="market-status-badge"
-        title={`${marketStatus.label} · ${marketStatus.nextTransitionLabel} in ${formatCountdown(
-          marketStatus.countdownSec,
-        )} (${nextTransitionLocal})`}
-        className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] py-0.5 ps-1 pe-2.5 text-xs 2xl:inline-flex"
-      >
-        <GlassOrb
-          size="xs"
-          sizePx={22}
-          progress={sessionProgress}
-          tone={sessionTone}
-          ariaLabel={`Market session: ${marketStatus.label}`}
-        />
-        <span className="font-medium text-[var(--text-primary)]">
-          {marketStatus.label}
-        </span>
-        <span className="tabular-nums font-mono text-xs font-semibold text-[var(--text-secondary)]">
-          {formatCountdown(marketStatus.countdownSec)}
-        </span>
-      </div>
+      {/* Market Clock Orb + Countdown Pill (isolated 1 Hz subscription) */}
+      <MarketStatusClockPill />
 
       {/* USD/CAD FX Pill + One-Tap Currency Toggle */}
       <button
@@ -237,17 +268,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onClick={() =>
           setPrimaryCurrency(primaryCurrency === 'CAD' ? 'USD' : 'CAD')
         }
-        title={`1 USD = ${fx.rate.toFixed(4)} CAD (${fx.source} · ${fxTimeLocal}) — Click to switch primary currency`}
-        aria-label={`Primary currency ${primaryCurrency}. 1 USD equals ${fx.rate.toFixed(
-          4,
-        )} CAD. Click to switch.`}
+        title={fxTitle}
+        aria-label={fxAriaLabel}
         className="coarse-hit-target hidden h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)] lg:inline-flex"
       >
         <span className="hidden font-bold text-[var(--accent)] xl:inline">
           {primaryCurrency}
         </span>
         <span className="hidden text-[var(--text-muted)] xl:inline">·</span>
-        <span className="font-semibold">{fx.rate.toFixed(4)} CAD</span>
+        <span className="font-semibold">{fxDesktopText}</span>
       </button>
 
       {/* Daily AI Quota Circular Orb */}
@@ -358,7 +387,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             }
             className="coarse-hit-target rounded-full border border-[var(--hairline-border)] bg-[var(--surface-low)] px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums"
           >
-            {primaryCurrency} · {fx.rate.toFixed(3)}
+            {primaryCurrency} · {fxMobileText}
           </button>
 
           <GlassOrb
@@ -402,7 +431,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       <CommandPalette
         isOpen={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
+        onClose={handleClosePalette}
         quotesBySymbol={quotesBySymbol}
       />
 
@@ -421,4 +450,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <AppSnackbarHost />
     </div>
   );
+};
+
+const AppShellWithOwnPwaUpdate: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const pwaUpdate = usePwaUpdate();
+  return <AppShellInner pwaUpdate={pwaUpdate}>{children}</AppShellInner>;
+};
+
+export const AppShell: React.FC<AppShellProps> = ({ children, pwaUpdate }) => {
+  if (pwaUpdate) {
+    return <AppShellInner pwaUpdate={pwaUpdate}>{children}</AppShellInner>;
+  }
+  return <AppShellWithOwnPwaUpdate>{children}</AppShellWithOwnPwaUpdate>;
 };

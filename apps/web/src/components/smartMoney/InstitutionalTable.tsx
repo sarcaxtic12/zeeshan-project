@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  convertUsdToCad,
+  tryConvertUsdToCad,
   type HoldingAction,
   type InstitutionalHolding,
   type InstitutionalTableProps,
@@ -13,6 +13,7 @@ import {
   formatCurrency,
   formatDateShort,
   formatSignedPercent,
+  safeExternalHref,
 } from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
@@ -24,7 +25,7 @@ const COLUMN_COUNT = 8;
 
 export interface ExtendedInstitutionalTableProps
   extends InstitutionalTableProps {
-  fxRate?: number;
+  fxRate?: number | null;
 }
 
 function actionBadgeMeta(action: HoldingAction): {
@@ -51,13 +52,16 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
   lagNotice,
   onSelectFund,
   onSelectTicker,
-  fxRate = 1.38,
+  fxRate = null,
   isLoading = false,
 }) => {
   const [sortKey, setSortKey] = useState<SortKey>('valueUsd');
   const [sortDesc, setSortDesc] = useState<boolean>(true);
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1.38;
+  const safeFx =
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : null;
 
   const sortedHoldings = useMemo(() => {
     const copy = [...holdings];
@@ -100,7 +104,7 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
 
   const renderRow = (h: InstitutionalHolding) => {
     const badge = actionBadgeMeta(h.action);
-    const valCad = convertUsdToCad(h.valueUsd, safeFx);
+    const valCad = tryConvertUsdToCad(h.valueUsd, safeFx);
     const qoqPos = h.sharesChangePct > 0;
     const qoqNeg = h.sharesChangePct < 0;
     return (
@@ -195,9 +199,9 @@ export const InstitutionalTable: React.FC<ExtendedInstitutionalTableProps> = ({
         <td className="px-3 py-2.5 text-right">
           <div className="inline-flex items-center justify-end gap-1">
             <span>{formatDateShort(h.filingDate)}</span>
-            {h.edgarUrl && (
+            {safeExternalHref(h.edgarUrl) && (
               <a
-                href={h.edgarUrl}
+                href={safeExternalHref(h.edgarUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Open official SEC filing for ${h.fundName}`}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Activity,
@@ -69,9 +69,13 @@ import {
   getNoiseBlocklist,
   getWsUrl,
   setApiBaseUrlOverride,
+  validateApiBaseUrl,
 } from '../../lib/api';
 import { formatRelativeSeconds } from '../../lib/format';
-import { AdminPage } from './AdminPage';
+
+const AdminPage = lazy(() =>
+  import('./AdminPage').then((m) => ({ default: m.AdminPage })),
+);
 
 type SettingsSection = 'settings' | 'admin';
 
@@ -216,12 +220,10 @@ export const SettingsPage: React.FC = () => {
     void loadDiagnosticsAndSettings();
   }, [loadDiagnosticsAndSettings]);
 
-  // Live Discord-to-Web state_sync for settings & noise_blocklist + live quota_update
+  // Live Discord-to-Web state_sync for noise_blocklist + live quota_update
+  // (settings domain sync is handled centrally in useLiveQuotes)
   useEffect(() => {
     const unsubSync = onRealtimeStateSync((domain) => {
-      if (domain === 'settings') {
-        void syncFromServer();
-      }
       if (domain === 'noise_blocklist') {
         void loadDiagnosticsAndSettings();
       }
@@ -235,7 +237,7 @@ export const SettingsPage: React.FC = () => {
       unsubSync();
       unsubQuota();
     };
-  }, [loadDiagnosticsAndSettings, syncFromServer]);
+  }, [loadDiagnosticsAndSettings]);
 
   const handleToggleDiscordCategory = (key: keyof DiscordCategoryToggles) => {
     const nextCategories: DiscordCategoryToggles = {
@@ -289,11 +291,12 @@ export const SettingsPage: React.FC = () => {
     const pattern = newBlockPattern.trim();
     if (!pattern) return;
 
+    const reason = newBlockReason.trim() || 'User-defined filter';
     const optimistic: NoiseBlocklistEntry = {
       id: `nb-${Date.now()}`,
       kind: newBlockKind,
       pattern,
-      reason: newBlockReason.trim() || 'User-defined filter',
+      reason,
       hitCount: 0,
       createdAt: new Date().toISOString(),
     };
@@ -307,7 +310,7 @@ export const SettingsPage: React.FC = () => {
       >('/api/noise-blocklist', {
         kind: newBlockKind,
         pattern,
-        reason: optimistic.reason,
+        reason,
       });
       const entry =
         created && 'entry' in created ? created.entry : created;
@@ -316,43 +319,82 @@ export const SettingsPage: React.FC = () => {
           prev.map((b) => (b.id === optimistic.id ? entry : b)),
         );
       }
-    } catch {
-      // keep optimistic
+    } catch (err) {
+      setBlocklist((prev) => prev.filter((b) => b.id !== optimistic.id));
+      setNewBlockPattern(pattern);
+      setNewBlockReason(newBlockReason.trim());
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Could not save blocklist rule on the server.',
+        tone: 'loss',
+      });
     }
   };
 
   const handleDeleteBlocklistEntry = async (id: string) => {
-    const removed = blocklist.find((b) => b.id === id);
+    const prevBlocklist = blocklist;
+    const removed = prevBlocklist.find((b) => b.id === id);
     setBlocklist((prev) => prev.filter((b) => b.id !== id));
-    if (removed) {
-      showSnackbar({
-        message: `Removed "${removed.pattern}" from blocklist.`,
-        actionLabel: 'Undo',
-        onAction: async () => {
-          setBlocklist((prev) => [removed, ...prev]);
-          try {
-            await apiPost('/api/noise-blocklist', {
-              kind: removed.kind,
-              pattern: removed.pattern,
-              reason: removed.reason,
-            });
-          } catch {
-            // optimistic restore kept locally
-          }
-        },
-      });
-    }
     try {
       await apiDelete(`/api/noise-blocklist/${encodeURIComponent(id)}`);
-    } catch {
-      // keep optimistic update
+      if (removed) {
+        showSnackbar({
+          message: `Removed "${removed.pattern}" from blocklist.`,
+          actionLabel: 'Undo',
+          onAction: async () => {
+            try {
+              const recreated = await apiPost<
+                NoiseBlocklistEntry | { entry: NoiseBlocklistEntry }
+              >('/api/noise-blocklist', {
+                kind: removed.kind,
+                pattern: removed.pattern,
+                reason: removed.reason,
+              });
+              const entry =
+                recreated && 'entry' in recreated ? recreated.entry : recreated;
+              setBlocklist((prev) => [entry?.id ? entry : removed, ...prev]);
+            } catch (undoErr) {
+              showSnackbar({
+                message:
+                  undoErr instanceof Error
+                    ? undoErr.message
+                    : 'Could not restore blocklist rule on the server.',
+                tone: 'loss',
+              });
+            }
+          },
+        });
+      }
+    } catch (err) {
+      setBlocklist(prevBlocklist);
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Could not remove blocklist rule on the server.',
+        tone: 'loss',
+      });
     }
   };
 
   const handleSaveApiUrl = (e: React.FormEvent) => {
     e.preventDefault();
-    setApiBaseUrlOverride(apiUrlInput || null);
-    setHealthStatus('Saved backend URL override.');
+    const checked = validateApiBaseUrl(apiUrlInput);
+    if (!checked.valid) {
+      setHealthStatus(
+        'Invalid backend URL. Enter an empty value or an http:// or https:// origin (for example, https://meridian.example.ts.net).',
+      );
+      return;
+    }
+    setApiBaseUrlOverride(checked.normalized || null);
+    setApiUrlInput(checked.normalized);
+    setHealthStatus(
+      checked.normalized
+        ? `Saved backend URL override (${checked.normalized}).`
+        : 'Cleared backend URL override (using same-origin API).',
+    );
   };
 
   const handleTestHealth = async () => {
@@ -446,7 +488,15 @@ export const SettingsPage: React.FC = () => {
       )}
 
       {activeSection === 'admin' && isAdmin ? (
-        <AdminPage embedded />
+        <Suspense
+          fallback={
+            <div className="flex min-h-[30vh] items-center justify-center px-4 text-sm text-[var(--text-secondary)]">
+              Loading Admin Portal…
+            </div>
+          }
+        >
+          <AdminPage embedded />
+        </Suspense>
       ) : (
         <>
           {/* Account */}

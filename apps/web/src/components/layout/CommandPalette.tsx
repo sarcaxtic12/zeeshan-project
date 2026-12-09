@@ -21,7 +21,7 @@ import { uxMotion, uxRadius } from '../../design-system';
 import { useTheme } from '../../hooks/useTheme';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
 import { search as apiSearch, type SearchResponse } from '../../lib/api';
-import { convertUsdToCad } from '@meridian/shared';
+import { tryConvertUsdToCad } from '@meridian/shared';
 import { formatCurrency, formatSignedPercent } from '../../lib/format';
 
 export interface CommandPaletteProps {
@@ -184,7 +184,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       );
     })
       .sort((a, b) => {
-        if (!q) return b.marketCapBillions - a.marketCapBillions;
+        const capA = a.marketCapBillions ?? -1;
+        const capB = b.marketCapBillions ?? -1;
+        if (!q) return capB - capA;
         const aExact =
           a.symbol.toLowerCase() === q
             ? 0
@@ -198,7 +200,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               ? 1
               : 2;
         if (aExact !== bExact) return aExact - bExact;
-        return b.marketCapBillions - a.marketCapBillions;
+        return capB - capA;
       })
       .slice(0, q ? 8 : 6)
       .map((item): SearchHit => {
@@ -462,7 +464,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       <div className="text-xs font-semibold text-[var(--text-primary)]">
                         {formatCurrency(
                           primaryCurrency === 'CAD'
-                            ? convertUsdToCad(hit.priceUsd, fx.rate)
+                            ? tryConvertUsdToCad(hit.priceUsd, fx.rate)
                             : hit.priceUsd,
                           primaryCurrency,
                         )}

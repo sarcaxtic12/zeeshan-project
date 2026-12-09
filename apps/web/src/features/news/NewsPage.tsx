@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RefreshCw, Search, Sparkles } from 'lucide-react';
-import type {
-  DataProvenance,
-  ImpactTag,
-  NewsCluster,
-  NewsFeedResponse,
-  NewsTriageRecord,
-  SentimentLabel,
-  StockNewsFeedResponse,
-  TriageFeedbackAction,
-  TriageFeedResponse,
+import {
+  normalizeTickerSymbol,
+  type DataProvenance,
+  type ImpactTag,
+  type NewsCluster,
+  type NewsFeedResponse,
+  type NewsTriageRecord,
+  type SentimentLabel,
+  type StockNewsFeedResponse,
+  type TriageFeedbackAction,
+  type TriageFeedResponse,
 } from '@meridian/shared';
 import {
   GlassBadge,
@@ -78,10 +79,10 @@ export const NewsPage: React.FC = () => {
 
   // Stock News tab state
   const [selectedStockSymbol, setSelectedStockSymbol] = useState<string>(
-    () => (searchParams.get('ticker') ?? '').trim().toUpperCase(),
+    () => normalizeTickerSymbol(searchParams.get('ticker') ?? ''),
   );
   const [stockSearchInput, setStockSearchInput] = useState<string>(
-    () => (searchParams.get('ticker') ?? '').trim().toUpperCase(),
+    () => normalizeTickerSymbol(searchParams.get('ticker') ?? ''),
   );
   const [stockFeed, setStockFeed] = useState<StockNewsFeedResponse | null>(
     null,
@@ -113,13 +114,23 @@ export const NewsPage: React.FC = () => {
   >('all');
   const [selectedTimeWindow, setSelectedTimeWindow] = useState<string>('all');
 
+  const radarSeqRef = useRef(0);
+  const radarAbortRef = useRef<AbortController | null>(null);
+  const stockSeqRef = useRef(0);
+  const stockAbortRef = useRef<AbortController | null>(null);
+
   const articleParam = searchParams.get('article');
   const highlightedArticleId = articleParam;
 
   const loadRadarAndFeed = useCallback(async () => {
+    radarAbortRef.current?.abort();
+    const controller = new AbortController();
+    radarAbortRef.current = controller;
+    const seq = ++radarSeqRef.current;
+
     setIsLoading(true);
     setErrorMsg(null);
-    const cleanTicker = tickerFilter.trim().toUpperCase();
+    const cleanTicker = normalizeTickerSymbol(tickerFilter);
 
     try {
       const triageQs = new URLSearchParams({ limit: '60' });
@@ -140,11 +151,17 @@ export const NewsPage: React.FC = () => {
       const [triageRes, newsRes] = await Promise.allSettled([
         apiGet<TriageFeedResponse | { items: NewsTriageRecord[] }>(
           `/api/triage/feed?${triageQs.toString()}`,
+          { signal: controller.signal },
         ),
         apiGet<NewsFeedResponse | { clusters: NewsCluster[]; updatedAt?: string }>(
           `/api/news?${newsQs.toString()}`,
+          { signal: controller.signal },
         ),
       ]);
+
+      if (seq !== radarSeqRef.current || controller.signal.aborted) {
+        return;
+      }
 
       if (triageRes.status === 'rejected' && newsRes.status === 'rejected') {
         throw triageRes.reason instanceof Error
@@ -189,13 +206,18 @@ export const NewsPage: React.FC = () => {
 
       clearPendingNews();
     } catch (err) {
+      if (seq !== radarSeqRef.current || controller.signal.aborted) {
+        return;
+      }
       setErrorMsg(
         err instanceof Error
           ? err.message
           : 'Unable to load Critical Intelligence Radar.',
       );
     } finally {
-      setIsLoading(false);
+      if (seq === radarSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [
     tickerFilter,
@@ -208,35 +230,52 @@ export const NewsPage: React.FC = () => {
 
   useEffect(() => {
     void loadRadarAndFeed();
+    return () => {
+      radarAbortRef.current?.abort();
+    };
   }, [loadRadarAndFeed]);
 
   const loadStockNews = useCallback(async () => {
+    stockAbortRef.current?.abort();
+    const controller = new AbortController();
+    stockAbortRef.current = controller;
+    const seq = ++stockSeqRef.current;
+
     setIsStockLoading(true);
     setStockErrorMsg(null);
     try {
       const qs = new URLSearchParams({ limit: '50' });
-      const cleanSymbol = selectedStockSymbol.trim().toUpperCase();
+      const cleanSymbol = normalizeTickerSymbol(selectedStockSymbol);
       if (cleanSymbol) {
         qs.set('symbol', cleanSymbol);
       } else if (watchlistSymbols.length > 0) {
         qs.set(
           'symbols',
-          watchlistSymbols.map((s) => s.toUpperCase()).join(','),
+          watchlistSymbols.map((s) => normalizeTickerSymbol(s)).join(','),
         );
       }
 
       const data = await apiGet<StockNewsFeedResponse>(
         `/api/news/stock?${qs.toString()}`,
+        { signal: controller.signal },
       );
+      if (seq !== stockSeqRef.current || controller.signal.aborted) {
+        return;
+      }
       setStockFeed(data);
     } catch (err) {
+      if (seq !== stockSeqRef.current || controller.signal.aborted) {
+        return;
+      }
       setStockErrorMsg(
         err instanceof Error
           ? err.message
           : 'Unable to load company news right now.',
       );
     } finally {
-      setIsStockLoading(false);
+      if (seq === stockSeqRef.current) {
+        setIsStockLoading(false);
+      }
     }
   }, [selectedStockSymbol, watchlistSymbols]);
 
@@ -244,6 +283,9 @@ export const NewsPage: React.FC = () => {
     if (viewMode === 'stocks') {
       void loadStockNews();
     }
+    return () => {
+      stockAbortRef.current?.abort();
+    };
   }, [viewMode, loadStockNews]);
 
   // Subscribe directly to live WebSocket triage_pending -> triage_complete, news & Discord state_sync

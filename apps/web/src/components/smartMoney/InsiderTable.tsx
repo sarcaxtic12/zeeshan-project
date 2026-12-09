@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  convertUsdToCad,
+  tryConvertUsdToCad,
   type InsiderTableProps,
   type InsiderTrade,
 } from '@meridian/shared';
@@ -14,11 +14,15 @@ import {
 } from 'lucide-react';
 import { GlassBadge, GlassVessel } from '../glass';
 import { uxRadius, uxSurface } from '../../design-system';
-import { formatCurrency, formatDateShort } from '../../lib/format';
+import {
+  formatCurrency,
+  formatDateShort,
+  safeExternalHref,
+} from '../../lib/format';
 import { TABULAR_STYLE } from '../charts/chartUtils';
 
 export interface ExtendedInsiderTableProps extends InsiderTableProps {
-  fxRate?: number;
+  fxRate?: number | null;
 }
 
 type InsiderSortKey = 'shares' | 'priceUsd' | 'totalValueUsd' | 'transactionDate';
@@ -43,13 +47,16 @@ function txBadgeTone(txType: InsiderTrade['transactionType']): {
 export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
   trades,
   onSelectTicker,
-  fxRate = 1.38,
+  fxRate = null,
   isLoading = false,
 }) => {
   const [sortKey, setSortKey] = useState<InsiderSortKey | null>(null);
   const [sortDesc, setSortDesc] = useState<boolean>(true);
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1.38;
+  const safeFx =
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : null;
 
   const sortedTrades = useMemo(() => {
     if (!sortKey) return trades;
@@ -120,7 +127,7 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
     const isNotable = Boolean(
       tr.isNotable || tr.notableReason || isWhale || isCluster,
     );
-    const cadValue = convertUsdToCad(tr.totalValueUsd, safeFx);
+    const cadValue = tryConvertUsdToCad(tr.totalValueUsd, safeFx);
 
     return (
       <tr
@@ -215,9 +222,9 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
         <td className="px-3 py-2.5 text-right">
           <div className="inline-flex items-center justify-end gap-1">
             <span>{formatDateShort(tr.transactionDate)}</span>
-            {tr.edgarUrl && (
+            {safeExternalHref(tr.edgarUrl) && (
               <a
-                href={tr.edgarUrl}
+                href={safeExternalHref(tr.edgarUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Open Form 4 filing for ${tr.insiderName}`}
