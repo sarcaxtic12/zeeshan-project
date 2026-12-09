@@ -81,12 +81,22 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[meridian-backend] received ${signal}, shutting down...`);
+    const forceExitTimer = setTimeout(() => process.exit(1), 5000);
+    forceExitTimer.unref();
+
     scheduler?.stop();
-    await created.close();
-    server.close(() => {
-      process.exit(0);
+    await created.realtime.close().catch(() => {});
+
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+      server.closeIdleConnections?.();
     });
-    setTimeout(() => process.exit(0), 3000).unref();
+
+    await created.close();
+    clearTimeout(forceExitTimer);
+    process.exit(0);
   };
 
   process.on('SIGINT', () => void shutdown('SIGINT'));

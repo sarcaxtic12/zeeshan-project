@@ -16,32 +16,68 @@ function round6(value: number): number {
 
 /**
  * Convert a USD amount to CAD using a spot USD/CAD FX rate.
- * Returns 0 if inputs are non-finite or fxRate is non-positive.
+ * Returns null if inputs are missing, non-finite, or fxRate is non-positive.
  */
-export function convertUsdToCad(usdAmount: number, fxRate: number): number {
+export function tryConvertUsdToCad(
+  usdAmount: number | null | undefined,
+  fxRate: number | null | undefined,
+): number | null {
   if (
+    usdAmount === null ||
+    usdAmount === undefined ||
+    fxRate === null ||
+    fxRate === undefined ||
     !Number.isFinite(usdAmount) ||
     !Number.isFinite(fxRate) ||
     fxRate <= 0
   ) {
-    return 0;
+    return null;
   }
   return round6(usdAmount * fxRate);
 }
 
 /**
  * Convert a CAD amount to USD using a spot USD/CAD FX rate.
- * Returns 0 if inputs are non-finite or fxRate is non-positive.
+ * Returns null if inputs are missing, non-finite, or fxRate is non-positive.
  */
-export function convertCadToUsd(cadAmount: number, fxRate: number): number {
+export function tryConvertCadToUsd(
+  cadAmount: number | null | undefined,
+  fxRate: number | null | undefined,
+): number | null {
   if (
+    cadAmount === null ||
+    cadAmount === undefined ||
+    fxRate === null ||
+    fxRate === undefined ||
     !Number.isFinite(cadAmount) ||
     !Number.isFinite(fxRate) ||
     fxRate <= 0
   ) {
-    return 0;
+    return null;
   }
   return round6(cadAmount / fxRate);
+}
+
+/**
+ * Convert a USD amount to CAD using a spot USD/CAD FX rate.
+ * Returns 0 if inputs are missing, non-finite, or fxRate is non-positive.
+ */
+export function convertUsdToCad(
+  usdAmount: number,
+  fxRate: number | null | undefined,
+): number {
+  return tryConvertUsdToCad(usdAmount, fxRate) ?? 0;
+}
+
+/**
+ * Convert a CAD amount to USD using a spot USD/CAD FX rate.
+ * Returns 0 if inputs are missing, non-finite, or fxRate is non-positive.
+ */
+export function convertCadToUsd(
+  cadAmount: number,
+  fxRate: number | null | undefined,
+): number {
+  return tryConvertCadToUsd(cadAmount, fxRate) ?? 0;
 }
 
 /**
@@ -342,22 +378,23 @@ export function normalizeCompareSeries(
 
 export interface PortfolioPositionQuoteInput {
   priceUsd: number;
-  priceCad?: number;
+  priceCad?: number | null;
   previousCloseUsd?: number;
   changeUsd?: number;
-  changeCad?: number;
+  changeCad?: number | null;
   changePct?: number;
   provenance?: DataProvenance;
 }
 
 /**
  * Compute dual-currency (USD + CAD) cost basis, market value, unrealized gain/loss,
- * and day P&L for a single portfolio position. Never fabricates prices when quote is missing.
+ * and day P&L for a single portfolio position. Never fabricates prices or FX conversions
+ * when quote or FX rate is missing.
  */
 export function computePortfolioPositionMetrics(
   position: PortfolioPosition,
   quote: PortfolioPositionQuoteInput | null | undefined,
-  fxRate: number,
+  fxRate: number | null,
   totalPortfolioMarketValueUsd = 0,
 ): PortfolioPositionMetrics {
   const safeShares =
@@ -368,17 +405,18 @@ export function computePortfolioPositionMetrics(
     Number.isFinite(position.avgCost) && position.avgCost > 0
       ? position.avgCost
       : 0;
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 0;
+  const safeFx =
+    fxRate !== null && Number.isFinite(fxRate) && fxRate > 0 ? fxRate : null;
 
   let costBasisUsd = 0;
   let costBasisCad = 0;
 
   if (position.costCurrency === 'CAD') {
     costBasisCad = round6(safeShares * safeAvgCost);
-    costBasisUsd = safeFx > 0 ? convertCadToUsd(costBasisCad, safeFx) : 0;
+    costBasisUsd = safeFx !== null ? convertCadToUsd(costBasisCad, safeFx) : 0;
   } else {
     costBasisUsd = round6(safeShares * safeAvgCost);
-    costBasisCad = safeFx > 0 ? convertUsdToCad(costBasisUsd, safeFx) : 0;
+    costBasisCad = safeFx !== null ? convertUsdToCad(costBasisUsd, safeFx) : 0;
   }
 
   if (!quote || !Number.isFinite(quote.priceUsd) || quote.priceUsd <= 0) {
@@ -404,22 +442,32 @@ export function computePortfolioPositionMetrics(
   const currentPriceUsd = quote.priceUsd;
   const currentPriceCad =
     quote.priceCad !== undefined &&
+    quote.priceCad !== null &&
     Number.isFinite(quote.priceCad) &&
     quote.priceCad > 0
       ? quote.priceCad
-      : convertUsdToCad(currentPriceUsd, safeFx);
+      : tryConvertUsdToCad(currentPriceUsd, safeFx);
 
   const marketValueUsd = round6(safeShares * currentPriceUsd);
-  const marketValueCad = round6(safeShares * currentPriceCad);
+  const marketValueCad =
+    currentPriceCad !== null ? round6(safeShares * currentPriceCad) : null;
 
-  const unrealizedGainUsd = round6(marketValueUsd - costBasisUsd);
-  const unrealizedGainCad = round6(marketValueCad - costBasisCad);
+  const unrealizedGainUsd =
+    position.costCurrency === 'USD' || safeFx !== null
+      ? round6(marketValueUsd - costBasisUsd)
+      : null;
+  const unrealizedGainCad =
+    marketValueCad !== null &&
+    (position.costCurrency === 'CAD' || safeFx !== null)
+      ? round6(marketValueCad - costBasisCad)
+      : null;
 
-  let unrealizedGainPct = 0;
+  let unrealizedGainPct: number | null = 0;
   if (position.costCurrency === 'CAD' && costBasisCad > 0) {
-    unrealizedGainPct = round6(
-      ((marketValueCad - costBasisCad) / costBasisCad) * 100,
-    );
+    unrealizedGainPct =
+      marketValueCad !== null
+        ? round6(((marketValueCad - costBasisCad) / costBasisCad) * 100)
+        : null;
   } else if (costBasisUsd > 0) {
     unrealizedGainPct = round6(
       ((marketValueUsd - costBasisUsd) / costBasisUsd) * 100,
@@ -438,12 +486,15 @@ export function computePortfolioPositionMetrics(
   }
 
   const unitChangeCad =
-    quote.changeCad !== undefined && Number.isFinite(quote.changeCad)
+    quote.changeCad !== undefined &&
+    quote.changeCad !== null &&
+    Number.isFinite(quote.changeCad)
       ? quote.changeCad
-      : convertUsdToCad(unitChangeUsd, safeFx);
+      : tryConvertUsdToCad(unitChangeUsd, safeFx);
 
   const dayChangeUsd = round6(safeShares * unitChangeUsd);
-  const dayChangeCad = round6(safeShares * unitChangeCad);
+  const dayChangeCad =
+    unitChangeCad !== null ? round6(safeShares * unitChangeCad) : null;
 
   let dayChangePct = 0;
   if (quote.changePct !== undefined && Number.isFinite(quote.changePct)) {
@@ -492,10 +543,11 @@ export function computePortfolioSummary(
   quotesBySymbol:
     | ReadonlyMap<string, PortfolioPositionQuoteInput>
     | Record<string, PortfolioPositionQuoteInput | undefined>,
-  fxRate: number,
+  fxRate: number | null,
   asOf: string = new Date().toISOString(),
 ): PortfolioSummary {
-  const safeFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 0;
+  const safeFx =
+    fxRate !== null && Number.isFinite(fxRate) && fxRate > 0 ? fxRate : null;
 
   const lookupQuote = (
     symbol: string,
@@ -537,14 +589,18 @@ export function computePortfolioSummary(
     totalCostBasisUsd += item.costBasisUsd;
     totalCostBasisCad += item.costBasisCad;
 
-    if (item.marketValueUsd !== null && item.marketValueCad !== null) {
+    if (item.marketValueUsd !== null) {
       pricedPositionsCount += 1;
       pricedCostBasisUsd += item.costBasisUsd;
-      pricedCostBasisCad += item.costBasisCad;
       totalMarketValueUsd += item.marketValueUsd;
-      totalMarketValueCad += item.marketValueCad;
       totalDayChangeUsd += item.dayChangeUsd ?? 0;
-      totalDayChangeCad += item.dayChangeCad ?? 0;
+
+      if (item.marketValueCad !== null) {
+        pricedCostBasisCad += item.costBasisCad;
+        totalMarketValueCad += item.marketValueCad;
+        totalDayChangeCad += item.dayChangeCad ?? 0;
+      }
+
       if (item.provenance !== 'live') {
         allLive = false;
       }

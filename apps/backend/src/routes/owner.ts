@@ -28,6 +28,8 @@ import {
   parseCookies,
   timingSafeSecretEquals,
 } from '../utils/security.js';
+import { validateSafeRegexPattern } from '../utils/safeRegex.js';
+import { requireAdminOrDirectLanOwner } from './auth.js';
 
 function resolveUserId(req: Request): string {
   return req.user?.id ?? DEFAULT_USER_ID;
@@ -780,6 +782,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
 
   router.post(
     '/noise-blocklist',
+    requireAdminOrDirectLanOwner,
     asyncHandler(async (req, res) => {
       const parsed = noiseBlocklistCreateSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -791,10 +794,12 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       }
 
       if (parsed.data.kind === 'title_regex') {
-        try {
-          new RegExp(parsed.data.pattern, 'i');
-        } catch {
-          res.status(400).json({ error: 'Invalid regular expression pattern' });
+        const validation = validateSafeRegexPattern(parsed.data.pattern);
+        if (!validation.ok) {
+          res.status(400).json({
+            error: validation.error,
+            code: 'UNSAFE_REGEX_PATTERN',
+          });
           return;
         }
       }
@@ -810,6 +815,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
 
   router.delete(
     '/noise-blocklist/:id',
+    requireAdminOrDirectLanOwner,
     asyncHandler(async (req, res) => {
       const id = req.params.id?.trim();
       if (!id) {

@@ -1400,7 +1400,7 @@ export class EdgarAdapter {
       }
 
       const estimatedValueUsd = Math.round(
-        ticker.marketCapBillions * 1e9 * (ownershipPct / 100),
+        (ticker.marketCapBillions ?? 0) * 1e9 * (ownershipPct / 100),
       );
       const refPrice = ticker.baselinePrice ?? 0;
       const estimatedShares =

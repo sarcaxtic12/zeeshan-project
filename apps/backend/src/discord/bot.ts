@@ -548,36 +548,7 @@ export class MeridianDiscordBot implements DiscordBotService {
     });
 
     client.on(Events.InteractionCreate, async (interaction) => {
-      try {
-        if (interaction.isChatInputCommand()) {
-          await handleDiscordSlashCommand(
-            interaction as ChatInputCommandInteraction,
-            this.buildCommandsDeps(),
-          );
-          return;
-        }
-        if (interaction.isButton()) {
-          await handleDiscordButtonInteraction(
-            interaction as ButtonInteraction,
-            this.buildInteractionsDeps(),
-          );
-        }
-      } catch (err) {
-        console.error('[discord] Interaction error:', err);
-        const msg =
-          err instanceof Error ? err.message : 'Unexpected interaction error';
-        if (interaction.isRepliable()) {
-          if (interaction.deferred || interaction.replied) {
-            await interaction
-              .editReply({ content: `⚠️ Error: ${msg}` })
-              .catch(() => undefined);
-          } else {
-            await interaction
-              .reply({ content: `⚠️ Error: ${msg}`, ephemeral: true })
-              .catch(() => undefined);
-          }
-        }
-      }
+      await this.handleInteraction(interaction);
     });
 
     client.on(Events.Error, (err) => {
@@ -592,6 +563,70 @@ export class MeridianDiscordBot implements DiscordBotService {
         err instanceof Error ? err.message : err,
       );
       this.connected = false;
+    }
+  }
+
+  public async handleInteraction(interaction: {
+    user: { id: string };
+    isRepliable(): boolean;
+    isChatInputCommand(): boolean;
+    isButton(): boolean;
+    deferred?: boolean;
+    replied?: boolean;
+    reply?: (payload: { content: string; ephemeral?: boolean }) => Promise<unknown>;
+    editReply?: (payload: { content: string }) => Promise<unknown>;
+  }): Promise<void> {
+    try {
+      const ownerUserId = this.deps.discordConfig.ownerUserId?.trim();
+      if (!ownerUserId || interaction.user.id !== ownerUserId) {
+        if (
+          interaction.isRepliable() &&
+          !interaction.deferred &&
+          !interaction.replied &&
+          typeof interaction.reply === 'function'
+        ) {
+          await interaction
+            .reply({
+              content:
+                '⛔ Unauthorized: Only the configured Meridian owner may interact with this bot.',
+              ephemeral: true,
+            })
+            .catch(() => undefined);
+        }
+        return;
+      }
+
+      if (interaction.isChatInputCommand()) {
+        await handleDiscordSlashCommand(
+          interaction as unknown as ChatInputCommandInteraction,
+          this.buildCommandsDeps(),
+        );
+        return;
+      }
+      if (interaction.isButton()) {
+        await handleDiscordButtonInteraction(
+          interaction as unknown as ButtonInteraction,
+          this.buildInteractionsDeps(),
+        );
+      }
+    } catch (err) {
+      console.error('[discord] Interaction error:', err);
+      const msg =
+        err instanceof Error ? err.message : 'Unexpected interaction error';
+      if (interaction.isRepliable()) {
+        if (
+          (interaction.deferred || interaction.replied) &&
+          typeof interaction.editReply === 'function'
+        ) {
+          await interaction
+            .editReply({ content: `⚠️ Error: ${msg}` })
+            .catch(() => undefined);
+        } else if (typeof interaction.reply === 'function') {
+          await interaction
+            .reply({ content: `⚠️ Error: ${msg}`, ephemeral: true })
+            .catch(() => undefined);
+        }
+      }
     }
   }
 
@@ -628,12 +663,12 @@ export class MeridianDiscordBot implements DiscordBotService {
             pair: 'USD/CAD',
             base: 'USD' as const,
             quote: 'CAD' as const,
-            rate: 1.38,
+            rate: null,
             updatedAt: new Date().toISOString(),
             asOf: new Date().toISOString(),
-            provenance: 'cached' as const,
-            source: 'fallback',
-            isStale: false,
+            provenance: 'unavailable' as const,
+            source: 'unavailable',
+            isStale: true,
           }),
     ]);
 
@@ -989,12 +1024,12 @@ export class MeridianDiscordBot implements DiscordBotService {
               pair: 'USD/CAD',
               base: 'USD',
               quote: 'CAD',
-              rate: 1.38,
+              rate: null,
               updatedAt: new Date().toISOString(),
               asOf: new Date().toISOString(),
-              provenance: 'cached',
-              source: 'fallback',
-              isStale: false,
+              provenance: 'unavailable',
+              source: 'unavailable',
+              isStale: true,
             }),
       getHistoryBars: (sym, days) =>
         this.deps.getHistoryBars
@@ -1048,7 +1083,7 @@ export class MeridianDiscordBot implements DiscordBotService {
           totalDayChangeUsd: 0,
           totalDayChangeCad: 0,
           totalDayChangePct: 0,
-          fxRate: 1.38,
+          fxRate: null,
           pricedPositionsCount: 0,
           totalPositionsCount: 0,
           provenance: 'unavailable',

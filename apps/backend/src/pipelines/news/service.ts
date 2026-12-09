@@ -35,6 +35,7 @@ import {
   type GeminiDisambiguator,
   type TaggerConfigLike,
 } from './tagger.js';
+import type { GeminiQuotaGovernor } from '../../ai/quotaGovernor.js';
 
 export class TickerNotFoundError extends Error {
   readonly statusCode = 404;
@@ -46,6 +47,8 @@ export class TickerNotFoundError extends Error {
 
 export interface NewsStorageLike extends Partial<FeedEtagCacheProvider> {
   upsertNewsArticles(articles: readonly NewsArticle[]): Promise<number>;
+  getNewsArticleById?(id: string): Promise<NewsArticle | null>;
+  getNewsArticlesByClusterId?(clusterId: string): Promise<NewsArticle[]>;
   getNewsArticles(filters?: {
     symbol?: string;
     source?: string;
@@ -87,6 +90,10 @@ export interface NewsServiceDeps {
   cache: NewsCacheLike;
   realtime: NewsRealtimeLike;
   config: NewsAdapterConfigLike & TaggerConfigLike;
+  quotaGovernor?: Pick<
+    GeminiQuotaGovernor,
+    'checkAndConsume' | 'recordRateLimitError'
+  >;
   onNewArticles?: (articles: NewsArticle[]) => Promise<void>;
   aggregator?: NewsSourceAggregator;
   socialAdapter?: SocialSentimentAdapter;
@@ -165,7 +172,9 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
   const geminiDisambiguator =
     deps.geminiDisambiguator !== undefined
       ? deps.geminiDisambiguator
-      : createGeminiTickerDisambiguator(deps.config);
+      : createGeminiTickerDisambiguator(deps.config, {
+          quotaGovernor: deps.quotaGovernor,
+        });
   const autoSeed = deps.autoSeed ?? true;
 
   let seedPromise: Promise<void> | null = null;
@@ -498,6 +507,25 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
     id: string,
   ): Promise<{ article: NewsArticle; cluster: NewsCluster } | null> {
     await ensureSeeded();
+    if (deps.storage.getNewsArticleById) {
+      const article = await deps.storage.getNewsArticleById(id);
+      if (!article) return null;
+      const clusterPeers =
+        article.clusterId && deps.storage.getNewsArticlesByClusterId
+          ? await deps.storage.getNewsArticlesByClusterId(article.clusterId)
+          : [article];
+      const hasSelf = clusterPeers.some((a) => a.id === article.id);
+      const articlesForCluster = hasSelf
+        ? clusterPeers
+        : [article, ...clusterPeers];
+      const clusters = clusterArticles(articlesForCluster);
+      const matchedCluster =
+        clusters.find((c) => c.articles.some((a) => a.id === article.id)) ??
+        clusters[0];
+      if (!matchedCluster) return null;
+      return { article, cluster: matchedCluster };
+    }
+
     const { articles } = await deps.storage.getNewsArticles({
       limit: 800,
       offset: 0,

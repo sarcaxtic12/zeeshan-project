@@ -430,7 +430,7 @@ export class YahooMarketAdapter {
             new Set([symbol, quote.name ?? symbol].filter(Boolean)),
           ),
           baselinePrice: quote.priceUsd,
-          marketCapBillions: quote.marketCapBillions ?? 25,
+          marketCapBillions: quote.marketCapBillions ?? null,
           peRatio: null,
           dividendYield: 0,
           fiftyTwoWeekLow: low52,

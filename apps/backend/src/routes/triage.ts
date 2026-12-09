@@ -11,6 +11,8 @@ import {
   type CriticalSeverity,
 } from '@meridian/shared';
 import type { DiscordBotService, TriageService } from '../types/container.js';
+import { DEFAULT_USER_ID } from '../storage/sqlite.js';
+import { requireAdminOrDirectLanOwner } from './auth.js';
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
@@ -112,12 +114,14 @@ export function createTriageRouter(deps: TriageRouterDeps): Router {
         ? Math.max(1, Math.min(200, Math.round(rawLimit)))
         : 40;
 
+      const userId = req.user?.id ?? DEFAULT_USER_ID;
       const feed = await deps.triage.getFeed({
         severity,
         catalystType,
         symbol: rawSymbol,
         watchlistOnly,
         limit,
+        userId,
       });
 
       res.json(feed);
@@ -127,6 +131,7 @@ export function createTriageRouter(deps: TriageRouterDeps): Router {
   // POST /api/triage/:id/feedback
   router.post(
     '/:id/feedback',
+    requireAdminOrDirectLanOwner,
     asyncHandler(async (req, res) => {
       if (!deps.triage) {
         res.status(503).json({ error: 'Triage service unavailable' });
@@ -166,6 +171,7 @@ export function createTriageRouter(deps: TriageRouterDeps): Router {
   // POST /api/triage/test-discord
   router.post(
     '/test-discord',
+    requireAdminOrDirectLanOwner,
     asyncHandler(async (_req, res) => {
       if (!deps.discord) {
         res.status(200).json({

@@ -22,7 +22,8 @@ export type StateSyncDomain =
   | 'settings'
   | 'topics'
   | 'calendar'
-  | 'noise_blocklist';
+  | 'noise_blocklist'
+  | 'alerts';
 
 export type WsServerMessage =
   | {

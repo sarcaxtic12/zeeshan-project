@@ -6,6 +6,7 @@ import {
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const DAILY_REQUEST_CAP = 180; // Safely under FMP 250/day free tier
 const REQUEST_TIMEOUT_MS = 8000;
+const MAX_CONSENSUS_CACHE_ENTRIES = 200;
 
 interface CacheEntry {
   data: AnalystConsensusSummary;
@@ -13,6 +14,18 @@ interface CacheEntry {
 }
 
 const consensusCache = new Map<string, CacheEntry>();
+
+function setConsensusCache(symbol: string, entry: CacheEntry): void {
+  if (consensusCache.has(symbol)) {
+    consensusCache.delete(symbol);
+  } else if (consensusCache.size >= MAX_CONSENSUS_CACHE_ENTRIES) {
+    const oldestKey = consensusCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      consensusCache.delete(oldestKey);
+    }
+  }
+  consensusCache.set(symbol, entry);
+}
 
 let dailyBudgetState = {
   utcDate: new Date().toISOString().slice(0, 10),
@@ -102,6 +115,7 @@ export async function fetchFmpAnalystConsensus(
   const now = Date.now();
   const cached = consensusCache.get(canonical);
   if (cached && now < cached.expiresAt) {
+    setConsensusCache(canonical, cached);
     return {
       ...cached.data,
       provenance: 'cached',
@@ -200,7 +214,7 @@ export async function fetchFmpAnalystConsensus(
     asOf: new Date().toISOString(),
   };
 
-  consensusCache.set(canonical, {
+  setConsensusCache(canonical, {
     data: summary,
     expiresAt: now + CACHE_TTL_MS,
   });

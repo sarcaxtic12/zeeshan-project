@@ -42,7 +42,7 @@ export interface EarningsCalendarItem {
   sector: string;
   reportDate: string;
   fiscalQuarter?: string;
-  timing?: 'BMO' | 'AMC' | 'TBA';
+  timing?: 'BMO' | 'AMC' | 'TBA' | null;
   epsEstimate?: number | null;
   revenueEstimateBillions?: number | null;
   priceUsd?: number;

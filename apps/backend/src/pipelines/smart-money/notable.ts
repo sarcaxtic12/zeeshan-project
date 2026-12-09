@@ -251,7 +251,9 @@ export function analyzeSmartMoneyNotable(
       const ticker = getTickerProfile(symbol);
       const impliedCompanyPct =
         explicitPct ??
-        (ticker && ticker.marketCapBillions > 0
+        (ticker &&
+        ticker.marketCapBillions != null &&
+        ticker.marketCapBillions > 0
           ? Math.round(
               (holding.valueUsd / (ticker.marketCapBillions * 1e9)) * 1000,
             ) / 10

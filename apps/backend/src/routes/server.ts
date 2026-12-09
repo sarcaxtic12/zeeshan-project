@@ -17,6 +17,7 @@ import {
 } from '@meridian/shared';
 import type { AppConfig } from '../config.js';
 import { getNextPacificMidnight, getPacificDateString } from '../ai/quotaGovernor.js';
+import { requireAdmin } from './auth.js';
 import type {
   DiscordBotService,
   OwnerStateService,
@@ -147,9 +148,10 @@ export function createServerRouter(deps: ServerHealthDeps): Router {
     }),
   );
 
-  // POST /api/server/backup -> trigger atomic SQLite VACUUM INTO hot backup
+  // POST /api/server/backup -> trigger atomic SQLite VACUUM INTO hot backup (admin-only)
   router.post(
     '/backup',
+    requireAdmin,
     asyncHandler(async (_req, res) => {
       const backup = await deps.storage.createHotBackup();
       const filename = path.basename(backup.filePath);
@@ -168,7 +170,6 @@ export function createServerRouter(deps: ServerHealthDeps): Router {
       res.json({
         ok: true,
         filename,
-        path: backup.filePath,
         sizeBytes: backup.sizeBytes,
         createdAt: backup.createdAt,
       });

@@ -26,7 +26,7 @@ export interface CompanyProfile {
    * Static reference metadata only; NEVER used to fabricate quotes or chart bars.
    */
   baselinePrice?: number;
-  marketCapBillions: number;
+  marketCapBillions: number | null;
   peRatio: number | null;
   dividendYield: number;
   fiftyTwoWeekLow: number;
@@ -44,9 +44,9 @@ export interface Quote {
   symbol: string;
   name?: string;
   priceUsd: number;
-  priceCad: number;
+  priceCad: number | null;
   changeUsd: number;
-  changeCad: number;
+  changeCad: number | null;
   changePct: number;
   previousCloseUsd: number;
   openUsd: number;
@@ -54,8 +54,8 @@ export interface Quote {
   lowUsd: number;
   volume: number;
   avgVolume?: number;
-  marketCapBillions?: number;
-  fxRate: number;
+  marketCapBillions?: number | null;
+  fxRate: number | null;
   currency?: 'USD' | 'CAD';
   nativePrice?: number;
   updatedAt: string;
@@ -70,7 +70,7 @@ export interface FxRate {
   pair: string;
   base: 'USD';
   quote: 'CAD';
-  rate: number;
+  rate: number | null;
   updatedAt: string;
   asOf: string;
   provenance: DataProvenance;
@@ -176,7 +176,7 @@ export interface HistoryResponse {
   range: ChartRange;
   interval: '5m' | '15m' | '1h' | '1d';
   currency: 'USD' | 'CAD';
-  fxRate: number;
+  fxRate: number | null;
   bars: OhlcvBar[];
   stats: ChartStats;
   drawdowns: DrawdownSegment[];
@@ -229,9 +229,9 @@ export interface BubbleMarketStock {
   name: string;
   sector: string;
   priceUsd: number;
-  priceCad: number;
+  priceCad: number | null;
   changePct: number;
-  marketCapBillions: number;
+  marketCapBillions: number | null;
   isTop12?: boolean;
   isWatchlist?: boolean;
   isPortfolio?: boolean;

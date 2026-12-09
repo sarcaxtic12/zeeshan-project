@@ -37,7 +37,18 @@ export interface CreateOwnerStateServiceDeps {
 export function createOwnerStateService(
   deps: CreateOwnerStateServiceDeps,
 ): OwnerStateService {
-  function broadcastSync(domain: StateSyncDomain): void {
+  function broadcastSyncForUser(
+    userId: string,
+    domain: StateSyncDomain,
+  ): void {
+    deps.realtime.broadcastToUser(userId, {
+      type: 'state_sync',
+      timestamp: new Date().toISOString(),
+      domain,
+    });
+  }
+
+  function broadcastGlobalSync(domain: StateSyncDomain): void {
     deps.realtime.broadcast({
       type: 'state_sync',
       timestamp: new Date().toISOString(),
@@ -54,7 +65,7 @@ export function createOwnerStateService(
     userId = DEFAULT_USER_ID,
   ): Promise<AppSettings> {
     const updated = await deps.storage.updateAppSettings(patch, userId);
-    broadcastSync('settings');
+    broadcastSyncForUser(userId, 'settings');
     return updated;
   }
 
@@ -69,7 +80,7 @@ export function createOwnerStateService(
     userId = DEFAULT_USER_ID,
   ): Promise<WatchlistItem[]> {
     const updated = await deps.storage.replaceWatchlist(items, userId);
-    broadcastSync('watchlist');
+    broadcastSyncForUser(userId, 'watchlist');
     return updated;
   }
 
@@ -113,7 +124,7 @@ export function createOwnerStateService(
         description: `Custom tracked security ${canonical}.`,
         aliases: [canonical],
         baselinePrice: 0,
-        marketCapBillions: 0,
+        marketCapBillions: null,
         peRatio: null,
         dividendYield: 0,
         fiftyTwoWeekLow: 0,
@@ -146,7 +157,7 @@ export function createOwnerStateService(
       userId,
     );
 
-    broadcastSync('watchlist');
+    broadcastSyncForUser(userId, 'watchlist');
     return { item, profile, quote };
   }
 
@@ -156,7 +167,7 @@ export function createOwnerStateService(
   ): Promise<WatchlistItem[]> {
     await deps.storage.removeWatchlistItem(symbol, userId);
     const list = await deps.storage.getWatchlist(userId);
-    broadcastSync('watchlist');
+    broadcastSyncForUser(userId, 'watchlist');
     return list;
   }
 
@@ -178,7 +189,10 @@ export function createOwnerStateService(
       deps.storage.getLatestFxRate(),
     ]);
 
-    const fxRate = fx && Number.isFinite(fx.rate) && fx.rate > 0 ? fx.rate : 1.3842;
+    const fxRate =
+      fx && typeof fx.rate === 'number' && Number.isFinite(fx.rate) && fx.rate > 0
+        ? fx.rate
+        : null;
     const quotesMap = new Map<string, Quote>();
     for (const q of quotes) {
       quotesMap.set(normalizeTickerSymbol(q.symbol), q);
@@ -229,7 +243,7 @@ export function createOwnerStateService(
 
     if (input.shares === 0) {
       await deps.storage.deletePortfolioPosition(canonical, userId);
-      broadcastSync('portfolio');
+      broadcastSyncForUser(userId, 'portfolio');
       return getPortfolio(userId);
     }
 
@@ -260,7 +274,7 @@ export function createOwnerStateService(
     };
 
     await deps.storage.upsertPortfolioPosition(position, userId);
-    broadcastSync('portfolio');
+    broadcastSyncForUser(userId, 'portfolio');
     return getPortfolio(userId);
   }
 
@@ -269,7 +283,7 @@ export function createOwnerStateService(
     userId = DEFAULT_USER_ID,
   ): Promise<PortfolioSummary> {
     await deps.storage.deletePortfolioPosition(symbol, userId);
-    broadcastSync('portfolio');
+    broadcastSyncForUser(userId, 'portfolio');
     return getPortfolio(userId);
   }
 
@@ -307,7 +321,7 @@ export function createOwnerStateService(
       createdAt: new Date().toISOString(),
     };
     const saved = await deps.storage.upsertCustomWatchTopic(topic, userId);
-    broadcastSync('topics');
+    broadcastSyncForUser(userId, 'topics');
     return saved;
   }
 
@@ -316,7 +330,7 @@ export function createOwnerStateService(
     userId = DEFAULT_USER_ID,
   ): Promise<void> {
     await deps.storage.deleteCustomWatchTopic(id, userId);
-    broadcastSync('topics');
+    broadcastSyncForUser(userId, 'topics');
   }
 
   async function getNoiseBlocklist(): Promise<NoiseBlocklistEntry[]> {
@@ -341,13 +355,13 @@ export function createOwnerStateService(
       createdAt: new Date().toISOString(),
     };
     const saved = await deps.storage.upsertNoiseBlocklistEntry(entry);
-    broadcastSync('noise_blocklist');
+    broadcastGlobalSync('noise_blocklist');
     return saved;
   }
 
   async function deleteNoiseBlocklistEntry(id: string): Promise<void> {
     await deps.storage.deleteNoiseBlocklistEntry(id);
-    broadcastSync('noise_blocklist');
+    broadcastGlobalSync('noise_blocklist');
   }
 
   async function getAlerts(userId = DEFAULT_USER_ID): Promise<{
@@ -375,7 +389,9 @@ export function createOwnerStateService(
       createdAt: new Date().toISOString(),
       lastTriggeredAt: null,
     };
-    return deps.storage.upsertAlertRule(rule, userId);
+    const saved = await deps.storage.upsertAlertRule(rule, userId);
+    broadcastSyncForUser(userId, 'alerts');
+    return saved;
   }
 
   async function deleteAlertRule(
@@ -383,6 +399,7 @@ export function createOwnerStateService(
     userId = DEFAULT_USER_ID,
   ): Promise<void> {
     await deps.storage.deleteAlertRule(ruleId, userId);
+    broadcastSyncForUser(userId, 'alerts');
   }
 
   async function markAlertRead(
@@ -390,6 +407,7 @@ export function createOwnerStateService(
     userId = DEFAULT_USER_ID,
   ): Promise<void> {
     await deps.storage.markAlertRead(eventId, userId);
+    broadcastSyncForUser(userId, 'alerts');
   }
 
   async function evaluateAlerts(): Promise<AlertEvent[]> {
@@ -424,6 +442,8 @@ export function createOwnerStateService(
       let matched = false;
       let title = '';
       let body = '';
+      const cadSuffix =
+        q.priceCad != null ? ` (C$${q.priceCad.toFixed(2)} CAD)` : '';
 
       if (
         rule.type === 'price_above' &&
@@ -432,7 +452,7 @@ export function createOwnerStateService(
       ) {
         matched = true;
         title = `${q.symbol} crossed above $${rule.threshold.toFixed(2)}`;
-        body = `${q.symbol} is trading at $${q.priceUsd.toFixed(2)} USD (C$${q.priceCad.toFixed(2)} CAD), above your $${rule.threshold.toFixed(2)} threshold.`;
+        body = `${q.symbol} is trading at $${q.priceUsd.toFixed(2)} USD${cadSuffix}, above your $${rule.threshold.toFixed(2)} threshold.`;
       } else if (
         rule.type === 'price_below' &&
         rule.threshold != null &&
@@ -440,7 +460,7 @@ export function createOwnerStateService(
       ) {
         matched = true;
         title = `${q.symbol} dropped below $${rule.threshold.toFixed(2)}`;
-        body = `${q.symbol} is trading at $${q.priceUsd.toFixed(2)} USD (C$${q.priceCad.toFixed(2)} CAD), below your $${rule.threshold.toFixed(2)} threshold.`;
+        body = `${q.symbol} is trading at $${q.priceUsd.toFixed(2)} USD${cadSuffix}, below your $${rule.threshold.toFixed(2)} threshold.`;
       } else if (
         rule.type === 'pct_move' &&
         rule.threshold != null &&
@@ -474,7 +494,7 @@ export function createOwnerStateService(
           },
           userId,
         );
-        deps.realtime.broadcast({
+        deps.realtime.broadcastToUser(userId, {
           type: 'alert',
           timestamp: nowIso,
           data: event,

@@ -187,8 +187,11 @@ export function buildDiscordChartSvg(input: DiscordChartInput): string {
     input.quote?.priceUsd ??
     (displayBars.length > 0 ? displayBars[displayBars.length - 1].close : 0);
   const fxRate =
-    input.quote?.fxRate && input.quote.fxRate > 0 ? input.quote.fxRate : 1.38;
-  const latestCad = input.quote?.priceCad ?? latestClose * fxRate;
+    input.quote?.fxRate != null && input.quote.fxRate > 0
+      ? input.quote.fxRate
+      : null;
+  const latestCad =
+    input.quote?.priceCad ?? (fxRate !== null ? latestClose * fxRate : null);
 
   const firstClose =
     displayBars.length > 0 ? displayBars[0].close : latestClose;
@@ -349,7 +352,7 @@ export function buildDiscordChartSvg(input: DiscordChartInput): string {
     `  <rect x="12" y="12" width="${width - 24}" height="${height - 24}" rx="24" fill="${palette.vesselFill}" fill-opacity="0.82" stroke="${palette.vesselStroke}" stroke-width="1" />`,
     `  <rect x="26" y="84" width="${width - 52}" height="${height - 108}" rx="18" fill="${palette.wellFill}" stroke="${palette.wellStroke}" stroke-width="1" />`,
     `  <text x="34" y="44" fill="${palette.textPrimary}" font-family="Plus Jakarta Sans, Inter, Segoe UI, sans-serif" font-size="20" font-weight="700">${escapeXml(subtitle)}</text>`,
-    `  <text x="34" y="66" fill="${palette.textSecondary}" font-family="JetBrains Mono, Consolas, monospace" font-size="13">${escapeXml(formatUsd(latestClose))} USD (${escapeXml(formatCad(latestCad))} CAD)  •  ${escapeXml(rangeLabel)} Range: ${escapeXml(lowPrice)} – ${escapeXml(highPrice)}</text>`,
+    `  <text x="34" y="66" fill="${palette.textSecondary}" font-family="JetBrains Mono, Consolas, monospace" font-size="13">${escapeXml(formatUsd(latestClose))} USD${latestCad !== null ? ` (${escapeXml(formatCad(latestCad))} CAD)` : ''}  •  ${escapeXml(rangeLabel)} Range: ${escapeXml(lowPrice)} – ${escapeXml(highPrice)}</text>`,
     `  <rect x="${width - 178}" y="26" width="144" height="34" rx="17" fill="${lineColor}" fill-opacity="0.16" stroke="${lineColor}" stroke-opacity="0.45" stroke-width="1" />`,
     `  <text x="${width - 106}" y="48" text-anchor="middle" fill="${lineColor}" font-family="JetBrains Mono, Consolas, monospace" font-size="14" font-weight="700">${glyph} ${sign}${periodChangePct.toFixed(2)}% (${escapeXml(rangeLabel)})</text>`,
     gridElements,

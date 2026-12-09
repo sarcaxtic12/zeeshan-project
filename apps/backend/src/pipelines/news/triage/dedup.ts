@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { NoiseBlocklistEntry, NewsTriageRecord } from '@meridian/shared';
+import { compileSafeRegex } from '../../../utils/safeRegex.js';
 import {
   computeHeadlineSimHash,
   computeHeadlineSimilarity,
@@ -51,7 +52,7 @@ export const DEFAULT_NOISE_BLOCKLIST: readonly NoiseBlocklistEntry[] = [
     id: 'blk_regex_numbered_stocks',
     kind: 'title_regex',
     pattern:
-      '^\\d+\\s+(?:ai\\s+|tech\\s+|growth\\s+|dividend\\s+|top\\s+|best\\s+|unstoppable\\s+|no-brainer\\s+|monster\\s+)*(?:stocks?|reasons?|things?|etfs?|ways?)\\b',
+      '^\\d+\\s+(?:ai\\s|tech\\s|growth\\s|dividend\\s|top\\s|best\\s|unstoppable\\s|no-brainer\\s|monster\\s)*(?:stocks?|reasons?|things?|etfs?|ways?)\\b',
     reason: 'Numbered stock listicle clickbait (e.g., "3 Stocks Better Than Nvidia")',
     hitCount: 0,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -107,6 +108,8 @@ export const DEFAULT_NOISE_BLOCKLIST: readonly NoiseBlocklistEntry[] = [
   },
 ];
 
+const DEFAULT_NOISE_IDS = new Set(DEFAULT_NOISE_BLOCKLIST.map((e) => e.id));
+
 export interface BlocklistMatchResult {
   blocked: boolean;
   matchedEntry?: NoiseBlocklistEntry;
@@ -151,24 +154,18 @@ export function matchesNoiseBlocklist(
         };
       }
     } else if (entry.kind === 'title_regex') {
-      try {
-        const cleanedPattern = pat.replace(/^\/|\/[a-z]*$/gi, '');
-        const re = new RegExp(cleanedPattern, 'i');
-        if (re.test(cleanTitle)) {
-          return {
-            blocked: true,
-            matchedEntry: entry,
-            reason: entry.reason ?? `Blocked title pattern: ${entry.pattern}`,
-          };
-        }
-      } catch {
-        if (cleanTitle.toLowerCase().includes(pat.toLowerCase())) {
-          return {
-            blocked: true,
-            matchedEntry: entry,
-            reason: entry.reason ?? `Blocked title substring: ${entry.pattern}`,
-          };
-        }
+      const re = compileSafeRegex(pat, {
+        maxLength: DEFAULT_NOISE_IDS.has(entry.id) ? 200 : undefined,
+      });
+      if (!re) {
+        continue;
+      }
+      if (re.test(cleanTitle)) {
+        return {
+          blocked: true,
+          matchedEntry: entry,
+          reason: entry.reason ?? `Blocked title pattern: ${entry.pattern}`,
+        };
       }
     }
   }

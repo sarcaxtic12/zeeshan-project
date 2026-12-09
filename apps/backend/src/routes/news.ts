@@ -82,6 +82,7 @@ function getSingleQueryParam(value: unknown): string | undefined {
 
 export function createNewsRouter(
   newsService: NewsService | NewsServiceExtended,
+  options?: { fmpApiKey?: string },
 ): Router {
   const router = Router();
 
@@ -290,7 +291,7 @@ export function createNewsRouter(
             ? newsService.getSentiment(singleSymbol)
             : Promise.resolve<SentimentResponse | null>(null),
           singleSymbol
-            ? fetchFmpAnalystConsensus(singleSymbol, process.env.FMP_API_KEY)
+            ? fetchFmpAnalystConsensus(singleSymbol, options?.fmpApiKey)
             : Promise.resolve<AnalystConsensusSummary | null>(null),
         ]);
 

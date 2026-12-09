@@ -66,7 +66,7 @@ export async function runMarketBackfill(
         description: `Tracked symbol ${sym}`,
         aliases: [sym],
         baselinePrice: 0,
-        marketCapBillions: 25,
+        marketCapBillions: null,
         peRatio: null,
         dividendYield: 0,
         fiftyTwoWeekLow: 0,

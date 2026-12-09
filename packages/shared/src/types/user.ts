@@ -222,7 +222,7 @@ export interface PortfolioSummary {
   totalDayChangeUsd: number;
   totalDayChangeCad: number;
   totalDayChangePct: number;
-  fxRate: number;
+  fxRate: number | null;
   pricedPositionsCount: number;
   totalPositionsCount: number;
   provenance: DataProvenance;

@@ -14,6 +14,10 @@ import {
   type TriageResult,
   type WsServerMessage,
 } from '@meridian/shared';
+import {
+  GEMINI_CALL_TIMEOUT_MS,
+  withGeminiTimeout,
+} from '../../../ai/geminiTimeout.js';
 import type { GeminiQuotaGovernor } from '../../../ai/quotaGovernor.js';
 import type { Stage1PreScoreResult } from './preScorer.js';
 
@@ -180,6 +184,7 @@ export interface Stage2ClassifierOptions {
   fallbackModel?: string;
   debounceMs?: number;
   maxBatchSize?: number;
+  timeoutMs?: number;
   quotaGovernor?: GeminiQuotaGovernor;
   createClient?: (apiKey: string) => GeminiTriageClientLike;
   onTriagePending?: (card: PendingTriageCard) => Promise<void> | void;
@@ -202,6 +207,7 @@ export class Stage2GeminiTriageClassifier {
   private readonly fallbackModel: string;
   private readonly debounceMs: number;
   private readonly maxBatchSize: number;
+  private readonly timeoutMs: number;
   private readonly quotaGovernor?: GeminiQuotaGovernor;
   private readonly createClient?: (apiKey: string) => GeminiTriageClientLike;
   private readonly onTriagePending?: (
@@ -227,6 +233,7 @@ export class Stage2GeminiTriageClassifier {
     this.fallbackModel = options.fallbackModel?.trim() || 'gemini-2.5-flash';
     this.debounceMs = options.debounceMs ?? 6000;
     this.maxBatchSize = Math.max(1, Math.min(10, options.maxBatchSize ?? 6));
+    this.timeoutMs = options.timeoutMs ?? GEMINI_CALL_TIMEOUT_MS;
     this.quotaGovernor = options.quotaGovernor;
     this.createClient = options.createClient;
     this.onTriagePending = options.onTriagePending;
@@ -506,15 +513,20 @@ export class Stage2GeminiTriageClassifier {
     const tryModel = async (
       modelName: string,
     ): Promise<z.infer<typeof TriageBatchItemSchema>[] | null> => {
-      const response = await client.models.generateContent({
-        model: modelName,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          temperature: 0.1,
-          maxOutputTokens: 1200,
-        },
-      });
+      const response = await withGeminiTimeout(
+        (abortSignal) =>
+          client.models.generateContent({
+            model: modelName,
+            contents: prompt,
+            config: {
+              responseMimeType: 'application/json',
+              temperature: 0.1,
+              maxOutputTokens: 1200,
+              abortSignal,
+            },
+          }),
+        this.timeoutMs,
+      );
       const rawText = response.text?.trim();
       if (!rawText) return null;
       const parsedJson = JSON.parse(rawText) as unknown;
@@ -535,13 +547,35 @@ export class Stage2GeminiTriageClassifier {
       if (msg.includes('429') || msg.includes('quota') || msg.includes('rate')) {
         await this.quotaGovernor?.recordRateLimitError('triage', this.triageModel);
       }
-      // Fallback to gemini-2.5-flash once
+      // Fallback to gemini-2.5-flash once, strictly governed by GeminiQuotaGovernor
       if (this.fallbackModel && this.fallbackModel !== this.triageModel) {
-        try {
-          usedModel = this.fallbackModel;
-          items = await tryModel(this.fallbackModel);
-        } catch {
-          items = null;
+        const fallbackCheck = this.quotaGovernor
+          ? await this.quotaGovernor.checkAndConsume('triage', {
+              model: this.fallbackModel,
+              requests: 1,
+            })
+          : { allowed: true };
+        if (fallbackCheck.allowed) {
+          try {
+            usedModel = this.fallbackModel;
+            items = await tryModel(this.fallbackModel);
+          } catch (fallbackErr) {
+            const fbMsg =
+              fallbackErr instanceof Error
+                ? fallbackErr.message.toLowerCase()
+                : '';
+            if (
+              fbMsg.includes('429') ||
+              fbMsg.includes('quota') ||
+              fbMsg.includes('rate')
+            ) {
+              await this.quotaGovernor?.recordRateLimitError(
+                'triage',
+                this.fallbackModel,
+              );
+            }
+            items = null;
+          }
         }
       }
     }

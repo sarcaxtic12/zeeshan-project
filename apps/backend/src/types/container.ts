@@ -156,12 +156,18 @@ export interface StorageAdapter {
     fromDate?: string,
     toDate?: string,
   ): Promise<OhlcvBar[]>;
+  getRecentOhlcvCloses?(
+    symbols: readonly string[],
+    limit?: number,
+  ): Promise<Record<string, number[]>>;
   purgeNonYahooOhlcvBars(): Promise<number>;
   upsertMacroQuotes(quotes: readonly MacroQuote[]): Promise<void>;
   getMacroQuotes(): Promise<MacroQuote[]>;
 
   // News, Sentiment, Triage & Conditional GET Cache
   upsertNewsArticles(articles: readonly NewsArticle[]): Promise<number>;
+  getNewsArticleById?(id: string): Promise<NewsArticle | null>;
+  getNewsArticlesByClusterId?(clusterId: string): Promise<NewsArticle[]>;
   getNewsArticles(filters?: {
     symbol?: string;
     source?: string;
@@ -176,6 +182,7 @@ export interface StorageAdapter {
   getSentimentSnapshot(symbol: string): Promise<SentimentResponse | null>;
   upsertTriageRecord(record: NewsTriageRecord): Promise<void>;
   getTriageRecordById(id: string): Promise<NewsTriageRecord | null>;
+  reconcileStalePendingTriageRows?(): Promise<number>;
   getTriageFeed(filters?: {
     severity?: CriticalSeverity | CriticalSeverity[];
     symbol?: string;
@@ -205,6 +212,10 @@ export interface StorageAdapter {
   ): Promise<InstitutionalHolding[]>;
   getInstitutionalHoldingsByFund(
     fundId: string,
+  ): Promise<InstitutionalHolding[]>;
+  getInstitutionalHoldingsByFunds?(
+    fundIds: readonly string[],
+    limit?: number,
   ): Promise<InstitutionalHolding[]>;
   upsertInsiderTrades(trades: readonly InsiderTrade[]): Promise<void>;
   getInsiderTrades(filters?: {
@@ -332,6 +343,7 @@ export interface CacheAdapter {
 export interface RealtimeHub {
   broadcast(message: WsServerMessage): void;
   broadcastToSymbol(symbol: string, message: WsServerMessage): void;
+  broadcastToUser(userId: string, message: WsServerMessage): void;
   getClientCount(): number;
 }
 
@@ -506,6 +518,7 @@ export interface TriageService {
     symbol?: string;
     catalystType?: CatalystType;
     limit?: number;
+    userId?: string;
   }): Promise<TriageFeedResponse>;
   ingestArticles(
     articles: readonly NewsArticle[],

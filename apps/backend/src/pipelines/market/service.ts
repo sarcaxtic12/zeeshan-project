@@ -13,7 +13,7 @@ import {
   calcVolatility,
   computePortfolioPositionMetrics,
   convertCadToUsd,
-  convertUsdToCad,
+  tryConvertUsdToCad,
   getEntitiesForTicker,
   getMarketStatus,
   getTickerProfile,
@@ -82,7 +82,7 @@ const SPARKLINES_CACHE_KEY = 'market:sparklines';
 function rawToQuote(
   raw: RawQuote,
   profile: CompanyProfile,
-  fxRate: number,
+  fxRate: number | null,
   sparkline?: number[],
 ): Quote {
   const isCadNative =
@@ -90,32 +90,37 @@ function rawToQuote(
     profile.currency === 'CAD' ||
     profile.symbol.endsWith('.TO');
 
+  const validFx =
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : null;
+
   const nativePrice = raw.nativePrice ?? raw.priceUsd;
   const priceUsd = isCadNative
-    ? convertCadToUsd(nativePrice, fxRate)
+    ? convertCadToUsd(nativePrice, validFx)
     : raw.priceUsd;
   const priceCad = isCadNative
     ? nativePrice
-    : convertUsdToCad(raw.priceUsd, fxRate);
+    : tryConvertUsdToCad(raw.priceUsd, validFx);
 
   const changeUsd = isCadNative
-    ? convertCadToUsd(raw.changeUsd, fxRate)
+    ? convertCadToUsd(raw.changeUsd, validFx)
     : raw.changeUsd;
   const changeCad = isCadNative
     ? raw.changeUsd
-    : convertUsdToCad(raw.changeUsd, fxRate);
+    : tryConvertUsdToCad(raw.changeUsd, validFx);
 
   const previousCloseUsd = isCadNative
-    ? convertCadToUsd(raw.previousCloseUsd, fxRate)
+    ? convertCadToUsd(raw.previousCloseUsd, validFx)
     : raw.previousCloseUsd;
   const openUsd = isCadNative
-    ? convertCadToUsd(raw.openUsd, fxRate)
+    ? convertCadToUsd(raw.openUsd, validFx)
     : raw.openUsd;
   const highUsd = isCadNative
-    ? convertCadToUsd(raw.highUsd, fxRate)
+    ? convertCadToUsd(raw.highUsd, validFx)
     : raw.highUsd;
   const lowUsd = isCadNative
-    ? convertCadToUsd(raw.lowUsd, fxRate)
+    ? convertCadToUsd(raw.lowUsd, validFx)
     : raw.lowUsd;
 
   const provenance: DataProvenance = raw.isStale ? 'cached' : 'live';
@@ -135,7 +140,7 @@ function rawToQuote(
     volume: raw.volume,
     avgVolume: raw.avgVolume,
     marketCapBillions: raw.marketCapBillions ?? profile.marketCapBillions,
-    fxRate,
+    fxRate: validFx,
     currency: isCadNative ? 'CAD' : 'USD',
     nativePrice,
     updatedAt: raw.updatedAt,
@@ -149,25 +154,32 @@ function rawToQuote(
 
 function syncQuoteFx(
   quote: Quote,
-  fxRate: number,
+  fxRate: number | null,
   sparkline?: number[],
 ): Quote {
   const isCadNative =
     quote.currency === 'CAD' || quote.symbol.endsWith('.TO');
+  const validFx =
+    typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 0
+      ? fxRate
+      : null;
   const priceCad =
     isCadNative && quote.nativePrice
       ? quote.nativePrice
-      : convertUsdToCad(quote.priceUsd, fxRate);
+      : tryConvertUsdToCad(quote.priceUsd, validFx);
   const priceUsd =
     isCadNative && quote.nativePrice
-      ? convertCadToUsd(quote.nativePrice, fxRate)
+      ? convertCadToUsd(quote.nativePrice, validFx)
       : quote.priceUsd;
+  const changeCad = isCadNative
+    ? quote.changeCad
+    : tryConvertUsdToCad(quote.changeUsd, validFx);
   return {
     ...quote,
-    fxRate,
+    fxRate: validFx,
     priceUsd,
     priceCad,
-    changeCad: convertUsdToCad(quote.changeUsd, fxRate),
+    changeCad,
     asOf: quote.asOf || quote.updatedAt,
     provenance: quote.provenance ?? (quote.isStale ? 'cached' : 'live'),
     ...(sparkline && sparkline.length > 0 && !quote.sparkline
@@ -262,6 +274,19 @@ export function createMarketService(
   let refreshQuotesInFlight: Promise<Quote[]> | null = null;
   let refreshFxInFlight: Promise<FxRate> | null = null;
   let refreshMacroInFlight: Promise<MacroQuote[]> | null = null;
+  let tickersSeededPromise: Promise<void> | null = null;
+
+  function ensureBaseTickersSeeded(): Promise<void> {
+    if (!tickersSeededPromise) {
+      tickersSeededPromise = deps.storage
+        .upsertTickers(ALL_SYMBOLS)
+        .catch((err) => {
+          tickersSeededPromise = null;
+          throw err;
+        });
+    }
+    return tickersSeededPromise;
+  }
 
   async function resolveProfile(
     symbol: string,
@@ -315,7 +340,7 @@ export function createMarketService(
           description: `Tracked security ${sym}`,
           aliases: [sym],
           baselinePrice: 0,
-          marketCapBillions: 25,
+          marketCapBillions: null,
           peRatio: null,
           dividendYield: 0,
           fiftyTwoWeekLow: 0,
@@ -345,11 +370,25 @@ export function createMarketService(
         BENCHMARK_TICKER.symbol,
         ...TOP_12_BELLWETHERS,
       ];
-    for (const sym of targetSyms) {
-      const canonical = normalizeTickerSymbol(sym);
-      const bars = await deps.storage.getOhlcvBars(canonical);
-      if (bars.length > 0) {
-        map[canonical] = bars.slice(-20).map((b) => b.close);
+    const missingSyms = targetSyms
+      .map((s) => normalizeTickerSymbol(s))
+      .filter((s) => !(s in map));
+
+    if (missingSyms.length > 0) {
+      if (deps.storage.getRecentOhlcvCloses) {
+        const recent = await deps.storage.getRecentOhlcvCloses(missingSyms, 20);
+        for (const [sym, closes] of Object.entries(recent)) {
+          if (closes.length > 0) {
+            map[sym] = closes;
+          }
+        }
+      } else {
+        for (const canonical of missingSyms) {
+          const bars = await deps.storage.getOhlcvBars(canonical);
+          if (bars.length > 0) {
+            map[canonical] = bars.slice(-20).map((b) => b.close);
+          }
+        }
       }
     }
     await deps.cache.set(SPARKLINES_CACHE_KEY, map, 300);
@@ -358,12 +397,22 @@ export function createMarketService(
 
   async function getFxRate(): Promise<FxRate> {
     const cached = await deps.cache.get<FxRate>(FX_CACHE_KEY);
-    if (cached && Number.isFinite(cached.rate) && cached.rate > 0) {
+    if (
+      cached &&
+      typeof cached.rate === 'number' &&
+      Number.isFinite(cached.rate) &&
+      cached.rate > 0
+    ) {
       return cached;
     }
 
     const stored = await deps.storage.getLatestFxRate();
-    if (stored && Number.isFinite(stored.rate) && stored.rate > 0) {
+    if (
+      stored &&
+      typeof stored.rate === 'number' &&
+      Number.isFinite(stored.rate) &&
+      stored.rate > 0
+    ) {
       await deps.cache.set(FX_CACHE_KEY, stored, 60);
       return stored;
     }
@@ -378,23 +427,31 @@ export function createMarketService(
     refreshFxInFlight = (async () => {
       try {
         const rawFx = await fxAdapter.fetchUsdCad();
-        const provenance: DataProvenance = rawFx.source.includes('fallback')
-          ? 'unavailable'
-          : rawFx.isStale
-            ? 'cached'
-            : 'live';
+        const hasValidRate =
+          typeof rawFx.rate === 'number' &&
+          Number.isFinite(rawFx.rate) &&
+          rawFx.rate > 0;
+        const provenance: DataProvenance =
+          !hasValidRate ||
+          rawFx.provenance === 'unavailable' ||
+          rawFx.source.includes('fallback') ||
+          rawFx.source === 'unavailable'
+            ? 'unavailable'
+            : rawFx.isStale
+              ? 'cached'
+              : 'live';
         const fx: FxRate = {
           pair: rawFx.pair,
           base: rawFx.base,
           quote: rawFx.quote,
-          rate: rawFx.rate,
+          rate: provenance === 'unavailable' ? null : rawFx.rate,
           updatedAt: rawFx.updatedAt,
           asOf: rawFx.updatedAt,
           provenance,
           source: rawFx.source,
           isStale: rawFx.isStale,
         };
-        if (provenance !== 'unavailable') {
+        if (provenance !== 'unavailable' && fx.rate !== null) {
           await deps.storage.upsertFxRate(fx);
         }
         await deps.cache.set(FX_CACHE_KEY, fx, 90);
@@ -419,7 +476,7 @@ export function createMarketService(
     }
     const promise = (async () => {
       try {
-        await deps.storage.upsertTickers(ALL_SYMBOLS);
+        await ensureBaseTickersSeeded();
         const [fx, profiles, settings] = await Promise.all([
           getFxRate(),
           getFocusedProfiles(explicitSymbols),
@@ -1079,7 +1136,7 @@ export function createMarketService(
       const profile = profileBySymbol.get(sym);
       const sector = profile?.sector ?? 'Custom Tracked';
       const marketCap =
-        q.marketCapBillions ?? profile?.marketCapBillions ?? 25;
+        q.marketCapBillions ?? profile?.marketCapBillions ?? null;
 
       let group = sectorMap.get(sector);
       if (!group) {
@@ -1092,8 +1149,10 @@ export function createMarketService(
         sectorMap.set(sector, group);
       }
 
-      group.totalMarketCapBillions += marketCap;
-      group.weightedPctSum += q.changePct * marketCap;
+      if (marketCap != null && marketCap > 0) {
+        group.totalMarketCapBillions += marketCap;
+        group.weightedPctSum += q.changePct * marketCap;
+      }
       group.stocks.push({
         symbol: sym,
         name: q.name ?? profile?.name ?? sym,
@@ -1119,9 +1178,15 @@ export function createMarketService(
           g.totalMarketCapBillions > 0
             ? Math.round((g.weightedPctSum / g.totalMarketCapBillions) * 100) /
               100
-            : 0,
+            : g.stocks.length > 0
+              ? Math.round(
+                  (g.stocks.reduce((acc, s) => acc + s.changePct, 0) /
+                    g.stocks.length) *
+                    100,
+                ) / 100
+              : 0,
         stocks: g.stocks.sort(
-          (a, b) => b.marketCapBillions - a.marketCapBillions,
+          (a, b) => (b.marketCapBillions ?? -1) - (a.marketCapBillions ?? -1),
         ),
       }))
       .sort((a, b) => b.totalMarketCapBillions - a.totalMarketCapBillions);
@@ -1207,7 +1272,7 @@ export function createMarketService(
 
     const items: EarningsCalendarItem[] = profiles
       .filter((t) => !t.isBenchmark && Boolean(t.nextEarningsDate))
-      .map((profile, idx) => {
+      .map((profile) => {
         const q = quoteBySymbol.get(profile.symbol);
         return {
           symbol: profile.symbol,
@@ -1215,7 +1280,7 @@ export function createMarketService(
           sector: profile.sector,
           reportDate: profile.nextEarningsDate!,
           fiscalQuarter: deriveFiscalQuarter(profile.nextEarningsDate!),
-          timing: idx % 3 === 0 ? 'BMO' : 'AMC',
+          timing: null,
           epsEstimate: null,
           revenueEstimateBillions: null,
           priceUsd: q?.priceUsd,
@@ -1338,7 +1403,7 @@ export function createCalendarService(
         symbol: sym,
         title: `${profile.symbol} Earnings Release (${deriveFiscalQuarter(profile.nextEarningsDate)})`,
         eventDate: profile.nextEarningsDate,
-        eventTimeEt: 'AMC',
+        eventTimeEt: null,
         importance: isTop12Symbol(sym) ? 'CRITICAL' : 'HIGH',
         source: 'yahoo',
         updatedAt: nowIso,
@@ -1355,7 +1420,6 @@ export function createCalendarService(
     symbol?: string;
     limit?: number;
   }): Promise<CalendarResponse> {
-    await syncEarningsCalendar();
     const now = new Date();
     const todayIso = now.toISOString().slice(0, 10);
     const daysAhead = Math.max(1, Math.min(options?.daysAhead ?? 90, 365));

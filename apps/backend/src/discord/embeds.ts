@@ -194,7 +194,7 @@ export interface BuildTriageEmbedInput {
   triage: NewsTriageRecord;
   quote?: Quote | null;
   position?: PortfolioPosition | null;
-  fxRate?: number;
+  fxRate?: number | null;
   publicBaseUrl?: string;
   ownerUserId?: string;
 }
@@ -217,13 +217,13 @@ export function buildTriageAlertEmbed(
   const fx =
     triage.priceContext?.fxRate ??
     quote?.fxRate ??
-    (input.fxRate && input.fxRate > 0 ? input.fxRate : 1.38);
+    (input.fxRate != null && input.fxRate > 0 ? input.fxRate : null);
 
   const priceUsd = triage.priceContext?.priceUsd ?? quote?.priceUsd ?? null;
   const priceCad =
     triage.priceContext?.priceCad ??
     quote?.priceCad ??
-    (priceUsd !== null ? priceUsd * fx : null);
+    (priceUsd !== null && fx !== null ? priceUsd * fx : null);
   const deltaPct =
     triage.priceContext?.delta15mPct ??
     triage.priceContext?.dayChangePct ??
@@ -266,7 +266,9 @@ export function buildTriageAlertEmbed(
   }
 
   // Field 1: Live Price & Delta
-  if (priceUsd !== null && priceCad !== null) {
+  if (priceUsd !== null) {
+    const cadPart =
+      priceCad !== null ? ` (\`${formatMoney(priceCad, 'CAD')} CAD\`)` : '';
     const deltaPart =
       deltaPct !== null ? ` • **Delta:** \`${formatSignedPct(deltaPct)}\`` : '';
     const volPart =
@@ -275,7 +277,7 @@ export function buildTriageAlertEmbed(
         : '';
     embed.addFields({
       name: 'Live Price',
-      value: `\`${formatMoney(priceUsd, 'USD')} USD\` (\`${formatMoney(priceCad, 'CAD')} CAD\`)${deltaPart}${volPart}`,
+      value: `\`${formatMoney(priceUsd, 'USD')} USD\`${cadPart}${deltaPart}${volPart}`,
       inline: true,
     });
   }
@@ -285,10 +287,11 @@ export function buildTriageAlertEmbed(
     const effectivePct = deltaPct ?? 0;
     const positionValueUsd = position.shares * priceUsd;
     const impactUsd = positionValueUsd * (effectivePct / 100);
-    const impactCad = impactUsd * fx;
+    const impactCadPart =
+      fx !== null ? ` (\`${formatSignedMoney(impactUsd * fx, 'CAD')}\`)` : '';
     embed.addFields({
       name: 'Your Exposure',
-      value: `\`${position.shares} shares\` • Est. Impact: \`${formatSignedMoney(impactUsd, 'USD')} USD\` (\`${formatSignedMoney(impactCad, 'CAD')}\`)`,
+      value: `\`${position.shares} shares\` • Est. Impact: \`${formatSignedMoney(impactUsd, 'USD')} USD\`${impactCadPart}`,
       inline: true,
     });
   }
@@ -367,7 +370,7 @@ export interface BuildSec8kEmbedInput {
   event: Sec8kFilingEvent;
   quote?: Quote | null;
   position?: PortfolioPosition | null;
-  fxRate?: number;
+  fxRate?: number | null;
   publicBaseUrl?: string;
   ownerUserId?: string;
 }
@@ -421,21 +424,27 @@ export function buildSec8kEmbed(input: BuildSec8kEmbedInput): EmbedBuilder {
     });
 
   const fx =
-    quote?.fxRate ?? (input.fxRate && input.fxRate > 0 ? input.fxRate : 1.38);
+    quote?.fxRate ??
+    (input.fxRate != null && input.fxRate > 0 ? input.fxRate : null);
   if (quote) {
+    const cadPart =
+      quote.priceCad != null
+        ? ` (\`${formatMoney(quote.priceCad, 'CAD')} CAD\`)`
+        : '';
     embed.addFields({
       name: 'Live Price',
-      value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\` (\`${formatMoney(quote.priceCad, 'CAD')} CAD\`) • \`${formatSignedPct(quote.changePct)}\``,
+      value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\`${cadPart} • \`${formatSignedPct(quote.changePct)}\``,
       inline: true,
     });
   }
 
   if (position && position.shares > 0 && quote) {
     const valUsd = position.shares * quote.priceUsd;
-    const valCad = valUsd * fx;
+    const cadPart =
+      fx !== null ? ` (\`${formatMoney(valUsd * fx, 'CAD')}\`)` : '';
     embed.addFields({
       name: 'Your Exposure',
-      value: `\`${position.shares} shares\` • Value: \`${formatMoney(valUsd, 'USD')} USD\` (\`${formatMoney(valCad, 'CAD')}\`)`,
+      value: `\`${position.shares} shares\` • Value: \`${formatMoney(valUsd, 'USD')} USD\`${cadPart}`,
       inline: true,
     });
   }
@@ -499,9 +508,13 @@ export function buildInsiderClusterEmbed(input: {
     );
 
   if (quote) {
+    const cadPart =
+      quote.priceCad != null
+        ? ` (\`${formatMoney(quote.priceCad, 'CAD')} CAD\`)`
+        : '';
     embed.addFields({
       name: 'Live Price',
-      value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\` (\`${formatMoney(quote.priceCad, 'CAD')} CAD\`)`,
+      value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\`${cadPart}`,
       inline: true,
     });
   }
@@ -517,7 +530,7 @@ export function buildAnomalyAlertEmbed(input: {
   anomaly: PriceAnomalyEvent;
   quote?: Quote | null;
   position?: PortfolioPosition | null;
-  fxRate?: number;
+  fxRate?: number | null;
   publicBaseUrl?: string;
 }): EmbedBuilder {
   const { anomaly, quote, position } = input;
@@ -527,8 +540,9 @@ export function buildAnomalyAlertEmbed(input: {
     : DISCORD_EMBED_COLORS.BEARISH_CRITICAL;
 
   const fx =
-    quote?.fxRate ?? (input.fxRate && input.fxRate > 0 ? input.fxRate : 1.38);
-  const priceCad = anomaly.priceCurrentUsd * fx;
+    quote?.fxRate ??
+    (input.fxRate != null && input.fxRate > 0 ? input.fxRate : null);
+  const priceCad = fx !== null ? anomaly.priceCurrentUsd * fx : null;
 
   const pwaLink = buildPwaDeepLink(
     input.publicBaseUrl,
@@ -544,6 +558,9 @@ export function buildAnomalyAlertEmbed(input: {
     descParts.push(`\n[**Open in Meridian PWA →**](${pwaLink})`);
   }
 
+  const cadPart =
+    priceCad !== null ? ` (\`${formatMoney(priceCad, 'CAD')} CAD\`)` : '';
+
   const embed = new EmbedBuilder()
     .setColor(color)
     .setTitle(
@@ -556,7 +573,7 @@ export function buildAnomalyAlertEmbed(input: {
     .addFields(
       {
         name: 'Live Price',
-        value: `\`${formatMoney(anomaly.priceCurrentUsd, 'USD')} USD\` (\`${formatMoney(priceCad, 'CAD')} CAD\`)`,
+        value: `\`${formatMoney(anomaly.priceCurrentUsd, 'USD')} USD\`${cadPart}`,
         inline: true,
       },
       {
@@ -569,10 +586,13 @@ export function buildAnomalyAlertEmbed(input: {
   if (position && position.shares > 0) {
     const dollarMoveUsd =
       position.shares * (anomaly.priceCurrentUsd - anomaly.priceStartUsd);
-    const dollarMoveCad = dollarMoveUsd * fx;
+    const impactCadPart =
+      fx !== null
+        ? ` (\`${formatSignedMoney(dollarMoveUsd * fx, 'CAD')}\`)`
+        : '';
     embed.addFields({
       name: 'Your Exposure',
-      value: `\`${position.shares} shares\` • Est. ${anomaly.windowMinutes}m Impact: \`${formatSignedMoney(dollarMoveUsd, 'USD')} USD\` (\`${formatSignedMoney(dollarMoveCad, 'CAD')}\`)`,
+      value: `\`${position.shares} shares\` • Est. ${anomaly.windowMinutes}m Impact: \`${formatSignedMoney(dollarMoveUsd, 'USD')} USD\`${impactCadPart}`,
       inline: true,
     });
   }
@@ -588,7 +608,7 @@ export function buildQuoteEmbed(input: {
   symbol: string;
   profile?: CompanyProfile | null;
   quote: Quote;
-  fxRate: number;
+  fxRate: number | null;
   positionMetrics?: PortfolioPositionMetrics | null;
   latestHeadline?: {
     title: string;
@@ -610,6 +630,11 @@ export function buildQuoteEmbed(input: {
       ? `${(quote.volume / quote.avgVolume).toFixed(2)}x`
       : 'n/a';
 
+  const cadValue =
+    quote.priceCad != null
+      ? ` • \`${formatMoney(quote.priceCad, 'CAD')} CAD\``
+      : ' • `CAD unavailable`';
+
   const embed = new EmbedBuilder()
     .setColor(color)
     .setTitle(
@@ -618,7 +643,7 @@ export function buildQuoteEmbed(input: {
     .addFields(
       {
         name: 'Live Price (USD / CAD)',
-        value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\` • \`${formatMoney(quote.priceCad, 'CAD')} CAD\``,
+        value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\`${cadValue}`,
         inline: true,
       },
       {
@@ -643,11 +668,14 @@ export function buildQuoteEmbed(input: {
 
   if (positionMetrics && positionMetrics.position.shares > 0) {
     const uUsd = positionMetrics.unrealizedGainUsd ?? 0;
-    const uCad = positionMetrics.unrealizedGainCad ?? 0;
+    const uCadPart =
+      positionMetrics.unrealizedGainCad != null
+        ? ` / \`${formatSignedMoney(positionMetrics.unrealizedGainCad, 'CAD')}\``
+        : '';
     const uPct = positionMetrics.unrealizedGainPct ?? 0;
     embed.addFields({
       name: 'Your Portfolio Position',
-      value: `\`${positionMetrics.position.shares} sh\` • P&L: \`${formatSignedMoney(uUsd, 'USD')}\` / \`${formatSignedMoney(uCad, 'CAD')}\` (\`${formatSignedPct(uPct)}\`)`,
+      value: `\`${positionMetrics.position.shares} sh\` • P&L: \`${formatSignedMoney(uUsd, 'USD')}\`${uCadPart} (\`${formatSignedPct(uPct)}\`)`,
       inline: false,
     });
   }
@@ -712,9 +740,13 @@ export function buildWhyEmbed(input: {
     .setDescription(clampText(descLines.join('\n'), 4000));
 
   if (quote) {
+    const cadPart =
+      quote.priceCad != null
+        ? ` (\`${formatMoney(quote.priceCad, 'CAD')} CAD\`)`
+        : '';
     embed.addFields({
       name: 'Live Price & Delta',
-      value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\` (\`${formatMoney(quote.priceCad, 'CAD')} CAD\`) • \`${formatSignedPct(quote.changePct)}\``,
+      value: `\`${formatMoney(quote.priceUsd, 'USD')} USD\`${cadPart} • \`${formatSignedPct(quote.changePct)}\``,
       inline: true,
     });
   }
@@ -767,6 +799,7 @@ export function buildPortfolioEmbed(input: {
     ? DISCORD_EMBED_COLORS.BULLISH_CRITICAL
     : DISCORD_EMBED_COLORS.BEARISH_CRITICAL;
 
+  const hasFx = summary.fxRate != null && summary.fxRate > 0;
   const positionLines =
     summary.positions.length === 0
       ? 'No portfolio positions recorded yet. Use `/portfolio add <symbol> <shares> <avg_cost>` or add from the Portfolio page.'
@@ -775,11 +808,14 @@ export function buildPortfolioEmbed(input: {
           .map((item) => {
             const sym = item.position.symbol;
             const sh = item.position.shares;
-            const valCad = formatMoney(item.marketValueCad ?? 0, 'CAD');
+            const valCad =
+              item.marketValueCad != null
+                ? `\`${formatMoney(item.marketValueCad, 'CAD')}\` / `
+                : '';
             const valUsd = formatMoney(item.marketValueUsd ?? 0, 'USD');
             const gainPct = formatSignedPct(item.unrealizedGainPct ?? 0);
             const dayPct = formatSignedPct(item.dayChangePct ?? 0);
-            return `• **${sym}** (\`${sh} sh\`): \`${valCad}\` / \`${valUsd}\` • Total \`${gainPct}\` • Day \`${dayPct}\``;
+            return `• **${sym}** (\`${sh} sh\`): ${valCad}\`${valUsd}\` • Total \`${gainPct}\` • Day \`${dayPct}\``;
           })
           .join('\n');
 
@@ -799,22 +835,28 @@ export function buildPortfolioEmbed(input: {
     .addFields(
       {
         name: 'Total Value (CAD / USD)',
-        value: `\`${formatMoney(summary.totalMarketValueCad, 'CAD')}\` • \`${formatMoney(summary.totalMarketValueUsd, 'USD')}\``,
+        value: hasFx
+          ? `\`${formatMoney(summary.totalMarketValueCad, 'CAD')}\` • \`${formatMoney(summary.totalMarketValueUsd, 'USD')}\``
+          : `\`CAD unavailable\` • \`${formatMoney(summary.totalMarketValueUsd, 'USD')}\``,
         inline: true,
       },
       {
         name: "Today's P&L",
-        value: `\`${formatSignedMoney(summary.totalDayChangeCad, 'CAD')}\` / \`${formatSignedMoney(summary.totalDayChangeUsd, 'USD')}\` (\`${formatSignedPct(summary.totalDayChangePct)}\`)`,
+        value: hasFx
+          ? `\`${formatSignedMoney(summary.totalDayChangeCad, 'CAD')}\` / \`${formatSignedMoney(summary.totalDayChangeUsd, 'USD')}\` (\`${formatSignedPct(summary.totalDayChangePct)}\`)`
+          : `\`${formatSignedMoney(summary.totalDayChangeUsd, 'USD')}\` (\`${formatSignedPct(summary.totalDayChangePct)}\`)`,
         inline: true,
       },
       {
         name: 'Total Unrealized P&L',
-        value: `\`${formatSignedMoney(summary.totalUnrealizedGainCad, 'CAD')}\` / \`${formatSignedMoney(summary.totalUnrealizedGainUsd, 'USD')}\` (\`${formatSignedPct(summary.totalUnrealizedGainPct)}\`)`,
+        value: hasFx
+          ? `\`${formatSignedMoney(summary.totalUnrealizedGainCad, 'CAD')}\` / \`${formatSignedMoney(summary.totalUnrealizedGainUsd, 'USD')}\` (\`${formatSignedPct(summary.totalUnrealizedGainPct)}\`)`
+          : `\`${formatSignedMoney(summary.totalUnrealizedGainUsd, 'USD')}\` (\`${formatSignedPct(summary.totalUnrealizedGainPct)}\`)`,
         inline: true,
       },
     )
     .setFooter({
-      text: `USD/CAD Rate: ${summary.fxRate.toFixed(4)} • Provenance: ${summary.provenance} • As of ${summary.asOf}`,
+      text: `USD/CAD Rate: ${summary.fxRate != null ? summary.fxRate.toFixed(4) : 'unavailable'} • Provenance: ${summary.provenance} • As of ${summary.asOf}`,
     });
 
   return embed;

@@ -390,7 +390,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     }),
   );
 
-  // POST /api/admin/server/service — Restart / Stop / Kill any systemd service
+  // POST /api/admin/server/service — Restart / Stop / Kill allowed systemd service
   router.post(
     '/server/service',
     asyncHandler(async (req, res) => {
@@ -402,6 +402,40 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         });
         return;
       }
+
+      const normalizedBaseUnit = parsed.data.unit
+        .trim()
+        .replace(/\.service$/i, '')
+        .split('@')[0]
+        .toLowerCase();
+      const PROTECTED_CRITICAL_UNITS = new Set([
+        'sshd',
+        'ssh',
+        'pihole-ftl',
+        'tailscaled',
+        'meridian-host-helper',
+        'networkmanager',
+        'networking',
+        'docker',
+        'smbd',
+      ]);
+      if (
+        PROTECTED_CRITICAL_UNITS.has(normalizedBaseUnit) ||
+        normalizedBaseUnit.startsWith('systemd-')
+      ) {
+        recordAdminActivitySafe(storage, req, 'admin_service_control', 403, {
+          unit: parsed.data.unit,
+          op: parsed.data.action,
+          ok: false,
+          reason: 'PROTECTED_SERVICE_UNIT',
+        });
+        res.status(403).json({
+          error: `Unit "${parsed.data.unit}" is a protected critical system service and cannot be modified.`,
+          code: 'PROTECTED_SERVICE_UNIT',
+        });
+        return;
+      }
+
       if (!hostHealth) {
         res.status(503).json({
           error: 'Host control service is not available.',
@@ -443,7 +477,6 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       res.json({
         ok: true,
         filename,
-        path: backup.filePath,
         sizeBytes: backup.sizeBytes,
         createdAt: backup.createdAt,
       });

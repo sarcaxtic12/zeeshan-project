@@ -115,6 +115,7 @@ function isCategoryEnabled(
 }
 
 const DEFAULT_COOLDOWN_WINDOW_MS = 4 * 60 * 60 * 1000; // 4 hours
+const MAX_MEMORY_COOLDOWNS = 500;
 
 /**
  * Stage 3 — Anti-Spam Cooldown, Severity Escalation, Quiet Hours & Customizable Discord Router.
@@ -133,23 +134,43 @@ export class Stage3CooldownManager {
       options.cooldownWindowMs ?? DEFAULT_COOLDOWN_WINDOW_MS;
   }
 
+  private setMemoryCooldown(
+    clusterKey: string,
+    record: AlertCooldownRecord,
+  ): void {
+    if (this.memoryCooldowns.has(clusterKey)) {
+      this.memoryCooldowns.delete(clusterKey);
+    } else if (this.memoryCooldowns.size >= MAX_MEMORY_COOLDOWNS) {
+      const oldestKey = this.memoryCooldowns.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.memoryCooldowns.delete(oldestKey);
+      }
+    }
+    this.memoryCooldowns.set(clusterKey, record);
+  }
+
   async getCooldown(clusterKey: string): Promise<AlertCooldownRecord | null> {
     if (this.storage?.getAlertCooldown) {
       try {
         const stored = await this.storage.getAlertCooldown(clusterKey);
         if (stored) {
-          this.memoryCooldowns.set(clusterKey, stored);
+          this.setMemoryCooldown(clusterKey, stored);
           return stored;
         }
       } catch {
         // Fallback to in-memory map
       }
     }
-    return this.memoryCooldowns.get(clusterKey) ?? null;
+    const existing = this.memoryCooldowns.get(clusterKey);
+    if (existing) {
+      this.setMemoryCooldown(clusterKey, existing);
+      return existing;
+    }
+    return null;
   }
 
   async saveCooldown(record: AlertCooldownRecord): Promise<void> {
-    this.memoryCooldowns.set(record.clusterKey, record);
+    this.setMemoryCooldown(record.clusterKey, record);
     if (this.storage?.upsertAlertCooldown) {
       try {
         await this.storage.upsertAlertCooldown(record);

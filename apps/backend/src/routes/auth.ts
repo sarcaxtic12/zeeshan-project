@@ -34,8 +34,71 @@ declare global {
       user?: UserAccount | null;
       sessionTokenHash?: string | null;
       invalidSessionToken?: boolean;
+      accessContext?: 'lan' | 'remote';
     }
   }
+}
+
+/**
+ * Requires an authenticated, approved administrator (`401 AUTH_REQUIRED` if
+ * unauthenticated, `403 ADMIN_REQUIRED` if non-admin or not approved).
+ */
+export function requireAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!req.user) {
+    res.status(401).json({
+      error: 'Authentication required.',
+      code: 'AUTH_REQUIRED',
+    });
+    return;
+  }
+  if (req.user.role !== 'admin' || req.user.status !== 'approved') {
+    res.status(403).json({
+      error: 'Administrator privileges required.',
+      code: 'ADMIN_REQUIRED',
+    });
+    return;
+  }
+  next();
+}
+
+/**
+ * Allows either an authenticated, approved administrator OR an unauthenticated
+ * direct-LAN owner caller (`accessContext === 'lan' && !req.user`), preserving
+ * local owner/smoke compatibility while blocking all non-admin users (`403`)
+ * and all unauthenticated remote callers (`401`).
+ */
+export function requireAdminOrDirectLanOwner(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (req.user) {
+    if (req.user.role === 'admin' && req.user.status === 'approved') {
+      next();
+      return;
+    }
+    res.status(403).json({
+      error: 'Administrator privileges required.',
+      code: 'ADMIN_REQUIRED',
+    });
+    return;
+  }
+
+  const accessContext =
+    req.accessContext ?? classifyRequestOrigin(req).accessContext;
+  if (accessContext === 'lan') {
+    next();
+    return;
+  }
+
+  res.status(401).json({
+    error: 'Authentication required.',
+    code: 'AUTH_REQUIRED',
+  });
 }
 
 export function hashSessionToken(rawToken: string): string {
@@ -106,6 +169,7 @@ function recordAuthActivitySafe(
 export function createSessionMiddleware(storage: StorageAdapter) {
   return asyncHandler(
     async (req: Request, _res: Response, next: NextFunction) => {
+      req.accessContext = classifyRequestOrigin(req).accessContext;
       const cookies = parseCookies(req.headers.cookie);
       const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
       const headerToken = req.header('x-meridian-session')?.trim();

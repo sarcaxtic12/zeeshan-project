@@ -10,8 +10,6 @@ export { BankOfCanadaFxProvider } from './bankOfCanada.js';
 export { OpenErFxProvider } from './openEr.js';
 export { YahooFxProvider } from './yahooFx.js';
 
-const DEFAULT_FALLBACK_USDCAD = 1.3842;
-
 export function createFxAdapter(options?: {
   fetchFn?: FetchLike;
   disableLiveNetwork?: boolean;
@@ -33,8 +31,10 @@ export function createFxAdapter(options?: {
       for (const provider of providers) {
         try {
           const fresh = await provider.fetchUsdCad();
-          lastGoodRate = fresh;
-          return fresh;
+          if (typeof fresh.rate === 'number' && Number.isFinite(fresh.rate) && fresh.rate > 0) {
+            lastGoodRate = fresh;
+            return fresh;
+          }
         } catch {
           // Try next provider
         }
@@ -44,7 +44,12 @@ export function createFxAdapter(options?: {
         lastGoodRate ??
         (options?.getLastKnown ? await options.getLastKnown() : null);
 
-      if (cached && Number.isFinite(cached.rate) && cached.rate > 0) {
+      if (
+        cached &&
+        typeof cached.rate === 'number' &&
+        Number.isFinite(cached.rate) &&
+        cached.rate > 0
+      ) {
         return {
           ...cached,
           asOf: cached.asOf ?? cached.updatedAt,
@@ -62,11 +67,11 @@ export function createFxAdapter(options?: {
         pair: 'USD/CAD',
         base: 'USD',
         quote: 'CAD',
-        rate: DEFAULT_FALLBACK_USDCAD,
+        rate: null,
         updatedAt: nowIso,
         asOf: nowIso,
         provenance: 'unavailable',
-        source: 'fallback (delayed)',
+        source: 'unavailable',
         isStale: true,
         isDelayed: true,
       };

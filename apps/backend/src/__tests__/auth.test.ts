@@ -782,12 +782,24 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
         publicBaseUrl,
       ),
     ).toBe(true);
+    // ARCH-08: When PUBLIC_BASE_URL is configured, wildcard *.ts.net origins (different port or host) are rejected
     expect(
       isOriginAllowed(
         'https://meridian-host.tail1234.ts.net',
         allowed,
         publicBaseUrl,
       ),
+    ).toBe(false);
+    expect(
+      isOriginAllowed(
+        'https://other-host.tail9999.ts.net',
+        allowed,
+        publicBaseUrl,
+      ),
+    ).toBe(false);
+    // When PUBLIC_BASE_URL is NOT configured, https://*.ts.net remains allowed
+    expect(
+      isOriginAllowed('https://meridian-host.tail1234.ts.net', allowed),
     ).toBe(true);
 
     // Rejects prefix bypass, non-HTTPS ts.net, and arbitrary origins

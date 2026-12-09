@@ -327,6 +327,25 @@ export class SqliteStorage implements StorageAdapter {
     );
   }
 
+  private columnIsNotNull(
+    db: DatabaseSync,
+    tableName: string,
+    columnName: string,
+  ): boolean {
+    const rows = db.prepare(`PRAGMA table_info(${tableName})`).all();
+    const match = rows.find(
+      (r) => asString(r.name).toLowerCase() === columnName.toLowerCase(),
+    );
+    return match ? asNumber(match.notnull, 0) === 1 : false;
+  }
+
+  private getUserVersion(db: DatabaseSync): number {
+    const row = db.prepare('PRAGMA user_version').get() as
+      | { user_version?: unknown }
+      | undefined;
+    return asNumber(row?.user_version, 0);
+  }
+
   async init(): Promise<void> {
     if (this.db) {
       return;
@@ -346,17 +365,25 @@ export class SqliteStorage implements StorageAdapter {
       PRAGMA cache_size = -16000;
     `);
 
-    // 1. Drop deprecated V1 multi-user / fake-data tables
-    db.exec(`
-      DROP TABLE IF EXISTS push_subscriptions;
-      DROP TABLE IF EXISTS watchlists;
-      DROP TABLE IF EXISTS user_settings;
-      DROP TABLE IF EXISTS congress_trades;
-      DROP TABLE IF EXISTS analyst_consensus;
-    `);
+    const schemaVersion = this.getUserVersion(db);
+    if (schemaVersion >= 2) {
+      this.db = db;
+      this.seedInitialDefaults();
+      return;
+    }
 
-    // 2. Create / retain user accounts, sessions, and core market & smart-money tables
-    db.exec(`
+    if (schemaVersion < 1) {
+      // 1. Drop deprecated V1 multi-user / fake-data tables (one-time migration)
+      db.exec(`
+        DROP TABLE IF EXISTS push_subscriptions;
+        DROP TABLE IF EXISTS watchlists;
+        DROP TABLE IF EXISTS user_settings;
+        DROP TABLE IF EXISTS congress_trades;
+        DROP TABLE IF EXISTS analyst_consensus;
+      `);
+
+      // 2. Create / retain user accounts, sessions, and core market & smart-money tables
+      db.exec(`
       CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -387,7 +414,7 @@ export class SqliteStorage implements StorageAdapter {
         description TEXT NOT NULL,
         aliases TEXT NOT NULL DEFAULT '[]',
         baseline_price REAL NOT NULL DEFAULT 0,
-        market_cap_billions REAL NOT NULL DEFAULT 0,
+        market_cap_billions REAL,
         pe_ratio REAL,
         dividend_yield REAL NOT NULL DEFAULT 0,
         fifty_two_week_low REAL NOT NULL DEFAULT 0,
@@ -420,9 +447,9 @@ export class SqliteStorage implements StorageAdapter {
         symbol TEXT PRIMARY KEY,
         name TEXT,
         price_usd REAL NOT NULL,
-        price_cad REAL NOT NULL,
+        price_cad REAL,
         change_usd REAL NOT NULL,
-        change_cad REAL NOT NULL,
+        change_cad REAL,
         change_pct REAL NOT NULL,
         previous_close_usd REAL NOT NULL,
         open_usd REAL NOT NULL,
@@ -431,7 +458,7 @@ export class SqliteStorage implements StorageAdapter {
         volume INTEGER NOT NULL,
         avg_volume INTEGER,
         market_cap_billions REAL,
-        fx_rate REAL NOT NULL,
+        fx_rate REAL,
         currency TEXT NOT NULL DEFAULT 'USD',
         native_price REAL,
         provenance TEXT NOT NULL DEFAULT 'live',
@@ -816,64 +843,184 @@ export class SqliteStorage implements StorageAdapter {
         ON activity_logs (event_type, created_at DESC);
     `);
 
-    // 5. Non-destructively migrate any legacy single-owner V2 tables to per-user schemas
-    this.migrateUserOwnedTables(db);
+      // 5. Non-destructively migrate any legacy single-owner V2 tables to per-user schemas
+      this.migrateUserOwnedTables(db);
 
-    // 5b. Non-destructively add Pill-First UI accessibility/density columns to existing app_settings tables
-    if (!this.tableHasColumn(db, 'app_settings', 'contrast_level')) {
-      db.exec(
-        "ALTER TABLE app_settings ADD COLUMN contrast_level TEXT NOT NULL DEFAULT 'standard';",
-      );
+      // 5b. Non-destructively add Pill-First UI accessibility/density columns to existing app_settings tables
+      if (!this.tableHasColumn(db, 'app_settings', 'contrast_level')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN contrast_level TEXT NOT NULL DEFAULT 'standard';",
+        );
+      }
+      if (!this.tableHasColumn(db, 'app_settings', 'colorblind_palette')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN colorblind_palette TEXT NOT NULL DEFAULT 'default';",
+        );
+      }
+      if (!this.tableHasColumn(db, 'app_settings', 'density')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN density TEXT NOT NULL DEFAULT 'comfortable';",
+        );
+      }
+      if (!this.tableHasColumn(db, 'app_settings', 'reduced_motion_override')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN reduced_motion_override INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
+      if (!this.tableHasColumn(db, 'app_settings', 'always_black_system_bars')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN always_black_system_bars INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
+      if (!this.tableHasColumn(db, 'app_settings', 'overview_bubble_count')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN overview_bubble_count INTEGER NOT NULL DEFAULT 8;',
+        );
+      }
+      if (
+        !this.tableHasColumn(db, 'app_settings', 'overview_bubble_symbols_json')
+      ) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]';",
+        );
+      }
+      if (!this.tableHasColumn(db, 'app_settings', 'homepage_layout_json')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN homepage_layout_json TEXT NOT NULL DEFAULT '{}';",
+        );
+      }
+
+      // 6. One-time purge of legacy synthetic / non-Yahoo OHLCV rows and fake fallback quotes/FX
+      this.db = db;
+      await this.purgeNonYahooOhlcvBars();
+      db.exec(`
+        DELETE FROM quotes WHERE LOWER(source) LIKE '%fallback%' OR LOWER(source) LIKE '%synthetic%';
+        DELETE FROM fx_rates WHERE LOWER(source) LIKE '%fallback%';
+      `);
+      db.exec('PRAGMA user_version = 1;');
     }
-    if (!this.tableHasColumn(db, 'app_settings', 'colorblind_palette')) {
-      db.exec(
-        "ALTER TABLE app_settings ADD COLUMN colorblind_palette TEXT NOT NULL DEFAULT 'default';",
-      );
-    }
-    if (!this.tableHasColumn(db, 'app_settings', 'density')) {
-      db.exec(
-        "ALTER TABLE app_settings ADD COLUMN density TEXT NOT NULL DEFAULT 'comfortable';",
-      );
-    }
-    if (!this.tableHasColumn(db, 'app_settings', 'reduced_motion_override')) {
-      db.exec(
-        'ALTER TABLE app_settings ADD COLUMN reduced_motion_override INTEGER NOT NULL DEFAULT 0;',
-      );
-    }
-    if (!this.tableHasColumn(db, 'app_settings', 'always_black_system_bars')) {
-      db.exec(
-        'ALTER TABLE app_settings ADD COLUMN always_black_system_bars INTEGER NOT NULL DEFAULT 0;',
-      );
-    }
-    if (!this.tableHasColumn(db, 'app_settings', 'overview_bubble_count')) {
-      db.exec(
-        'ALTER TABLE app_settings ADD COLUMN overview_bubble_count INTEGER NOT NULL DEFAULT 8;',
-      );
-    }
-    if (
-      !this.tableHasColumn(db, 'app_settings', 'overview_bubble_symbols_json')
-    ) {
-      db.exec(
-        "ALTER TABLE app_settings ADD COLUMN overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]';",
-      );
-    }
-    if (!this.tableHasColumn(db, 'app_settings', 'homepage_layout_json')) {
-      db.exec(
-        "ALTER TABLE app_settings ADD COLUMN homepage_layout_json TEXT NOT NULL DEFAULT '{}';",
-      );
+
+    if (schemaVersion < 2) {
+      this.migrateNullableMarketColumns(db);
+      db.exec('PRAGMA user_version = 2;');
     }
 
     this.db = db;
 
-    // 6. Purge any legacy synthetic / non-Yahoo OHLCV rows and any fake fallback quotes/articles
-    await this.purgeNonYahooOhlcvBars();
-    db.exec(`
-      DELETE FROM quotes WHERE LOWER(source) LIKE '%fallback%' OR LOWER(source) LIKE '%synthetic%';
-      DELETE FROM fx_rates WHERE LOWER(source) LIKE '%fallback%';
-    `);
-
     // 7. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
     this.seedInitialDefaults();
+  }
+
+  private migrateNullableMarketColumns(db: DatabaseSync): void {
+    const needsQuotesRebuild =
+      this.columnIsNotNull(db, 'quotes', 'price_cad') ||
+      this.columnIsNotNull(db, 'quotes', 'change_cad') ||
+      this.columnIsNotNull(db, 'quotes', 'fx_rate');
+    const needsCompaniesRebuild = this.columnIsNotNull(
+      db,
+      'companies',
+      'market_cap_billions',
+    );
+
+    if (!needsQuotesRebuild && !needsCompaniesRebuild) {
+      return;
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (needsQuotesRebuild) {
+        db.exec(`
+          ALTER TABLE quotes RENAME TO quotes_v1_legacy;
+          CREATE TABLE quotes (
+            symbol TEXT PRIMARY KEY,
+            name TEXT,
+            price_usd REAL NOT NULL,
+            price_cad REAL,
+            change_usd REAL NOT NULL,
+            change_cad REAL,
+            change_pct REAL NOT NULL,
+            previous_close_usd REAL NOT NULL,
+            open_usd REAL NOT NULL,
+            high_usd REAL NOT NULL,
+            low_usd REAL NOT NULL,
+            volume INTEGER NOT NULL,
+            avg_volume INTEGER,
+            market_cap_billions REAL,
+            fx_rate REAL,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            native_price REAL,
+            provenance TEXT NOT NULL DEFAULT 'live',
+            is_stale INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL,
+            sparkline TEXT,
+            updated_at TEXT NOT NULL
+          );
+          INSERT INTO quotes (
+            symbol, name, price_usd, price_cad, change_usd, change_cad, change_pct,
+            previous_close_usd, open_usd, high_usd, low_usd, volume, avg_volume,
+            market_cap_billions, fx_rate, currency, native_price, provenance,
+            is_stale, source, sparkline, updated_at
+          )
+          SELECT
+            symbol, name, price_usd, price_cad, change_usd, change_cad, change_pct,
+            previous_close_usd, open_usd, high_usd, low_usd, volume, avg_volume,
+            market_cap_billions, fx_rate, currency, native_price, provenance,
+            is_stale, source, sparkline, updated_at
+          FROM quotes_v1_legacy;
+          DROP TABLE quotes_v1_legacy;
+        `);
+      }
+
+      if (needsCompaniesRebuild) {
+        db.exec(`
+          ALTER TABLE companies RENAME TO companies_v1_legacy;
+          CREATE TABLE companies (
+            symbol TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            sector TEXT NOT NULL,
+            industry TEXT NOT NULL,
+            cik TEXT NOT NULL,
+            description TEXT NOT NULL,
+            aliases TEXT NOT NULL DEFAULT '[]',
+            baseline_price REAL NOT NULL DEFAULT 0,
+            market_cap_billions REAL,
+            pe_ratio REAL,
+            dividend_yield REAL NOT NULL DEFAULT 0,
+            fifty_two_week_low REAL NOT NULL DEFAULT 0,
+            fifty_two_week_high REAL NOT NULL DEFAULT 0,
+            next_earnings_date TEXT,
+            exchange TEXT,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            is_custom INTEGER NOT NULL DEFAULT 0,
+            logo_url TEXT,
+            is_benchmark INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+          );
+          INSERT INTO companies (
+            symbol, name, sector, industry, cik, description, aliases,
+            baseline_price, market_cap_billions, pe_ratio, dividend_yield,
+            fifty_two_week_low, fifty_two_week_high, next_earnings_date,
+            exchange, currency, is_custom, logo_url, is_benchmark, updated_at
+          )
+          SELECT
+            symbol, name, sector, industry, cik, description, aliases,
+            baseline_price, market_cap_billions, pe_ratio, dividend_yield,
+            fifty_two_week_low, fifty_two_week_high, next_earnings_date,
+            exchange, currency, is_custom, logo_url, is_benchmark, updated_at
+          FROM companies_v1_legacy;
+          DROP TABLE companies_v1_legacy;
+        `);
+      }
+
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback failure
+      }
+      throw error;
+    }
   }
 
   private migrateUserOwnedTables(db: DatabaseSync): void {
@@ -1200,12 +1347,30 @@ export class SqliteStorage implements StorageAdapter {
 
     fs.mkdirSync(baseDir, { recursive: true });
     const targetFile = path.join(baseDir, `meridian-${dateStamp}.db`);
-    if (fs.existsSync(targetFile)) {
-      fs.unlinkSync(targetFile);
-    }
+    const tmpFile = `${targetFile}.${process.pid}.${Date.now()}.tmp`;
 
-    const escapedPath = targetFile.replace(/'/g, "''");
-    db.exec(`VACUUM INTO '${escapedPath}'`);
+    try {
+      const escapedTmp = tmpFile.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escapedTmp}'`);
+
+      const fd = fs.openSync(tmpFile, 'r');
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+
+      fs.renameSync(tmpFile, targetFile);
+    } catch (err) {
+      if (fs.existsSync(tmpFile)) {
+        try {
+          fs.unlinkSync(tmpFile);
+        } catch {
+          // Ignore temp cleanup failure
+        }
+      }
+      throw err;
+    }
 
     // Retain last 7 daily backups, pruning older ones
     try {
@@ -1342,7 +1507,7 @@ export class SqliteStorage implements StorageAdapter {
       description: asString(r.description),
       aliases: parseJson<string[]>(r.aliases, []),
       baselinePrice: asNumber(r.baseline_price),
-      marketCapBillions: asNumber(r.market_cap_billions),
+      marketCapBillions: asNullableNumber(r.market_cap_billions),
       peRatio: asNullableNumber(r.pe_ratio),
       dividendYield: asNumber(r.dividend_yield),
       fiftyTwoWeekLow: asNumber(r.fifty_two_week_low),
@@ -1402,7 +1567,7 @@ export class SqliteStorage implements StorageAdapter {
           t.description ?? '',
           JSON.stringify(t.aliases ?? []),
           t.baselinePrice ?? 0,
-          t.marketCapBillions ?? 0,
+          t.marketCapBillions ?? null,
           t.peRatio ?? null,
           t.dividendYield ?? 0,
           t.fiftyTwoWeekLow ?? 0,
@@ -1498,9 +1663,9 @@ export class SqliteStorage implements StorageAdapter {
           canonical,
           q.name ?? null,
           q.priceUsd,
-          q.priceCad,
+          q.priceCad ?? null,
           q.changeUsd,
-          q.changeCad,
+          q.changeCad ?? null,
           q.changePct,
           q.previousCloseUsd,
           q.openUsd,
@@ -1509,7 +1674,7 @@ export class SqliteStorage implements StorageAdapter {
           Math.round(q.volume),
           q.avgVolume != null ? Math.round(q.avgVolume) : null,
           q.marketCapBillions ?? null,
-          q.fxRate,
+          q.fxRate ?? null,
           q.currency ?? 'USD',
           q.nativePrice ?? null,
           q.provenance ?? (q.isStale ? 'cached' : 'live'),
@@ -1539,9 +1704,9 @@ export class SqliteStorage implements StorageAdapter {
       symbol: normalizeTickerSymbol(asString(r.symbol)),
       ...(r.name ? { name: asString(r.name) } : {}),
       priceUsd: asNumber(r.price_usd),
-      priceCad: asNumber(r.price_cad),
+      priceCad: asNullableNumber(r.price_cad),
       changeUsd: asNumber(r.change_usd),
-      changeCad: asNumber(r.change_cad),
+      changeCad: asNullableNumber(r.change_cad),
       changePct: asNumber(r.change_pct),
       previousCloseUsd: asNumber(r.previous_close_usd),
       openUsd: asNumber(r.open_usd),
@@ -1552,7 +1717,7 @@ export class SqliteStorage implements StorageAdapter {
       ...(r.market_cap_billions != null
         ? { marketCapBillions: asNumber(r.market_cap_billions) }
         : {}),
-      fxRate: asNumber(r.fx_rate),
+      fxRate: asNullableNumber(r.fx_rate),
       currency: asString(r.currency, 'USD') === 'CAD' ? 'CAD' : 'USD',
       ...(r.native_price != null
         ? { nativePrice: asNumber(r.native_price) }
@@ -1584,10 +1749,18 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   async upsertFxRate(fx: FxRate): Promise<void> {
+    if (
+      typeof fx.rate !== 'number' ||
+      !Number.isFinite(fx.rate) ||
+      fx.rate <= 0
+    ) {
+      return;
+    }
     const db = this.getDb();
     const latest = await this.getLatestFxRate();
     if (
       latest &&
+      latest.rate !== null &&
       Math.abs(latest.rate - fx.rate) < 1e-6 &&
       latest.isStale === fx.isStale &&
       latest.source === fx.source
@@ -1630,7 +1803,7 @@ export class SqliteStorage implements StorageAdapter {
       pair: asString(row.pair, 'USD/CAD'),
       base: 'USD',
       quote: 'CAD',
-      rate: asNumber(row.rate),
+      rate: asNullableNumber(row.rate),
       updatedAt,
       asOf: updatedAt,
       provenance,
@@ -1710,6 +1883,31 @@ export class SqliteStorage implements StorageAdapter {
       volume: asNumber(r.volume),
       dataSource: asString(r.data_source, 'yahoo'),
     }));
+  }
+
+  async getRecentOhlcvCloses(
+    symbols: readonly string[],
+    limit = 20,
+  ): Promise<Record<string, number[]>> {
+    const db = this.getDb();
+    const safeLimit = Math.max(1, Math.min(200, Math.round(limit)));
+    const stmt = db.prepare(
+      `SELECT close
+       FROM ohlcv_daily
+       WHERE symbol = ?
+       ORDER BY date DESC
+       LIMIT ?`,
+    );
+    const out: Record<string, number[]> = {};
+    for (const rawSym of symbols) {
+      const canonical = normalizeTickerSymbol(rawSym);
+      if (!canonical || canonical in out) continue;
+      const rows = stmt.all(canonical, safeLimit);
+      if (rows.length > 0) {
+        out[canonical] = rows.map((r) => asNumber(r.close)).reverse();
+      }
+    }
+    return out;
   }
 
   async purgeNonYahooOhlcvBars(): Promise<number> {
@@ -1832,6 +2030,47 @@ export class SqliteStorage implements StorageAdapter {
     });
   }
 
+  private mapNewsArticleRow(r: Record<string, unknown>): NewsArticle {
+    const publishedAt = asString(r.published_at);
+    return {
+      id: asString(r.id),
+      title: asString(r.title),
+      snippet: asString(r.snippet),
+      url: asString(r.url),
+      source: asString(r.source),
+      publishedAt,
+      tickers: parseJson<string[]>(r.tickers, []),
+      matchedEntities: parseJson<string[]>(r.matched_entities, []),
+      sentiment: asString(r.sentiment, 'neutral') as SentimentLabel,
+      sentimentScore: asNumber(r.sentiment_score),
+      sentimentConfidence: asNumber(r.sentiment_confidence),
+      impactTag: asString(r.impact_tag, 'Macro') as ImpactTag,
+      ...(r.cluster_id ? { clusterId: asString(r.cluster_id) } : {}),
+      isInvestorNews: asBool(r.is_investor_news),
+      imageUrl: asNullableString(r.image_url),
+      provenance: 'live',
+      asOf: publishedAt,
+    };
+  }
+
+  async getNewsArticleById(id: string): Promise<NewsArticle | null> {
+    const db = this.getDb();
+    const row = db
+      .prepare('SELECT * FROM news_articles WHERE id = ?')
+      .get(id);
+    return row ? this.mapNewsArticleRow(row) : null;
+  }
+
+  async getNewsArticlesByClusterId(clusterId: string): Promise<NewsArticle[]> {
+    const db = this.getDb();
+    const rows = db
+      .prepare(
+        'SELECT * FROM news_articles WHERE cluster_id = ? ORDER BY published_at DESC LIMIT 50',
+      )
+      .all(clusterId);
+    return rows.map((r) => this.mapNewsArticleRow(r));
+  }
+
   async getNewsArticles(filters?: {
     symbol?: string;
     source?: string;
@@ -1891,28 +2130,7 @@ export class SqliteStorage implements StorageAdapter {
       )
       .all(...params, limit, offset);
 
-    const articles: NewsArticle[] = rows.map((r) => {
-      const publishedAt = asString(r.published_at);
-      return {
-        id: asString(r.id),
-        title: asString(r.title),
-        snippet: asString(r.snippet),
-        url: asString(r.url),
-        source: asString(r.source),
-        publishedAt,
-        tickers: parseJson<string[]>(r.tickers, []),
-        matchedEntities: parseJson<string[]>(r.matched_entities, []),
-        sentiment: asString(r.sentiment, 'neutral') as SentimentLabel,
-        sentimentScore: asNumber(r.sentiment_score),
-        sentimentConfidence: asNumber(r.sentiment_confidence),
-        impactTag: asString(r.impact_tag, 'Macro') as ImpactTag,
-        ...(r.cluster_id ? { clusterId: asString(r.cluster_id) } : {}),
-        isInvestorNews: asBool(r.is_investor_news),
-        imageUrl: asNullableString(r.image_url),
-        provenance: 'live',
-        asOf: publishedAt,
-      };
-    });
+    const articles: NewsArticle[] = rows.map((r) => this.mapNewsArticleRow(r));
 
     return { articles, total };
   }
@@ -2066,6 +2284,23 @@ export class SqliteStorage implements StorageAdapter {
       .prepare('SELECT * FROM news_triage_log WHERE id = ?')
       .get(id);
     return row ? this.mapTriageRow(row) : null;
+  }
+
+  async reconcileStalePendingTriageRows(): Promise<number> {
+    const db = this.getDb();
+    const res = db
+      .prepare(
+        `UPDATE news_triage_log
+         SET analysis_status = 'failed',
+             why_it_matters = COALESCE(
+               why_it_matters,
+               'Analysis interrupted by server restart — heuristic score retained.'
+             ),
+             model_used = COALESCE(model_used, 'heuristic')
+         WHERE analysis_status = 'pending'`,
+      )
+      .run();
+    return Number(res.changes ?? 0);
   }
 
   async getTriageFeed(filters?: {
@@ -2356,6 +2591,28 @@ export class SqliteStorage implements StorageAdapter {
         'SELECT * FROM institutional_holdings WHERE fund_id = ? ORDER BY portfolio_pct DESC, value_usd DESC',
       )
       .all(fundId);
+    return rows.map((r) => this.mapHoldingRow(r));
+  }
+
+  async getInstitutionalHoldingsByFunds(
+    fundIds: readonly string[],
+    limit = 2500,
+  ): Promise<InstitutionalHolding[]> {
+    const cleanIds = Array.from(
+      new Set(fundIds.map((id) => id.trim()).filter(Boolean)),
+    );
+    if (cleanIds.length === 0) return [];
+    const db = this.getDb();
+    const safeLimit = Math.max(1, Math.min(10_000, Math.round(limit)));
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT * FROM institutional_holdings
+         WHERE fund_id IN (${placeholders})
+         ORDER BY fund_id ASC, portfolio_pct DESC, value_usd DESC
+         LIMIT ?`,
+      )
+      .all(...cleanIds, safeLimit);
     return rows.map((r) => this.mapHoldingRow(r));
   }
 
@@ -2762,10 +3019,12 @@ export class SqliteStorage implements StorageAdapter {
 
   async getSessionUser(tokenHash: string): Promise<UserAccount | null> {
     const db = this.getDb();
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const row = db
       .prepare(
-        `SELECT u.id, u.username, u.role, u.status, u.created_at, u.last_login_at
+        `SELECT u.id, u.username, u.role, u.status, u.created_at, u.last_login_at,
+                s.last_seen_at AS session_last_seen_at
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.expires_at > ?`,
@@ -2774,9 +3033,13 @@ export class SqliteStorage implements StorageAdapter {
     if (!row) {
       return null;
     }
-    db.prepare(
-      'UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?',
-    ).run(now, tokenHash);
+    const lastSeenRaw = asNullableString(row.session_last_seen_at);
+    const lastSeenMs = lastSeenRaw ? Date.parse(lastSeenRaw) : Number.NaN;
+    if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs >= 5 * 60_000) {
+      db.prepare(
+        'UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?',
+      ).run(now, tokenHash);
+    }
     return this.mapUserRow(row);
   }
 
@@ -3057,8 +3320,7 @@ export class SqliteStorage implements StorageAdapter {
     };
   }
 
-  async getAppSettings(userId = DEFAULT_USER_ID): Promise<AppSettings> {
-    const db = this.getDb();
+  private getAppSettingsSync(db: DatabaseSync, userId: string): AppSettings {
     const row = db
       .prepare('SELECT * FROM app_settings WHERE user_id = ?')
       .get(userId);
@@ -3075,166 +3337,174 @@ export class SqliteStorage implements StorageAdapter {
     return this.mapAppSettingsRow(row);
   }
 
+  async getAppSettings(userId = DEFAULT_USER_ID): Promise<AppSettings> {
+    const db = this.getDb();
+    return this.getAppSettingsSync(db, userId);
+  }
+
   async updateAppSettings(
     patch: Partial<AppSettings>,
     userId = DEFAULT_USER_ID,
   ): Promise<AppSettings> {
-    const current = await this.getAppSettings(userId);
-    const currentLayout = normalizeHomepageLayout(current.homepageLayout);
-    const patchLayout = patch.homepageLayout as
-      | Partial<{
-          sectionOrder: unknown;
-          visible: Partial<Record<HomepageSectionId, boolean>>;
-          limits: Partial<HomepageLayoutConfig['limits']>;
-        }>
-      | undefined;
+    return this.withTransaction((db) => {
+      const current = this.getAppSettingsSync(db, userId);
+      const currentLayout = normalizeHomepageLayout(current.homepageLayout);
+      const patchLayout = patch.homepageLayout as
+        | Partial<{
+            sectionOrder: unknown;
+            visible: Partial<Record<HomepageSectionId, boolean>>;
+            limits: Partial<HomepageLayoutConfig['limits']>;
+          }>
+        | undefined;
 
-    const currentBubbleCount =
-      current.overviewBubbleCount ?? currentLayout.limits.bubbleCount;
-    const patchBubbleFromTop =
-      patch.overviewBubbleCount !== undefined
-        ? clampBubbleCount(patch.overviewBubbleCount, currentBubbleCount)
-        : undefined;
-    const patchBubbleFromLayout =
-      patchLayout?.limits?.bubbleCount !== undefined
-        ? clampBubbleCount(patchLayout.limits.bubbleCount, currentBubbleCount)
-        : undefined;
+      const currentBubbleCount =
+        current.overviewBubbleCount ?? currentLayout.limits.bubbleCount;
+      const patchBubbleFromTop =
+        patch.overviewBubbleCount !== undefined
+          ? clampBubbleCount(patch.overviewBubbleCount, currentBubbleCount)
+          : undefined;
+      const patchBubbleFromLayout =
+        patchLayout?.limits?.bubbleCount !== undefined
+          ? clampBubbleCount(patchLayout.limits.bubbleCount, currentBubbleCount)
+          : undefined;
 
-    let syncedBubbleCount = currentBubbleCount;
-    if (
-      patchBubbleFromLayout !== undefined &&
-      patchBubbleFromTop !== undefined
-    ) {
-      syncedBubbleCount =
-        patchBubbleFromLayout !== currentBubbleCount
-          ? patchBubbleFromLayout
-          : patchBubbleFromTop;
-    } else if (patchBubbleFromLayout !== undefined) {
-      syncedBubbleCount = patchBubbleFromLayout;
-    } else if (patchBubbleFromTop !== undefined) {
-      syncedBubbleCount = patchBubbleFromTop;
-    }
+      let syncedBubbleCount = currentBubbleCount;
+      if (
+        patchBubbleFromLayout !== undefined &&
+        patchBubbleFromTop !== undefined
+      ) {
+        syncedBubbleCount =
+          patchBubbleFromLayout !== currentBubbleCount
+            ? patchBubbleFromLayout
+            : patchBubbleFromTop;
+      } else if (patchBubbleFromLayout !== undefined) {
+        syncedBubbleCount = patchBubbleFromLayout;
+      } else if (patchBubbleFromTop !== undefined) {
+        syncedBubbleCount = patchBubbleFromTop;
+      }
 
-    const mergedVisible: Record<HomepageSectionId, boolean> = {
-      ...currentLayout.visible,
-    };
-    if (patchLayout?.visible) {
-      for (const id of HOMEPAGE_SECTION_IDS) {
-        const nextVal = patchLayout.visible[id];
-        if (typeof nextVal === 'boolean') {
-          mergedVisible[id] = nextVal;
+      const mergedVisible: Record<HomepageSectionId, boolean> = {
+        ...currentLayout.visible,
+      };
+      if (patchLayout?.visible) {
+        for (const id of HOMEPAGE_SECTION_IDS) {
+          const nextVal = patchLayout.visible[id];
+          if (typeof nextVal === 'boolean') {
+            mergedVisible[id] = nextVal;
+          }
         }
       }
-    }
 
-    const mergedLimits = {
-      ...currentLayout.limits,
-      ...(patchLayout?.limits
-        ? Object.fromEntries(
-            Object.entries(patchLayout.limits).filter(
-              ([, val]) => val !== undefined,
-            ),
-          )
-        : {}),
-      bubbleCount: syncedBubbleCount,
-    };
+      const mergedLimits = {
+        ...currentLayout.limits,
+        ...(patchLayout?.limits
+          ? Object.fromEntries(
+              Object.entries(patchLayout.limits).filter(
+                ([, val]) => val !== undefined,
+              ),
+            )
+          : {}),
+        bubbleCount: syncedBubbleCount,
+      };
 
-    const normalizedLayout = normalizeHomepageLayout({
-      sectionOrder: patchLayout?.sectionOrder ?? currentLayout.sectionOrder,
-      visible: mergedVisible,
-      limits: mergedLimits,
+      const normalizedLayout = normalizeHomepageLayout({
+        sectionOrder: patchLayout?.sectionOrder ?? currentLayout.sectionOrder,
+        visible: mergedVisible,
+        limits: mergedLimits,
+      });
+
+      const resolvedBubbleSymbols =
+        patch.overviewBubbleSymbols !== undefined
+          ? normalizeBubbleSymbols(patch.overviewBubbleSymbols)
+          : normalizeBubbleSymbols(current.overviewBubbleSymbols);
+
+      const merged: AppSettings = {
+        ...current,
+        ...patch,
+        alwaysBlackSystemBars:
+          patch.alwaysBlackSystemBars !== undefined
+            ? Boolean(patch.alwaysBlackSystemBars)
+            : Boolean(current.alwaysBlackSystemBars),
+        overviewBubbleCount: normalizedLayout.limits.bubbleCount,
+        overviewBubbleSymbols: resolvedBubbleSymbols,
+        homepageLayout: normalizedLayout,
+        discordCategories: {
+          ...current.discordCategories,
+          ...(patch.discordCategories ?? {}),
+        },
+        updatedAt: new Date().toISOString(),
+      };
+
+      db.prepare(`
+        INSERT INTO app_settings (
+          user_id, theme, glass_quality, contrast_level, colorblind_palette,
+          density, reduced_motion_override, always_black_system_bars,
+          overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+          primary_currency, default_chart_range,
+          show_moving_averages, show_drawdowns, show_catalyst_markers,
+          discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+          quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+          anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          theme = excluded.theme,
+          glass_quality = excluded.glass_quality,
+          contrast_level = excluded.contrast_level,
+          colorblind_palette = excluded.colorblind_palette,
+          density = excluded.density,
+          reduced_motion_override = excluded.reduced_motion_override,
+          always_black_system_bars = excluded.always_black_system_bars,
+          overview_bubble_count = excluded.overview_bubble_count,
+          overview_bubble_symbols_json = excluded.overview_bubble_symbols_json,
+          homepage_layout_json = excluded.homepage_layout_json,
+          primary_currency = excluded.primary_currency,
+          default_chart_range = excluded.default_chart_range,
+          show_moving_averages = excluded.show_moving_averages,
+          show_drawdowns = excluded.show_drawdowns,
+          show_catalyst_markers = excluded.show_catalyst_markers,
+          discord_alert_profile = excluded.discord_alert_profile,
+          discord_categories_json = excluded.discord_categories_json,
+          quiet_hours_enabled = excluded.quiet_hours_enabled,
+          quiet_hours_start_et = excluded.quiet_hours_start_et,
+          quiet_hours_end_et = excluded.quiet_hours_end_et,
+          quiet_hours_allow_critical = excluded.quiet_hours_allow_critical,
+          anomaly_pct_threshold = excluded.anomaly_pct_threshold,
+          anomaly_rel_vol_threshold = excluded.anomaly_rel_vol_threshold,
+          updated_at = excluded.updated_at
+      `).run(
+        userId,
+        merged.theme,
+        merged.glassQuality,
+        merged.contrastLevel ?? DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
+        merged.colorblindPalette ??
+          DEFAULT_APP_SETTINGS.colorblindPalette ??
+          'default',
+        merged.density ?? DEFAULT_APP_SETTINGS.density ?? 'comfortable',
+        merged.reducedMotionOverride ? 1 : 0,
+        merged.alwaysBlackSystemBars ? 1 : 0,
+        merged.overviewBubbleCount ??
+          DEFAULT_APP_SETTINGS.overviewBubbleCount ??
+          8,
+        JSON.stringify(merged.overviewBubbleSymbols ?? []),
+        JSON.stringify(merged.homepageLayout ?? DEFAULT_HOMEPAGE_LAYOUT),
+        merged.primaryCurrency,
+        merged.defaultChartRange,
+        merged.showMovingAverages ? 1 : 0,
+        merged.showDrawdowns ? 1 : 0,
+        merged.showCatalystMarkers ? 1 : 0,
+        merged.discordAlertProfile,
+        JSON.stringify(merged.discordCategories),
+        merged.quietHoursEnabled ? 1 : 0,
+        merged.quietHoursStartEt,
+        merged.quietHoursEndEt,
+        merged.quietHoursAllowCritical ? 1 : 0,
+        merged.anomalyPctThreshold,
+        merged.anomalyRelVolThreshold,
+        merged.updatedAt,
+      );
+
+      return merged;
     });
-
-    const resolvedBubbleSymbols =
-      patch.overviewBubbleSymbols !== undefined
-        ? normalizeBubbleSymbols(patch.overviewBubbleSymbols)
-        : normalizeBubbleSymbols(current.overviewBubbleSymbols);
-
-    const merged: AppSettings = {
-      ...current,
-      ...patch,
-      alwaysBlackSystemBars:
-        patch.alwaysBlackSystemBars !== undefined
-          ? Boolean(patch.alwaysBlackSystemBars)
-          : Boolean(current.alwaysBlackSystemBars),
-      overviewBubbleCount: normalizedLayout.limits.bubbleCount,
-      overviewBubbleSymbols: resolvedBubbleSymbols,
-      homepageLayout: normalizedLayout,
-      discordCategories: {
-        ...current.discordCategories,
-        ...(patch.discordCategories ?? {}),
-      },
-      updatedAt: new Date().toISOString(),
-    };
-
-    const db = this.getDb();
-    db.prepare(`
-      INSERT INTO app_settings (
-        user_id, theme, glass_quality, contrast_level, colorblind_palette,
-        density, reduced_motion_override, always_black_system_bars,
-        overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
-        primary_currency, default_chart_range,
-        show_moving_averages, show_drawdowns, show_catalyst_markers,
-        discord_alert_profile, discord_categories_json, quiet_hours_enabled,
-        quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
-        anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET
-        theme = excluded.theme,
-        glass_quality = excluded.glass_quality,
-        contrast_level = excluded.contrast_level,
-        colorblind_palette = excluded.colorblind_palette,
-        density = excluded.density,
-        reduced_motion_override = excluded.reduced_motion_override,
-        always_black_system_bars = excluded.always_black_system_bars,
-        overview_bubble_count = excluded.overview_bubble_count,
-        overview_bubble_symbols_json = excluded.overview_bubble_symbols_json,
-        homepage_layout_json = excluded.homepage_layout_json,
-        primary_currency = excluded.primary_currency,
-        default_chart_range = excluded.default_chart_range,
-        show_moving_averages = excluded.show_moving_averages,
-        show_drawdowns = excluded.show_drawdowns,
-        show_catalyst_markers = excluded.show_catalyst_markers,
-        discord_alert_profile = excluded.discord_alert_profile,
-        discord_categories_json = excluded.discord_categories_json,
-        quiet_hours_enabled = excluded.quiet_hours_enabled,
-        quiet_hours_start_et = excluded.quiet_hours_start_et,
-        quiet_hours_end_et = excluded.quiet_hours_end_et,
-        quiet_hours_allow_critical = excluded.quiet_hours_allow_critical,
-        anomaly_pct_threshold = excluded.anomaly_pct_threshold,
-        anomaly_rel_vol_threshold = excluded.anomaly_rel_vol_threshold,
-        updated_at = excluded.updated_at
-    `).run(
-      userId,
-      merged.theme,
-      merged.glassQuality,
-      merged.contrastLevel ?? DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
-      merged.colorblindPalette ??
-        DEFAULT_APP_SETTINGS.colorblindPalette ??
-        'default',
-      merged.density ?? DEFAULT_APP_SETTINGS.density ?? 'comfortable',
-      merged.reducedMotionOverride ? 1 : 0,
-      merged.alwaysBlackSystemBars ? 1 : 0,
-      merged.overviewBubbleCount ?? DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8,
-      JSON.stringify(merged.overviewBubbleSymbols ?? []),
-      JSON.stringify(merged.homepageLayout ?? DEFAULT_HOMEPAGE_LAYOUT),
-      merged.primaryCurrency,
-      merged.defaultChartRange,
-      merged.showMovingAverages ? 1 : 0,
-      merged.showDrawdowns ? 1 : 0,
-      merged.showCatalystMarkers ? 1 : 0,
-      merged.discordAlertProfile,
-      JSON.stringify(merged.discordCategories),
-      merged.quietHoursEnabled ? 1 : 0,
-      merged.quietHoursStartEt,
-      merged.quietHoursEndEt,
-      merged.quietHoursAllowCritical ? 1 : 0,
-      merged.anomalyPctThreshold,
-      merged.anomalyRelVolThreshold,
-      merged.updatedAt,
-    );
-
-    return merged;
   }
 
   private mapWatchlistRow(r: Record<string, unknown>): WatchlistItem {

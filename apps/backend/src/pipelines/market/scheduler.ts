@@ -12,6 +12,11 @@ import type {
   StorageAdapter,
 } from '../../types/container.js';
 
+export interface SchedulerFeedTrackerLike {
+  recordSuccess(name: string): void;
+  recordError(name: string, err: unknown): void;
+}
+
 export interface SchedulerOptions {
   marketService: MarketService;
   storage?: StorageAdapter;
@@ -19,6 +24,7 @@ export interface SchedulerOptions {
   calendarService?: CalendarService;
   newsService?: NewsService;
   smartMoneyService?: SmartMoneyService;
+  feedTracker?: SchedulerFeedTrackerLike;
   /** Optional override for test suites */
   quoteIntervalMs?: number;
   newsIntervalMs?: number;
@@ -112,13 +118,33 @@ export function startMarketScheduler(
     if (quoteBusy || stopped) return;
     quoteBusy = true;
     try {
-      await options.marketService.refreshLiveQuotes();
-      await options.marketService.refreshMacroQuotes();
-      if (options.ownerState) {
-        await options.ownerState.evaluateAlerts();
+      try {
+        const quotes = await options.marketService.refreshLiveQuotes();
+        if (quotes.length > 0) {
+          options.feedTracker?.recordSuccess('quotes');
+        }
+      } catch (err) {
+        options.feedTracker?.recordError('quotes', err);
+        console.warn('[scheduler] market quote tick error:', err);
       }
-    } catch (err) {
-      console.warn('[scheduler] market quote tick error:', err);
+
+      try {
+        const macro = await options.marketService.refreshMacroQuotes();
+        if (macro.length > 0) {
+          options.feedTracker?.recordSuccess('macro');
+        }
+      } catch (err) {
+        options.feedTracker?.recordError('macro', err);
+        console.warn('[scheduler] macro quote tick error:', err);
+      }
+
+      if (options.ownerState) {
+        try {
+          await options.ownerState.evaluateAlerts();
+        } catch (err) {
+          console.warn('[scheduler] alert evaluation error:', err);
+        }
+      }
     } finally {
       quoteBusy = false;
     }
@@ -127,8 +153,14 @@ export function startMarketScheduler(
   const runFxTick = async (): Promise<void> => {
     if (stopped) return;
     try {
-      await options.marketService.refreshFxRate();
+      const fx = await options.marketService.refreshFxRate();
+      if (fx.provenance !== 'unavailable' && fx.rate != null) {
+        options.feedTracker?.recordSuccess('fx');
+      } else {
+        options.feedTracker?.recordError('fx', new Error('FX rate unavailable'));
+      }
     } catch (err) {
+      options.feedTracker?.recordError('fx', err);
       console.warn('[scheduler] fx tick error:', err);
     }
   };
@@ -138,10 +170,12 @@ export function startMarketScheduler(
     newsBusy = true;
     try {
       await options.newsService.pollNewsSources();
+      options.feedTracker?.recordSuccess('news');
       if (options.ownerState) {
         await options.ownerState.evaluateAlerts();
       }
     } catch (err) {
+      options.feedTracker?.recordError('news', err);
       console.warn('[scheduler] news tick error:', err);
     } finally {
       newsBusy = false;
@@ -153,10 +187,12 @@ export function startMarketScheduler(
     smartMoneyBusy = true;
     try {
       await options.smartMoneyService.refreshSmartMoney();
+      options.feedTracker?.recordSuccess('sec_edgar');
       if (options.ownerState) {
         await options.ownerState.evaluateAlerts();
       }
     } catch (err) {
+      options.feedTracker?.recordError('sec_edgar', err);
       console.warn('[scheduler] smart-money tick error:', err);
     } finally {
       smartMoneyBusy = false;

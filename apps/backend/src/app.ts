@@ -127,9 +127,10 @@ export function isOriginAllowed(
   if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
     return true;
   }
-  if (publicBaseUrl) {
+  const hasPublicBaseUrl = Boolean(publicBaseUrl && publicBaseUrl.trim().length > 0);
+  if (hasPublicBaseUrl) {
     try {
-      const expectedOrigin = new URL(publicBaseUrl).origin.toLowerCase();
+      const expectedOrigin = new URL(publicBaseUrl!).origin.toLowerCase();
       const requestOrigin = new URL(origin).origin.toLowerCase();
       if (requestOrigin === expectedOrigin) {
         return true;
@@ -147,7 +148,8 @@ export function isOriginAllowed(
       origin,
     ) ||
     /^https?:\/\/[a-z0-9-]+\.(local|lan|home)(?::\d+)?$/i.test(origin) ||
-    /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d+)?$/i.test(origin)
+    (!hasPublicBaseUrl &&
+      /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d+)?$/i.test(origin))
   ) {
     return true;
   }
@@ -314,9 +316,12 @@ export async function createApp(
   const storage = options?.storage ?? createStorage(cfg);
   await storage.init();
   await storage.syncConfiguredAdmin(cfg.adminUsername);
+  await storage.reconcileStalePendingTriageRows?.();
 
   const cache = options?.cache ?? createCache(cfg);
-  const wss = options?.wss ?? new WebSocketServer({ noServer: true });
+  const wss =
+    options?.wss ??
+    new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const realtime = createRealtimeHub(wss, cache);
   const feedTracker = createFeedFreshnessTracker();
 
@@ -426,10 +431,10 @@ export async function createApp(
         limit: filters?.limit,
       }),
     getTriageRecordById: (id) => storage.getTriageRecordById(id),
-    getAppSettings: () => storage.getAppSettings(),
-    getWatchlist: () => storage.getWatchlist(),
-    getPortfolioPositions: () => storage.getPortfolioPositions(),
-    getCustomWatchTopics: () => storage.getCustomWatchTopics(),
+    getAppSettings: (userId) => storage.getAppSettings(userId),
+    getWatchlist: (userId) => storage.getWatchlist(userId),
+    getPortfolioPositions: (userId) => storage.getPortfolioPositions(userId),
+    getCustomWatchTopics: (userId) => storage.getCustomWatchTopics(userId),
     getNoiseBlocklist: () => storage.getNoiseBlocklist(),
     upsertNoiseBlocklistEntry: async (entry) => {
       await storage.upsertNoiseBlocklistEntry(entry);
@@ -483,6 +488,7 @@ export async function createApp(
           symbol: filters.symbol,
           catalystType: filters.catalystType,
           limit: Math.max(filters.limit ?? 50, 100),
+          userId: filters.userId,
         });
         const sevSet = new Set(filters.severity);
         return {
@@ -500,6 +506,7 @@ export async function createApp(
         symbol: filters?.symbol,
         catalystType: filters?.catalystType,
         limit: filters?.limit,
+        userId: filters?.userId,
       });
     },
     ingestArticles: async (articles) => {
@@ -560,6 +567,7 @@ export async function createApp(
     cache,
     realtime,
     config: cfg,
+    quotaGovernor: geminiQuotaGovernor,
     autoSeed: false,
     onNewArticles: async (articles) => {
       if (articles.length > 0) {
@@ -897,7 +905,7 @@ export async function createApp(
   app.use('/api/smart-money', createSmartMoneyRouter(smartMoney));
   app.use('/api/search', createSearchRouter({ storage, smartMoney }));
   app.use('/api', createOwnerRouter({ config: cfg, ownerState, storage }));
-  app.use('/api', createNewsRouter(news));
+  app.use('/api', createNewsRouter(news, { fmpApiKey: cfg.fmpApiKey }));
 
   // Ensure unknown /api/* paths return clean JSON 404 (never SPA HTML)
   app.use('/api', (_req, res) => {
@@ -978,7 +986,13 @@ export async function createApp(
     await Promise.allSettled([
       market
         .refreshFxRate()
-        .then(() => feedTracker.recordSuccess('fx'))
+        .then((fx) => {
+          if (fx.provenance !== 'unavailable' && fx.rate != null) {
+            feedTracker.recordSuccess('fx');
+          } else {
+            feedTracker.recordError('fx', new Error('FX rate unavailable'));
+          }
+        })
         .catch((err) => feedTracker.recordError('fx', err)),
       market
         .refreshLiveQuotes()
@@ -1014,6 +1028,7 @@ export async function createApp(
       calendarService: calendar,
       newsService: news,
       smartMoneyService: smartMoney,
+      feedTracker,
     });
   };
 

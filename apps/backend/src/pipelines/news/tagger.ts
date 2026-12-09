@@ -8,6 +8,11 @@ import {
   type CustomWatchTopic,
 } from '@meridian/shared';
 import type { RawNewsItem } from '../../adapters/news/types.js';
+import {
+  GEMINI_CALL_TIMEOUT_MS,
+  withGeminiTimeout,
+} from '../../ai/geminiTimeout.js';
+import type { GeminiQuotaGovernor } from '../../ai/quotaGovernor.js';
 
 const KNOWN_SYMBOLS = new Set(
   ALL_SYMBOLS.map((item) => normalizeTickerSymbol(item.symbol)),
@@ -690,16 +695,49 @@ export interface TaggerConfigLike {
   };
 }
 
+export interface GeminiDisambiguatorClientLike {
+  models: {
+    generateContent(params: {
+      model: string;
+      contents: string;
+      config?: Record<string, unknown>;
+    }): Promise<{ text?: string }>;
+  };
+}
+
+export interface GeminiDisambiguatorOptions {
+  quotaGovernor?: Pick<
+    GeminiQuotaGovernor,
+    'checkAndConsume' | 'recordRateLimitError'
+  >;
+  timeoutMs?: number;
+  createClient?: (apiKey: string) => GeminiDisambiguatorClientLike;
+}
+
 export function createGeminiTickerDisambiguator(
   config: TaggerConfigLike,
+  options: GeminiDisambiguatorOptions = {},
 ): GeminiDisambiguator | null {
   const apiKey = config.gemini?.apiKey?.trim();
   if (!apiKey) return null;
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai: GeminiDisambiguatorClientLike = options.createClient
+    ? options.createClient(apiKey)
+    : (new GoogleGenAI({ apiKey }) as unknown as GeminiDisambiguatorClientLike);
   const model = config.gemini?.triageModel || 'gemini-2.5-flash-lite';
+  const timeoutMs = options.timeoutMs ?? GEMINI_CALL_TIMEOUT_MS;
 
   return async ({ title, snippet, candidates }) => {
+    if (options.quotaGovernor) {
+      const check = await options.quotaGovernor.checkAndConsume('triage', {
+        model,
+        requests: 1,
+      });
+      if (!check.allowed) {
+        return [];
+      }
+    }
+
     const candidateProfiles = candidates
       .map((sym) => ALL_SYMBOLS.find((p) => normalizeSymbol(p.symbol) === sym))
       .filter((p): p is CompanyProfile => Boolean(p))
@@ -717,15 +755,20 @@ export function createGeminiTickerDisambiguator(
     ].join('\n');
 
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          temperature: 0,
-          maxOutputTokens: 120,
-        },
-      });
+      const response = await withGeminiTimeout(
+        (abortSignal) =>
+          ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              responseMimeType: 'application/json',
+              temperature: 0,
+              maxOutputTokens: 120,
+              abortSignal,
+            },
+          }),
+        timeoutMs,
+      );
       const rawText = response.text?.trim();
       if (!rawText) return [];
       const parsed = JSON.parse(rawText) as { tickers?: unknown };
@@ -734,7 +777,13 @@ export function createGeminiTickerDisambiguator(
         .filter((v): v is string => typeof v === 'string')
         .map((s) => normalizeSymbol(s))
         .filter((s) => KNOWN_SYMBOLS.has(s));
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('429') || msg.includes('quota') || msg.includes('rate')) {
+        await options.quotaGovernor
+          ?.recordRateLimitError('triage', model)
+          .catch(() => {});
+      }
       return [];
     }
   };

@@ -334,31 +334,50 @@ export function createSmartMoneyService(
 
     const funds = await storage.getFunds();
     const defaultQuarter = getLatest13FQuarter();
+    const fundIds = funds.map((f) => f.id);
+    const holdingsByFund = new Map<string, InstitutionalHolding[]>();
 
-    const enriched = await Promise.all(
-      funds.map(async (fund) => {
-        const holdings = await storage.getInstitutionalHoldingsByFund(fund.id);
-        const sortedHoldings = dedupeHoldingsByLatestFiling(holdings, 'symbol');
-        const latestFiling = getLatestFilingMeta(sortedHoldings);
-        return {
-          ...fund,
-          latestReportPeriod:
-            fund.latestReportPeriod ??
-            latestFiling?.reportPeriod ??
-            defaultQuarter.reportPeriod,
-          latestFilingDate:
-            fund.latestFilingDate ??
-            latestFiling?.filingDate ??
-            defaultQuarter.filingDate,
-          topSectors: fund.topSectors ?? computeTopSectors(sortedHoldings),
-          lagNotice: SEC_13F_LAG_NOTICE,
-          provenance: (sortedHoldings.length > 0
-            ? 'cached'
-            : 'unavailable') as DataProvenance,
-          asOf: latestFiling?.filingDate ?? new Date().toISOString(),
-        };
-      }),
-    );
+    if (storage.getInstitutionalHoldingsByFunds && fundIds.length > 0) {
+      const allHoldings = await storage.getInstitutionalHoldingsByFunds(
+        fundIds,
+        2500,
+      );
+      for (const h of allHoldings) {
+        const list = holdingsByFund.get(h.fundId) ?? [];
+        list.push(h);
+        holdingsByFund.set(h.fundId, list);
+      }
+    } else {
+      const lists = await Promise.all(
+        funds.map((f) => storage.getInstitutionalHoldingsByFund(f.id)),
+      );
+      for (let i = 0; i < funds.length; i += 1) {
+        holdingsByFund.set(funds[i]!.id, lists[i] ?? []);
+      }
+    }
+
+    const enriched = funds.map((fund) => {
+      const holdings = holdingsByFund.get(fund.id) ?? [];
+      const sortedHoldings = dedupeHoldingsByLatestFiling(holdings, 'symbol');
+      const latestFiling = getLatestFilingMeta(sortedHoldings);
+      return {
+        ...fund,
+        latestReportPeriod:
+          fund.latestReportPeriod ??
+          latestFiling?.reportPeriod ??
+          defaultQuarter.reportPeriod,
+        latestFilingDate:
+          fund.latestFilingDate ??
+          latestFiling?.filingDate ??
+          defaultQuarter.filingDate,
+        topSectors: fund.topSectors ?? computeTopSectors(sortedHoldings),
+        lagNotice: SEC_13F_LAG_NOTICE,
+        provenance: (sortedHoldings.length > 0
+          ? 'cached'
+          : 'unavailable') as DataProvenance,
+        asOf: latestFiling?.filingDate ?? new Date().toISOString(),
+      };
+    });
 
     await cache.set(FUNDS_CACHE_KEY, enriched, CACHE_TTL_SHORT_SECONDS);
     return enriched;
@@ -544,17 +563,18 @@ export function createSmartMoneyService(
     }
 
     const funds = await storage.getFunds();
-    const [fundHoldingsLists, insiders, sec8k] = await Promise.all([
-      Promise.all(
-        funds.map((f) => storage.getInstitutionalHoldingsByFund(f.id)),
-      ),
+    const fundIds = funds.map((f) => f.id);
+    const [batchedHoldings, insiders, sec8k] = await Promise.all([
+      storage.getInstitutionalHoldingsByFunds && fundIds.length > 0
+        ? storage.getInstitutionalHoldingsByFunds(fundIds, 2500)
+        : Promise.all(
+            funds.map((f) => storage.getInstitutionalHoldingsByFund(f.id)),
+          ).then((lists) => lists.flat()),
       storage.getInsiderTrades({ limit: 500 }),
       storage.getSec8kEvents({ limit: 100 }),
     ]);
 
-    const institutional = dedupeHoldingsByLatestFiling(
-      fundHoldingsLists.flat(),
-    );
+    const institutional = dedupeHoldingsByLatestFiling(batchedHoldings);
     const alerts = detectNotableAlerts({
       institutional,
       insiders,

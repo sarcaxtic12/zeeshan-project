@@ -5,8 +5,14 @@ import { WebSocket, type WebSocketServer } from 'ws';
 import type { WsClientMessage, WsServerMessage } from '@meridian/shared';
 import type { CacheAdapter, RealtimeHub } from '../types/container.js';
 
+import { DEFAULT_USER_ID } from '../storage/sqlite.js';
+
 const HEARTBEAT_INTERVAL_MS = 25_000;
 const REALTIME_PUBSUB_CHANNEL = 'meridian:realtime';
+export const MAX_WS_CLIENTS = 64;
+export const MAX_SSE_CLIENTS = 64;
+export const MAX_SUBSCRIPTIONS_PER_CLIENT = 256;
+export const MAX_WS_BUFFERED_BYTES = 1_048_576;
 
 interface WsClientMeta {
   ws: WebSocket;
@@ -24,7 +30,10 @@ interface SseClientMeta {
 
 interface PubSubEnvelope {
   originId: string;
-  target: { kind: 'all' } | { kind: 'symbol'; symbol: string };
+  target:
+    | { kind: 'all' }
+    | { kind: 'symbol'; symbol: string }
+    | { kind: 'user'; userId: string };
   message: WsServerMessage;
 }
 
@@ -38,12 +47,23 @@ function parseSymbolsList(raw: string | null | undefined): Set<string> {
   const result = new Set<string>();
   if (!raw) return result;
   for (const part of raw.split(',')) {
+    if (result.size >= MAX_SUBSCRIPTIONS_PER_CLIENT) break;
     const clean = part.trim().toUpperCase();
     if (clean.length > 0) {
       result.add(clean);
     }
   }
   return result;
+}
+
+function matchesTargetUser(
+  clientUserId: string | null,
+  targetUserId: string,
+): boolean {
+  if (!targetUserId) return false;
+  if (clientUserId === targetUserId) return true;
+  // Unauthenticated direct-LAN clients have userId === null and represent DEFAULT_USER_ID
+  return targetUserId === DEFAULT_USER_ID && clientUserId === null;
 }
 
 function filterMessageForSubscriptions(
@@ -85,22 +105,40 @@ export function createRealtimeHub(
   const sseClients = new Map<string, SseClientMeta>();
   let unsubPubSub: (() => Promise<void>) | null = null;
 
+  const safeWsSend = (meta: WsClientMeta, serialized: string): void => {
+    if (meta.ws.readyState !== WebSocket.OPEN) return;
+    if (meta.ws.bufferedAmount > MAX_WS_BUFFERED_BYTES) {
+      wsClients.delete(meta.ws);
+      try {
+        meta.ws.close(1008, 'Slow consumer backpressure');
+      } catch {
+        try {
+          meta.ws.terminate();
+        } catch {
+          // Ignore close errors
+        }
+      }
+      return;
+    }
+    try {
+      meta.ws.send(serialized);
+    } catch {
+      wsClients.delete(meta.ws);
+    }
+  };
+
   const dispatchLocalAll = (message: WsServerMessage): void => {
-    for (const meta of wsClients.values()) {
+    for (const meta of Array.from(wsClients.values())) {
       if (meta.ws.readyState !== WebSocket.OPEN) continue;
       const payload = filterMessageForSubscriptions(
         message,
         meta.subscriptions,
       );
       if (!payload) continue;
-      try {
-        meta.ws.send(JSON.stringify(payload));
-      } catch {
-        // Ignore closed socket send errors
-      }
+      safeWsSend(meta, JSON.stringify(payload));
     }
 
-    for (const sse of sseClients.values()) {
+    for (const sse of Array.from(sseClients.values())) {
       if (sse.res.writableEnded) continue;
       const payload = filterMessageForSubscriptions(message, sse.subscriptions);
       if (!payload) continue;
@@ -119,18 +157,14 @@ export function createRealtimeHub(
     const upper = symbol.trim().toUpperCase();
     const serialized = JSON.stringify(message);
 
-    for (const meta of wsClients.values()) {
+    for (const meta of Array.from(wsClients.values())) {
       if (meta.ws.readyState !== WebSocket.OPEN) continue;
       if (meta.subscriptions.size === 0 || meta.subscriptions.has(upper)) {
-        try {
-          meta.ws.send(serialized);
-        } catch {
-          // Ignore send errors
-        }
+        safeWsSend(meta, serialized);
       }
     }
 
-    for (const sse of sseClients.values()) {
+    for (const sse of Array.from(sseClients.values())) {
       if (sse.res.writableEnded) continue;
       if (sse.subscriptions.size === 0 || sse.subscriptions.has(upper)) {
         try {
@@ -138,6 +172,30 @@ export function createRealtimeHub(
         } catch {
           sseClients.delete(sse.id);
         }
+      }
+    }
+  };
+
+  const dispatchLocalUser = (
+    userId: string,
+    message: WsServerMessage,
+  ): void => {
+    if (!userId) return;
+    const serialized = JSON.stringify(message);
+
+    for (const meta of Array.from(wsClients.values())) {
+      if (meta.ws.readyState !== WebSocket.OPEN) continue;
+      if (!matchesTargetUser(meta.userId, userId)) continue;
+      safeWsSend(meta, serialized);
+    }
+
+    for (const sse of Array.from(sseClients.values())) {
+      if (sse.res.writableEnded) continue;
+      if (!matchesTargetUser(sse.userId, userId)) continue;
+      try {
+        sse.res.write(`data: ${serialized}\n\n`);
+      } catch {
+        sseClients.delete(sse.id);
       }
     }
   };
@@ -153,6 +211,8 @@ export function createRealtimeHub(
           dispatchLocalAll(envelope.message);
         } else if (envelope.target.kind === 'symbol') {
           dispatchLocalSymbol(envelope.target.symbol, envelope.message);
+        } else if (envelope.target.kind === 'user') {
+          dispatchLocalUser(envelope.target.userId, envelope.message);
         }
       })
       .then((unsub) => {
@@ -164,6 +224,19 @@ export function createRealtimeHub(
   }
 
   wss.on('connection', (ws: WebSocket, req?: IncomingMessage) => {
+    if (wsClients.size >= MAX_WS_CLIENTS) {
+      try {
+        ws.close(1013, 'Server busy: maximum realtime clients reached');
+      } catch {
+        try {
+          ws.terminate();
+        } catch {
+          // Ignore close errors
+        }
+      }
+      return;
+    }
+
     let initialSymbols = new Set<string>();
 
     if (req?.url) {
@@ -188,15 +261,11 @@ export function createRealtimeHub(
     };
     wsClients.set(ws, meta);
 
-    try {
-      const hello: WsServerMessage = {
-        type: 'heartbeat',
-        timestamp: new Date().toISOString(),
-      };
-      ws.send(JSON.stringify(hello));
-    } catch {
-      // Ignore
-    }
+    const hello: WsServerMessage = {
+      type: 'heartbeat',
+      timestamp: new Date().toISOString(),
+    };
+    safeWsSend(meta, JSON.stringify(hello));
 
     ws.on('pong', () => {
       meta.isAlive = true;
@@ -213,6 +282,9 @@ export function createRealtimeHub(
 
       if (parsed.type === 'subscribe' && Array.isArray(parsed.symbols)) {
         for (const sym of parsed.symbols) {
+          if (meta.subscriptions.size >= MAX_SUBSCRIPTIONS_PER_CLIENT) {
+            break;
+          }
           if (typeof sym === 'string' && sym.trim().length > 0) {
             meta.subscriptions.add(sym.trim().toUpperCase());
           }
@@ -231,9 +303,7 @@ export function createRealtimeHub(
           type: 'heartbeat',
           timestamp: new Date().toISOString(),
         };
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify(pongMsg));
-        }
+        safeWsSend(meta, JSON.stringify(pongMsg));
       }
     });
 
@@ -253,7 +323,7 @@ export function createRealtimeHub(
       timestamp: nowIso,
     } satisfies WsServerMessage);
 
-    for (const [ws, meta] of wsClients.entries()) {
+    for (const [ws, meta] of Array.from(wsClients.entries())) {
       if (ws.readyState !== WebSocket.OPEN) {
         wsClients.delete(ws);
         continue;
@@ -266,13 +336,14 @@ export function createRealtimeHub(
       meta.isAlive = false;
       try {
         ws.ping();
-        ws.send(heartbeatPayload);
       } catch {
         wsClients.delete(ws);
+        continue;
       }
+      safeWsSend(meta, heartbeatPayload);
     }
 
-    for (const [id, sse] of sseClients.entries()) {
+    for (const [id, sse] of Array.from(sseClients.entries())) {
       if (sse.res.writableEnded) {
         sseClients.delete(id);
         continue;
@@ -314,11 +385,29 @@ export function createRealtimeHub(
       });
     },
 
+    broadcastToUser(userId: string, message: WsServerMessage): void {
+      if (!userId) return;
+      dispatchLocalUser(userId, message);
+      publishRemote({
+        originId: instanceId,
+        target: { kind: 'user', userId },
+        message,
+      });
+    },
+
     getClientCount(): number {
       return wsClients.size + sseClients.size;
     },
 
     handleSse(req: Request, res: Response): void {
+      if (sseClients.size >= MAX_SSE_CLIENTS) {
+        res.status(503).json({
+          error: 'Too many active realtime streams. Please retry shortly.',
+          code: 'SSE_CAPACITY_EXCEEDED',
+        });
+        return;
+      }
+
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');

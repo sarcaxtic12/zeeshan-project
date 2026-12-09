@@ -28,6 +28,10 @@ import {
   type RawNewsItem,
   type RssNewsAdapter,
 } from '../../../adapters/news/index.js';
+import {
+  GEMINI_CALL_TIMEOUT_MS,
+  withGeminiTimeout,
+} from '../../../ai/geminiTimeout.js';
 import type { GeminiQuotaGovernor } from '../../../ai/quotaGovernor.js';
 import {
   Stage3CooldownManager,
@@ -56,6 +60,8 @@ export * from './preScorer.js';
 export * from './geminiTriage.js';
 export * from './cooldown.js';
 
+const MAX_MEMORY_TRIAGE_RECORDS = 500;
+
 export interface TriageStorageLike {
   upsertTriageRecord?: (record: NewsTriageRecord) => Promise<void> | void;
   getTriageRecords?: (filters?: {
@@ -68,14 +74,18 @@ export interface TriageStorageLike {
   getTriageRecordById?: (
     id: string,
   ) => Promise<NewsTriageRecord | null> | NewsTriageRecord | null;
-  getAppSettings?: () => Promise<AppSettings | null> | AppSettings | null;
-  getWatchlist?: () => Promise<WatchlistItem[]> | WatchlistItem[];
-  getPortfolioPositions?: () =>
-    | Promise<PortfolioPosition[]>
-    | PortfolioPosition[];
-  getCustomWatchTopics?: () =>
-    | Promise<CustomWatchTopic[]>
-    | CustomWatchTopic[];
+  getAppSettings?: (
+    userId?: string,
+  ) => Promise<AppSettings | null> | AppSettings | null;
+  getWatchlist?: (
+    userId?: string,
+  ) => Promise<WatchlistItem[]> | WatchlistItem[];
+  getPortfolioPositions?: (
+    userId?: string,
+  ) => Promise<PortfolioPosition[]> | PortfolioPosition[];
+  getCustomWatchTopics?: (
+    userId?: string,
+  ) => Promise<CustomWatchTopic[]> | CustomWatchTopic[];
   getNoiseBlocklist?: () =>
     | Promise<NoiseBlocklistEntry[]>
     | NoiseBlocklistEntry[];
@@ -104,6 +114,7 @@ export interface CriticalNewsTriagePipelineOptions {
   fallbackModel?: string;
   debounceMs?: number;
   maxBatchSize?: number;
+  timeoutMs?: number;
   skipFreshnessGate?: boolean;
   storage?: TriageStorageLike;
   quotaGovernor?: GeminiQuotaGovernor;
@@ -147,6 +158,7 @@ export class CriticalNewsTriagePipeline {
 
   private readonly apiKey?: string;
   private readonly triageModel: string;
+  private readonly timeoutMs: number;
   private readonly storage?: TriageStorageLike;
   private readonly quotaGovernor?: GeminiQuotaGovernor;
   private readonly realtime?: {
@@ -164,6 +176,7 @@ export class CriticalNewsTriagePipeline {
   constructor(options: CriticalNewsTriagePipelineOptions = {}) {
     this.apiKey = options.apiKey?.trim() || undefined;
     this.triageModel = options.triageModel?.trim() || 'gemini-2.5-flash-lite';
+    this.timeoutMs = options.timeoutMs ?? GEMINI_CALL_TIMEOUT_MS;
     this.storage = options.storage;
     this.quotaGovernor = options.quotaGovernor;
     this.realtime = options.realtime;
@@ -185,6 +198,7 @@ export class CriticalNewsTriagePipeline {
       fallbackModel: options.fallbackModel ?? 'gemini-2.5-flash',
       debounceMs: options.debounceMs ?? 6000,
       maxBatchSize: options.maxBatchSize ?? 6,
+      timeoutMs: this.timeoutMs,
       quotaGovernor: this.quotaGovernor,
       createClient: this.createGeminiClient,
       realtime: this.realtime,
@@ -201,8 +215,20 @@ export class CriticalNewsTriagePipeline {
     this.discordDispatcher = dispatcher;
   }
 
-  private async persistRecord(record: NewsTriageRecord): Promise<void> {
+  private setMemoryRecord(record: NewsTriageRecord): void {
+    if (this.memoryRecords.has(record.id)) {
+      this.memoryRecords.delete(record.id);
+    } else if (this.memoryRecords.size >= MAX_MEMORY_TRIAGE_RECORDS) {
+      const oldestKey = this.memoryRecords.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.memoryRecords.delete(oldestKey);
+      }
+    }
     this.memoryRecords.set(record.id, record);
+  }
+
+  private async persistRecord(record: NewsTriageRecord): Promise<void> {
+    this.setMemoryRecord(record);
     if (this.storage?.upsertTriageRecord) {
       try {
         await this.storage.upsertTriageRecord(record);
@@ -212,7 +238,7 @@ export class CriticalNewsTriagePipeline {
     }
   }
 
-  private async loadOwnerContext(): Promise<{
+  private async loadOwnerContext(userId?: string): Promise<{
     settings: AppSettings;
     watchlist: WatchlistItem[];
     watchlistSymbols: Set<string>;
@@ -231,10 +257,14 @@ export class CriticalNewsTriagePipeline {
 
     if (this.storage) {
       const [s, w, p, t, b] = await Promise.all([
-        Promise.resolve(this.storage.getAppSettings?.()).catch(() => null),
-        Promise.resolve(this.storage.getWatchlist?.()).catch(() => []),
-        Promise.resolve(this.storage.getPortfolioPositions?.()).catch(() => []),
-        Promise.resolve(this.storage.getCustomWatchTopics?.()).catch(() => []),
+        Promise.resolve(this.storage.getAppSettings?.(userId)).catch(() => null),
+        Promise.resolve(this.storage.getWatchlist?.(userId)).catch(() => []),
+        Promise.resolve(this.storage.getPortfolioPositions?.(userId)).catch(
+          () => [],
+        ),
+        Promise.resolve(this.storage.getCustomWatchTopics?.(userId)).catch(
+          () => [],
+        ),
         Promise.resolve(this.storage.getNoiseBlocklist?.()).catch(() => []),
       ]);
       if (s) settings = s;
@@ -279,7 +309,7 @@ export class CriticalNewsTriagePipeline {
     const primary = tickers[0]!;
     try {
       const quote = await this.storage.getQuote(primary);
-      if (!quote) return null;
+      if (!quote || quote.fxRate == null || quote.priceCad == null) return null;
       return {
         symbol: quote.symbol,
         priceUsd: quote.priceUsd,
@@ -589,15 +619,20 @@ export class CriticalNewsTriagePipeline {
               }) as unknown as GeminiTriageClientLike);
 
           const searchPrompt = `${symbol} just moved ${sign}${anomaly.pctMove.toFixed(2)}% in ${anomaly.windowMinutes} minutes on ${anomaly.relativeVolume.toFixed(1)}x volume. Find the breaking reason right now in 2 factual sentences.`;
-          const res = await client.models.generateContent({
-            model: check.model,
-            contents: searchPrompt,
-            config: {
-              tools: [{ googleSearch: {} }],
-              temperature: 0.2,
-              maxOutputTokens: 240,
-            },
-          });
+          const res = await withGeminiTimeout(
+            (abortSignal) =>
+              client.models.generateContent({
+                model: check.model,
+                contents: searchPrompt,
+                config: {
+                  tools: [{ googleSearch: {} }],
+                  temperature: 0.2,
+                  maxOutputTokens: 240,
+                  abortSignal,
+                },
+              }),
+            this.timeoutMs,
+          );
           if (res.text && res.text.trim().length > 10) {
             explanation = res.text.trim();
             modelUsed = check.model;
@@ -611,7 +646,26 @@ export class CriticalNewsTriagePipeline {
     const quote = await Promise.resolve(
       this.storage?.getQuote?.(symbol),
     ).catch(() => null);
-    const fxRate = quote?.fxRate ?? 1.38;
+    const fxRate =
+      quote &&
+      typeof quote.fxRate === 'number' &&
+      Number.isFinite(quote.fxRate) &&
+      quote.fxRate > 0
+        ? quote.fxRate
+        : null;
+    const priceContext: TriagePriceContext | null =
+      fxRate !== null
+        ? {
+            symbol,
+            priceUsd: anomaly.priceCurrentUsd,
+            priceCad: Math.round(anomaly.priceCurrentUsd * fxRate * 100) / 100,
+            dayChangePct: quote?.changePct ?? anomaly.pctMove,
+            delta15mPct: anomaly.pctMove,
+            relativeVolume: anomaly.relativeVolume,
+            fxRate,
+            capturedAt: anomaly.detectedAt,
+          }
+        : null;
 
     const record: NewsTriageRecord = {
       id: triageId,
@@ -639,16 +693,7 @@ export class CriticalNewsTriagePipeline {
       matchedEntities: [`${symbol} (${sign}${anomaly.pctMove.toFixed(2)}% / ${anomaly.relativeVolume.toFixed(1)}x vol)`],
       whyItMatters: explanation,
       marketImpactHypothesis: `Intraday ${anomaly.triggeredBy.replace(/_/g, ' ')} breakout`,
-      priceContext: {
-        symbol,
-        priceUsd: anomaly.priceCurrentUsd,
-        priceCad: Math.round(anomaly.priceCurrentUsd * fxRate * 100) / 100,
-        dayChangePct: quote?.changePct ?? anomaly.pctMove,
-        delta15mPct: anomaly.pctMove,
-        relativeVolume: anomaly.relativeVolume,
-        fxRate,
-        capturedAt: anomaly.detectedAt,
-      },
+      priceContext,
       modelUsed,
       dispatchedToDiscord: false,
       userFeedback: null,
@@ -741,10 +786,11 @@ export class CriticalNewsTriagePipeline {
     symbol?: string;
     catalystType?: CatalystType;
     limit?: number;
+    userId?: string;
   }): Promise<TriageFeedResponse> {
     const nowIso = new Date().toISOString();
     const limit = Math.max(1, Math.min(200, filters?.limit ?? 50));
-    const ownerCtx = await this.loadOwnerContext();
+    const ownerCtx = await this.loadOwnerContext(filters?.userId);
     const trackedSet = new Set<string>([
       ...ownerCtx.portfolioSymbols,
       ...ownerCtx.watchlistSymbols,

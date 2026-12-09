@@ -13,6 +13,7 @@ import {
   type CompanyProfile,
 } from '@meridian/shared';
 import type { AppServices } from '../types/container.js';
+import { DEFAULT_USER_ID } from '../storage/sqlite.js';
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
@@ -33,11 +34,12 @@ export function createSearchRouter(
       const rawQuery =
         typeof req.query.q === 'string' ? req.query.q.trim() : '';
       const q = rawQuery.toLowerCase();
+      const userId = req.user?.id ?? DEFAULT_USER_ID;
 
       const [storedTickers, storedFunds, watchTopics] = await Promise.all([
         services.storage.getTickers(),
         services.smartMoney.getFunds(),
-        services.storage.getCustomWatchTopics(),
+        services.storage.getCustomWatchTopics(userId),
       ]);
 
       // Merge stored tickers (including custom US/TSX/ETF tickers) with metadata directory
@@ -101,7 +103,7 @@ export function createSearchRouter(
                 const aTop = isTop12Symbol(a.symbol) ? 0 : 1;
                 const bTop = isTop12Symbol(b.symbol) ? 0 : 1;
                 if (aTop !== bTop) return aTop - bTop;
-                return b.marketCapBillions - a.marketCapBillions;
+                return (b.marketCapBillions ?? -1) - (a.marketCapBillions ?? -1);
               })
               .slice(0, 12)
           : tickerPool
@@ -123,7 +125,7 @@ export function createSearchRouter(
                 const aTop = isTop12Symbol(a.symbol) ? 0 : 1;
                 const bTop = isTop12Symbol(b.symbol) ? 0 : 1;
                 if (aTop !== bTop) return aTop - bTop;
-                return b.marketCapBillions - a.marketCapBillions;
+                return (b.marketCapBillions ?? -1) - (a.marketCapBillions ?? -1);
               })
       )
         .slice(0, 15)

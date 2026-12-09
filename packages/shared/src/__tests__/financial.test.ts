@@ -35,8 +35,13 @@ import {
   isTradingDay,
   normalizeCompareSeries,
   normalizeTickerSymbol,
+  tryConvertCadToUsd,
+  tryConvertUsdToCad,
 } from '../index.js';
+import type { EarningsCalendarItem } from '../types/calendar.js';
+import type { FxRate } from '../types/market.js';
 import type { PortfolioPosition } from '../types/user.js';
+import type { StateSyncDomain } from '../types/ws.js';
 
 describe('Universe, Top 12 Bellwethers, Entity Graph & Macro Registry', () => {
   it('contains exactly 100 U.S. equity tickers plus ^GSPC benchmark and resolves Top 12 bellwethers', () => {
@@ -173,11 +178,22 @@ describe('Financial Math Helpers', () => {
     expect(convertUsdToCad(100, 0)).toBe(0);
     expect(convertUsdToCad(100, -1.2)).toBe(0);
     expect(convertUsdToCad(Number.NaN, 1.38)).toBe(0);
+    expect(convertUsdToCad(100, null)).toBe(0);
+    expect(convertUsdToCad(100, undefined)).toBe(0);
 
     expect(convertCadToUsd(138.42, 1.3842)).toBeCloseTo(100, 6);
     expect(convertCadToUsd(0, 1.38)).toBe(0);
     expect(convertCadToUsd(100, 0)).toBe(0);
     expect(convertCadToUsd(100, -1.38)).toBe(0);
+    expect(convertCadToUsd(100, null)).toBe(0);
+
+    expect(tryConvertUsdToCad(100, 1.3842)).toBeCloseTo(138.42, 6);
+    expect(tryConvertUsdToCad(100, null)).toBeNull();
+    expect(tryConvertUsdToCad(100, 0)).toBeNull();
+    expect(tryConvertUsdToCad(null, 1.3842)).toBeNull();
+    expect(tryConvertCadToUsd(138.42, 1.3842)).toBeCloseTo(100, 6);
+    expect(tryConvertCadToUsd(138.42, null)).toBeNull();
+    expect(tryConvertCadToUsd(138.42, -1)).toBeNull();
   });
 
   it('calculates total return percentages and guards invalid starts', () => {
@@ -393,6 +409,86 @@ describe('Financial Math Helpers', () => {
     );
     expect(weightSum).toBeCloseTo(100, 4);
     expect(summary.provenance).toBe('cached');
+  });
+
+  it('handles unavailable (null) FX cleanly without NaN or fabricated CAD values', () => {
+    const nvdaPos: PortfolioPosition = {
+      id: 'pos-nvda-null-fx',
+      symbol: 'NVDA',
+      shares: 10,
+      avgCost: 100,
+      costCurrency: 'USD',
+      updatedAt: '2026-11-20T15:00:00.000Z',
+    };
+
+    const metrics = computePortfolioPositionMetrics(
+      nvdaPos,
+      {
+        priceUsd: 140,
+        priceCad: null,
+        changeUsd: 5,
+        changeCad: null,
+        changePct: 3.703704,
+        provenance: 'live',
+      },
+      null,
+    );
+    expect(metrics.currentPriceUsd).toBe(140);
+    expect(metrics.currentPriceCad).toBeNull();
+    expect(metrics.marketValueUsd).toBe(1400);
+    expect(metrics.marketValueCad).toBeNull();
+    expect(metrics.unrealizedGainUsd).toBe(400);
+    expect(metrics.unrealizedGainCad).toBeNull();
+    expect(metrics.dayChangeUsd).toBe(50);
+    expect(metrics.dayChangeCad).toBeNull();
+
+    const summary = computePortfolioSummary(
+      [nvdaPos],
+      {
+        NVDA: {
+          priceUsd: 140,
+          priceCad: null,
+          changeUsd: 5,
+          changeCad: null,
+          changePct: 3.703704,
+          provenance: 'live',
+        },
+      },
+      null,
+      '2026-11-20T15:30:00.000Z',
+    );
+    expect(summary.fxRate).toBeNull();
+    expect(summary.pricedPositionsCount).toBe(1);
+    expect(summary.totalMarketValueUsd).toBe(1400);
+    expect(summary.totalUnrealizedGainUsd).toBe(400);
+    expect(summary.positions[0].weightPct).toBeCloseTo(100, 4);
+    expect(Number.isNaN(summary.totalMarketValueCad)).toBe(false);
+
+    // Contract assertions for ARCH-18 & ARCH-22
+    const unavailableFx: FxRate = {
+      pair: 'USD/CAD',
+      base: 'USD',
+      quote: 'CAD',
+      rate: null,
+      updatedAt: '2026-11-20T15:30:00.000Z',
+      asOf: '2026-11-20T15:30:00.000Z',
+      provenance: 'unavailable',
+      source: 'unavailable',
+      isStale: true,
+    };
+    expect(unavailableFx.rate).toBeNull();
+
+    const earningsItem: EarningsCalendarItem = {
+      symbol: 'NVDA',
+      name: 'NVIDIA Corporation',
+      sector: 'Technology',
+      reportDate: '2026-11-25',
+      timing: null,
+    };
+    expect(earningsItem.timing).toBeNull();
+
+    const alertsDomain: StateSyncDomain = 'alerts';
+    expect(alertsDomain).toBe('alerts');
   });
 
   it('evaluates intraday price, relative volume, and rolling Z-score anomalies accurately', () => {

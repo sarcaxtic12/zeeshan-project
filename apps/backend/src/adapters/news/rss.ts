@@ -531,6 +531,8 @@ export interface RssAdapterOptions {
   fetchImpl?: typeof fetch;
 }
 
+const MAX_MEMORY_ETAG_ENTRIES = 200;
+
 export class RssNewsAdapter implements NewsSourceAdapter {
   readonly name = 'rss';
   private readonly config: NewsAdapterConfigLike;
@@ -552,6 +554,18 @@ export class RssNewsAdapter implements NewsSourceAdapter {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
+  private setMemoryEtag(feedUrl: string, record: FeedEtagRecord): void {
+    if (this.memoryEtagCache.has(feedUrl)) {
+      this.memoryEtagCache.delete(feedUrl);
+    } else if (this.memoryEtagCache.size >= MAX_MEMORY_ETAG_ENTRIES) {
+      const oldestKey = this.memoryEtagCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.memoryEtagCache.delete(oldestKey);
+      }
+    }
+    this.memoryEtagCache.set(feedUrl, record);
+  }
+
   isEnabled(): boolean {
     return this.feeds.length > 0 || this.includeDynamicTrackedFeeds;
   }
@@ -565,18 +579,23 @@ export class RssNewsAdapter implements NewsSourceAdapter {
       try {
         const stored = await this.etagCache.getFeedEtag(feedUrl);
         if (stored) {
-          this.memoryEtagCache.set(feedUrl, stored);
+          this.setMemoryEtag(feedUrl, stored);
           return stored;
         }
       } catch {
         // Fallback to in-memory map
       }
     }
-    return this.memoryEtagCache.get(feedUrl) ?? null;
+    const existing = this.memoryEtagCache.get(feedUrl);
+    if (existing) {
+      this.setMemoryEtag(feedUrl, existing);
+      return existing;
+    }
+    return null;
   }
 
   private async saveCachedEtag(record: FeedEtagRecord): Promise<void> {
-    this.memoryEtagCache.set(record.feedUrl, record);
+    this.setMemoryEtag(record.feedUrl, record);
     if (this.etagCache) {
       try {
         await this.etagCache.upsertFeedEtag(record);
