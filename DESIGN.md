@@ -90,7 +90,7 @@ Managed via `apps/web/src/hooks/useTheme.ts` and pre-applied before first paint 
 
 ## 5. Universal Control Selection Matrix & Component API Reference
 
-Meridian enforces **100% component-level UI uniformity**. Every toggle, switch, segmented selector, tab strip, status badge, card, sheet, snackbar, empty state, and error alert across `apps/web/src/pages/` and `apps/web/src/components/` MUST use a canonical primitive from `apps/web/src/design-system/index.ts` (or its thin `Glass*` compatibility wrapper in `apps/web/src/components/glass/index.ts`).
+Meridian enforces **100% component-level UI uniformity**. Every toggle, switch, segmented selector, tab strip, status badge, card, sheet, snackbar, empty state, and error alert across `apps/web/src/features/` and `apps/web/src/components/` MUST use a canonical primitive from `apps/web/src/design-system/index.ts` (or its thin `Glass*` compatibility wrapper in `apps/web/src/components/glass/index.ts`).
 
 ### 5.1 Universal Control Selection Matrix (Decision Rules for Future AIs)
 

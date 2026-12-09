@@ -3,7 +3,7 @@
 This document records the architectural decision records (ADRs), engineering tradeoffs, compliance boundaries, and design system choices for **Meridian**.
 
 - **Part I (Sections 1–11)** preserves the historical **V1** baseline decisions as archived context.
-- **Part II (`ADR-V2-1` through `ADR-V2-8`)** records the authoritative **Meridian V2** transformation, which **supersedes** V1 wherever the two differ. *(Note: `ADR-V2-6` is superseded by `ADR-V2-7` and [`DESIGN.md`](./DESIGN.md).)*
+- **Part II (`ADR-V2-1` through `ADR-V2-9`)** records the authoritative **Meridian V2** transformation, which **supersedes** V1 wherever the two differ. *(Note: `ADR-V2-6` is superseded by `ADR-V2-7` and [`DESIGN.md`](./DESIGN.md).)*
 
 ---
 
@@ -108,6 +108,8 @@ This document records the architectural decision records (ADRs), engineering tra
 
 ## ADR-V2-2: Broken-Laptop Ubuntu Coexistence (`127.0.0.1:4100`, `MemoryMax=350M`, `CPUQuota=40%`, `Nice=10`) & Single-Process `node:sqlite` WAL Architecture
 
+> **[Updated / Superseded Note]:** Single-file `node:sqlite` WAL (`./data/meridian.db`), single-process port `4100`, and `labserver` cgroup limits remain active invariants. However, the pure single-owner/zero-account model was later extended with lightweight local SQLite waitlist accounts (`users`, `user_sessions`, `activity_logs`), env-configured `ADMIN_USERNAME`/`ADMIN_SECRET`, per-user `user_id` scoping (`DEFAULT_USER_ID = 'default'` LAN/Discord/smoke fallback), and a remote-only `SERVER_ACCESS_TOKEN` gate for Tailscale Funnel (still zero regular-user passwords, zero JWTs, and zero Postgres/Redis/Docker Compose). Production binds `0.0.0.0:4100` (local default `127.0.0.1:4100`), `createHotBackup()` now writes atomically via same-directory `.tmp` + `fsync` + `rename`, and schema evolution uses `PRAGMA user_version` (see `ADR-V2-9`).
+
 - **Context:** Meridian V2 runs 24/7 on a repurposed broken laptop running Ubuntu Linux that is **already hosting another active project**. Running Docker containers, PostgreSQL/TimescaleDB, Redis, and a separate Vite dev server would consume `> 1 GB` RAM, risk port collisions (`3000`, `4000`, `5173`, `8080`), and starve the sibling project. Furthermore, as a personal single-owner server accessed over a private Tailscale tailnet, multi-user registration, password hashing, and JWT sessions add zero value.
 - **Decision:**
   1. **Prune Enterprise & Multi-User Bloat:** Deleted `apps/backend/src/storage/postgres.ts` (1,387 lines), `apps/backend/db/schema.postgres.sql`, `docker-compose.yml`, `pg`, `ioredis`, `web-push`, `routes/user.ts`, `services/userService.ts`, `users` / `user_settings` / `push_subscriptions` / `congress_trades` tables, JWT auth, and `X-Client-Id` headers.
@@ -136,6 +138,8 @@ This document records the architectural decision records (ADRs), engineering tra
 ---
 
 ## ADR-V2-4: 3-Stage Zero-Cost Critical News Funnel, Entity Knowledge Graph (`entity-graph.json`), Live AI Analysis Pulse, & `GeminiQuotaGovernor`
+
+> **[Updated / Superseded Note]:** Interactive Research AI Chat (`GEMINI_CHAT_MODEL`, `GEMINI_DAILY_CAP_CHAT`, `/api/chat/stream`, and the 70/30 chat/triage split) was removed in `v0.7.0`. `GeminiQuotaGovernor` now governs `triage` and `anomaly_search` buckets under `GEMINI_DAILY_CAP_TRIAGE` + `GEMINI_MAX_RPM` (including Stage-1/2 ticker disambiguation and fallback model calls), and every Gemini `generateContent()` call is bounded by a 15s `AbortController` timeout (`geminiTimeout.ts`). Stale `pending` triage rows are reconciled on startup, and `noise_blocklist` regex patterns are admin/LAN-gated and validated via `safeRegex.ts`.
 
 - **Context:** The owner needs real-time dynamic alerts for breaking stock-moving catalysts — including C-suite governance/personal scandals (e.g., *"Jensen Huang faces governance inquiry"* where `"NVDA"` may not appear in the headline), material SEC 8-K filings, supply-chain shocks (`TSMC`, `ASML`), and sudden intraday price/volume anomalies — powered exclusively by the **$0 Google Gemini API Free Tier** without hitting HTTP 429 RPM/RPD lockouts or spamming Discord with clickbait.
 - **Decision:**
@@ -190,6 +194,8 @@ This document records the architectural decision records (ADRs), engineering tra
 
 ## ADR-V2-7: Pill-First Financial Workstation, Two-Layer Elevation, & 100% Component-Level UI Uniformity
 
+> **[Updated / Superseded Note]:** `.control-toolbar-surface` evolved from `blur(12px) saturate(140%)` to airy `blur(18px) saturate(175%)` (`0.50` alpha, `0.54` OLED) while keeping automatic opaque fallbacks; themes expanded from 3 to 7 WCAG modes (`daylight`, `sand`, `twilight`, `midnight`, `emerald`, `obsidian`, `oled` + `system`) verified across **294/294** WCAG 2.2 AA & APCA contrast pairs (`scripts/check-contrast.mjs`); scoped `motion/react` (`LazyMotion` + synchronous `domDrag`) is permitted strictly for pointer-driven pill gestures (`SlidingPillTrack`) and `RouteTransition` (still zero custom rAF physics/droplets); and `apps/web/src/pages/` migrated to `apps/web/src/features/` (see [`DESIGN.md`](./DESIGN.md)).
+
 - **Context:** While `ADR-V2-6` introduced the calm Daylight Mist aesthetic, the JS-driven Liquid Glass mini-engine (rAF spring loops, DOM-measured sliding droplets, SVG specular filters, ambient mist canvas, and content-layer `backdrop-filter`) caused unnecessary GPU/battery overhead on mobile PWAs and degraded legibility on dense financial tables. Meanwhile, feature pages accumulated inconsistent hand-rolled `<button aria-pressed>` toggles and custom segmented `<div>`s alongside early primitives, and new accessibility/theme preferences (`oled`, high contrast, colorblind-safe blue/orange, spacing density, reduced motion) needed first-class backend/SQLite persistence.
 - **Decision:**
   1. **Strict Two-Layer Elevation Boundary ([`DESIGN.md`](./DESIGN.md)):**
@@ -213,6 +219,8 @@ This document records the architectural decision records (ADRs), engineering tra
 
 ## ADR-V2-8: Automated Release Notes Pipeline, Interactive PWA Update UX, & Mandatory Major Version Gate
 
+> **[Updated / Superseded Note]:** `applyUpdate()` in `usePwaUpdate.ts` was upgraded from clearing only `/workbox-precache/i` to `purgeAllPwaCaches()` (clearing all `CacheStorage` buckets + unregistering stale Service Workers when no waiting worker exists, while preserving `HttpOnly` cookies and `localStorage`). Additionally, `usePwaUpdate()` + the mandatory-update hard lock and an outer `ErrorBoundary` were hoisted from `AppShell.tsx` to `App.tsx` so `UnlockPage`, `LoginPage`, and `AccessStatusPage` are also protected, and `ReleaseNotesMarkdown.tsx` lazy-loads `react-markdown` + `remark-gfm`.
+
 - **Context:** Installed mobile PWAs (especially Firefox Android and Samsung Internet) aggressively cache assets and can remain stuck on stale frontends across deployments. Silently reloading mid-session risks interrupting active form edits or portfolio lookups, while querying the GitHub Releases API at runtime from the server or browser would fail or require managing a Personal Access Token (PAT) for a private repository. At the same time, breaking major releases or `[force-update]` security releases must prevent stale clients from calling incompatible APIs.
 - **Decision:**
   1. **Zero-PAT Automated Release Manifest (`packages/shared/data/releases.json` + `scripts/auto-version.mjs`):**
@@ -223,3 +231,21 @@ This document records the architectural decision records (ADRs), engineering tra
      - **Minor/Patch Updates:** Surfaces a compact `UpdatePromptModal` (`AppSheet` `size="sm"`) expandable to `size="xl"` (`"Read more"` + `.lg-reading-well` `react-markdown` + collapsible `"Earlier releases"`). Users can click `"Update Now"` or `"Maybe later"` (snoozes modal for 15 minutes via `SNOOZE_DURATION_MS` and re-surfaces on next `visibilitychange` → `'visible'` resume), while a persistent compact `"Update"` `AppPillButton` remains accessible in both the desktop `GlassPillDock` (`rightSlot`) and mobile top header.
      - **Mandatory Major Updates (`isMandatoryUpdate()`):** Triggered whenever `serverMajor > clientMajor` or `compareSemver(clientVersion, minSupportedVersion) < 0` (set on `major` releases or `[force-update]` / `BREAKING CHANGE`). `AppShell.tsx` hard-locks the workspace (omitting `<Outlet />` and navigation chrome) and renders only the non-dismissible `UpdatePromptModal` (`closeOnBackdrop={false}`, `closeOnEscape={false}`, `showCloseButton={false}`, no `"Maybe later"`).
      - **Cookie-Safe Cache Clearing:** Applying an update clears **only** `/workbox-precache/i` caches (never `HttpOnly` auth/unlock cookies or `localStorage`) and confirms completion post-reload with a `"Updated to v<version>"` gain snackbar.
+
+---
+
+## ADR-V2-9: Tier 1–2 Security Hardening, Multi-User Realtime/Cache Isolation & Mechanical Architecture Fitness Gates
+
+- **Context:** Extending Meridian V2 from a single-owner localhost dashboard to a Tailscale Funnel multi-user app with a root host-helper daemon exposed privilege-escalation, cross-user leakage, ReDoS, supply-chain, and lifecycle gaps that prose governance alone did not catch.
+- **Decision:**
+  1. **Root-Owned Host-Helper Allowlist & Validated Deploy Wrapper (`ops/`):**
+     - Install `meridian-host-helper.mjs` as root-owned `0755` under `/usr/local/libexec/meridian/` running under `/usr/bin/node` with `ProtectHome=true`, verify `/usr/local/bin/dell-bios-fan-control` is root-owned and non-group/world-writable, and restrict `service_control` to `meridian.service` (plus optional root-owned `MERIDIAN_ALLOWED_SERVICES`) always intersected with a hard critical-unit denylist (`sshd`, `ssh`, `pihole-FTL`, `tailscaled`, `meridian-host-helper`, `NetworkManager`, `networking`, `docker`, `smbd`, `systemd-*`).
+     - Replace wildcard runner sudoers with root-owned `/usr/local/sbin/meridian-install-unit` (`ops/meridian-install-unit.sh`) validating unit path/non-root user/hardening/cgroup caps, and enforce `Nice=10` + `MemoryMax=300M` on the runner via a systemd coexistence drop-in.
+  2. **Supply-Chain Reproducibility & Non-Regression CI/Deploy (`.github/workflows/ci.yml`, `ops/deploy-ubuntu.sh`, `scripts/auto-version.mjs`):**
+     - Regenerate a cross-platform `package-lock.json` containing Linux/Windows/macOS native optional deps (`@rollup/*`, `@esbuild/*`, `@resvg/*`) so CI and production deploy run reproducible `npm ci --include=dev --no-audit --no-fund` without deleting the lockfile.
+     - Eliminate GitHub Actions heredoc injection via `env:`-passed `RELEASE_NOTES` + randomized `GITHUB_OUTPUT` delimiters, gate `release` and `deploy` on `[ci, visual-e2e]`, verify live `/api/health` `.version`, and fail `deploy-ubuntu.sh` non-zero on failed health probes.
+  3. **Per-User Backend/Frontend Isolation & Strict Security Boundaries:**
+     - Admin-gate `POST /api/server/backup` (omitting absolute host `path`), guard `/api/noise-blocklist` and `/api/triage/*` mutations with `requireAdminOrDirectLanOwner` + ReDoS-safe regex validation (`safeRegex.ts`), scope `search` topics and `triage` watchlist filtering by `req.user?.id ?? DEFAULT_USER_ID`, route user-scoped `state_sync` (incl. `'alerts'`) and `alert` frames strictly via `RealtimeHub.broadcastToUser(userId, msg)`, pin `*.ts.net` CORS/WS origins strictly to `PUBLIC_BASE_URL` when configured, and fail-closed Discord interactions on `DISCORD_OWNER_USER_ID`.
+     - Clear singleton TanStack `queryClient` (`apps/web/src/lib/queryClient.ts`) on all auth transitions, enforce `NO_LOCAL_CACHE_PREFIXES` in `lib/api.ts` matching Workbox `NetworkOnly`, isolate the 1 Hz market clock into `useMarketClock.ts` + `MarketStatusClockPill`, store `AppSheet` `onClose` in a ref, enforce `safeExternalHref()`, and remove all hardcoded FX/timing/marketCap fallbacks.
+  4. **Mechanical Architecture Fitness Gate (`scripts/lint-arch.mjs` & `npm run lint:arch`):**
+     - Added a zero-dependency Node ESM fitness gate with ratcheted baseline (`scripts/lint-arch-baseline.json`) and unit tests (`scripts/lint-arch.test.mjs`) enforcing backend route-to-adapter boundaries, `process.env` DI discipline, safe dynamic `RegExp` bans, web cross-feature deep-import bans across all shared folders, secret scanning, and hardcoded user-home path bans in CI and the Definition of Done.
