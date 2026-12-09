@@ -8,13 +8,19 @@
  *
  * Security invariants:
  * - Zero shell interpolation (execFile with fixed argument arrays only).
- * - Closed command enum: fan, restart_meridian, reboot, shutdown.
+ * - Closed command enum: fan, get_state, service_control, restart_meridian, reboot, shutdown.
+ * - Fan binary resolved strictly from root-owned, non-group/world-writable
+ *   /usr/local/bin/dell-bios-fan-control.
+ * - service_control restricted to an explicit allowlist (default: meridian.service,
+ *   optionally extended via root-owned MERIDIAN_ALLOWED_SERVICES) intersected with a
+ *   hard denylist protecting critical labserver coexistence services.
  * - Strict payload size cap (1 KB) and per-command timeout.
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -23,9 +29,32 @@ const SOCKET_PATH =
   process.env.MERIDIAN_HOST_HELPER_SOCKET || '/run/meridian-host/control.sock';
 const SOCKET_GROUP = process.env.MERIDIAN_HOST_HELPER_GROUP || '';
 
-const ALLOWED_FAN_LEVELS = new Set(['auto', 'off', 'low', 'medium', 'high']);
-const ALLOWED_SERVICE_OPS = new Set(['restart', 'stop', 'kill']);
-const SERVICE_UNIT_REGEX = /^[a-zA-Z0-9@_.-]+\.service$/;
+export const DEFAULT_FAN_CONTROL_BIN = '/usr/local/bin/dell-bios-fan-control';
+export const ALLOWED_FAN_LEVELS = new Set(['auto', 'off', 'low', 'medium', 'high']);
+export const ALLOWED_SERVICE_OPS = new Set(['restart', 'stop', 'kill']);
+export const SERVICE_UNIT_REGEX = /^[a-zA-Z0-9@_.-]+\.service$/;
+
+export const DEFAULT_ALLOWED_SERVICES = Object.freeze(['meridian.service']);
+
+/**
+ * Hard denylist of critical labserver coexistence units that the host-helper
+ * must NEVER stop, kill, or restart even if listed in MERIDIAN_ALLOWED_SERVICES.
+ */
+export const CRITICAL_DENIED_SERVICES = Object.freeze([
+  'sshd.service',
+  'ssh.service',
+  'pihole-FTL.service',
+  'tailscaled.service',
+  'meridian-host-helper.service',
+  'NetworkManager.service',
+  'networking.service',
+  'docker.service',
+  'smbd.service',
+]);
+
+const CRITICAL_DENIED_SERVICES_LOWER = new Set(
+  CRITICAL_DENIED_SERVICES.map((unit) => unit.toLowerCase()),
+);
 
 let currentFanMode = 'auto';
 
@@ -36,20 +65,147 @@ const FAN_SPEED_MAP = {
   high: '3',
 };
 
-function findBiosFanControl() {
-  const candidates = [
-    process.env.DELL_BIOS_FAN_CONTROL_PATH,
-    '/usr/local/bin/dell-bios-fan-control',
-    '/usr/bin/dell-bios-fan-control',
-    '/home/hyder/dell-bios-fan-control/dell-bios-fan-control',
-  ].filter(Boolean);
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
-  }
-  return 'dell-bios-fan-control';
+/**
+ * Returns true if the unit is protected by the hard labserver coexistence denylist
+ * (including any systemd-* unit).
+ */
+export function isDeniedServiceUnit(unit) {
+  if (typeof unit !== 'string') return true;
+  const lower = unit.trim().toLowerCase();
+  if (!lower) return true;
+  if (CRITICAL_DENIED_SERVICES_LOWER.has(lower)) return true;
+  if (lower.startsWith('systemd-')) return true;
+  return false;
 }
 
-export async function handleCommand(payload) {
+/**
+ * Builds the effective service_control allowlist from DEFAULT_ALLOWED_SERVICES
+ * plus optional root-owned MERIDIAN_ALLOWED_SERVICES, always intersected with
+ * the hard critical-service denylist.
+ */
+export function getAllowedServiceUnits(
+  envValue = process.env.MERIDIAN_ALLOWED_SERVICES,
+) {
+  const allowed = new Set(DEFAULT_ALLOWED_SERVICES);
+  if (typeof envValue === 'string' && envValue.trim()) {
+    for (const rawEntry of envValue.split(',')) {
+      const unit = rawEntry.trim();
+      if (!unit) continue;
+      if (!SERVICE_UNIT_REGEX.test(unit)) continue;
+      if (isDeniedServiceUnit(unit)) continue;
+      allowed.add(unit);
+    }
+  }
+  for (const unit of Array.from(allowed)) {
+    if (isDeniedServiceUnit(unit)) {
+      allowed.delete(unit);
+    }
+  }
+  return allowed;
+}
+
+/**
+ * Validates a service_control request against unit syntax, op enum, hard denylist,
+ * and closed allowlist.
+ */
+export function validateServiceControlRequest(
+  rawUnit,
+  rawOp,
+  envValue = process.env.MERIDIAN_ALLOWED_SERVICES,
+) {
+  const unit = String(rawUnit || '').trim();
+  const op = String(rawOp || '').toLowerCase().trim();
+
+  if (!SERVICE_UNIT_REGEX.test(unit)) {
+    return { ok: false, message: 'Invalid systemd service unit name.' };
+  }
+  if (!ALLOWED_SERVICE_OPS.has(op)) {
+    return { ok: false, message: 'Invalid operation. Allowed: restart, stop, kill.' };
+  }
+  if (isDeniedServiceUnit(unit)) {
+    return {
+      ok: false,
+      message: `Service unit "${unit}" is blocked by the critical labserver denylist.`,
+    };
+  }
+  const allowed = getAllowedServiceUnits(envValue);
+  if (!allowed.has(unit)) {
+    return {
+      ok: false,
+      message: `Service unit "${unit}" is not in the host-helper allowlist.`,
+    };
+  }
+  return { ok: true, unit, op };
+}
+
+/**
+ * Resolves and verifies the root-owned fan control binary strictly at
+ * /usr/local/bin/dell-bios-fan-control (uid === 0 and non-group/world-writable).
+ */
+export function resolveFanControlBinary(options = {}) {
+  const binPath = options.binPath ?? DEFAULT_FAN_CONTROL_BIN;
+  if (typeof binPath !== 'string' || binPath !== DEFAULT_FAN_CONTROL_BIN) {
+    return {
+      ok: false,
+      path: null,
+      message: `Refusing non-standard fan binary path; only root-owned ${DEFAULT_FAN_CONTROL_BIN} is permitted.`,
+    };
+  }
+
+  const statFn = options.statSync ?? fs.statSync;
+  const lstatFn =
+    options.lstatSync ?? (options.statSync ? options.statSync : fs.lstatSync);
+
+  try {
+    const lstat = lstatFn(binPath);
+    if (
+      lstat &&
+      typeof lstat.isSymbolicLink === 'function' &&
+      lstat.isSymbolicLink() &&
+      lstat.uid !== 0
+    ) {
+      return {
+        ok: false,
+        path: null,
+        message: `Refusing to execute ${binPath}: symlink must be owned by root (uid=0, found uid=${lstat.uid}).`,
+      };
+    }
+
+    const stat = statFn(binPath);
+    if (!stat || (typeof stat.isFile === 'function' && !stat.isFile())) {
+      return {
+        ok: false,
+        path: null,
+        message: `Refusing to execute ${binPath}: target must be a regular file.`,
+      };
+    }
+    if (stat.uid !== 0) {
+      return {
+        ok: false,
+        path: null,
+        message: `Refusing to execute ${binPath}: must be owned by root (uid=0, found uid=${stat.uid}).`,
+      };
+    }
+    if ((stat.mode & 0o022) !== 0) {
+      const octal = (stat.mode & 0o777).toString(8).padStart(4, '0');
+      return {
+        ok: false,
+        path: null,
+        message: `Refusing to execute ${binPath}: must not be group- or world-writable (mode=${octal}).`,
+      };
+    }
+    return { ok: true, path: binPath, message: 'OK' };
+  } catch (err) {
+    const detail = err && typeof err === 'object' ? err.code || err.message : String(err);
+    return {
+      ok: false,
+      path: null,
+      message: `Fan control binary ${binPath} is not installed safely as root (${detail}).`,
+    };
+  }
+}
+
+export async function handleCommand(payload, options = {}) {
   if (!payload || typeof payload !== 'object' || typeof payload.action !== 'string') {
     return { ok: false, message: 'Invalid command payload.' };
   }
@@ -63,7 +219,14 @@ export async function handleCommand(payload) {
           message: 'Invalid fan level. Allowed: auto, off, low, medium, high.',
         };
       }
-      const biosTool = findBiosFanControl();
+      const fanCheck = resolveFanControlBinary(options.fanBinaryOptions);
+      if (!fanCheck.ok || !fanCheck.path) {
+        return {
+          ok: false,
+          message: fanCheck.message,
+        };
+      }
+      const biosTool = fanCheck.path;
       if (level === 'auto') {
         try {
           await execFileAsync(biosTool, ['enable'], { timeout: 8000 });
@@ -137,14 +300,15 @@ export async function handleCommand(payload) {
     }
 
     case 'service_control': {
-      const unit = String(payload.unit || '').trim();
-      const op = String(payload.op || '').toLowerCase().trim();
-      if (!SERVICE_UNIT_REGEX.test(unit)) {
-        return { ok: false, message: 'Invalid systemd service unit name.' };
+      const validation = validateServiceControlRequest(
+        payload.unit,
+        payload.op,
+        options.allowedServicesEnv ?? process.env.MERIDIAN_ALLOWED_SERVICES,
+      );
+      if (!validation.ok) {
+        return { ok: false, message: validation.message };
       }
-      if (!ALLOWED_SERVICE_OPS.has(op)) {
-        return { ok: false, message: 'Invalid operation. Allowed: restart, stop, kill.' };
-      }
+      const { unit, op } = validation;
       if (unit === 'meridian.service' && op === 'restart') {
         setTimeout(() => {
           execFile('systemctl', ['restart', unit], { timeout: 10000 }, () => {});
@@ -238,6 +402,10 @@ function startServer() {
   process.on('SIGTERM', cleanup);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const __filename = fileURLToPath(import.meta.url);
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(__filename)
+) {
   startServer();
 }

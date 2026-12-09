@@ -48,10 +48,8 @@ jobs:
           node-version: "24"
           cache: "npm"
 
-      - name: Install dependencies (resolve Linux native optional deps)
-        run: |
-          rm -f package-lock.json
-          npm install --no-package-lock --include=dev --no-audit --no-fund
+      - name: Install dependencies (locked)
+        run: npm ci --include=dev --no-audit --no-fund
 
       - name: Build shared contracts
         run: npm run build -w @meridian/shared
@@ -61,6 +59,11 @@ jobs:
           npm run tokens:build
           git diff --exit-code apps/web/src/styles/tokens.generated.css apps/web/src/design-system/tokens.ts
           npm run lint:ui
+
+      - name: Run architecture fitness & security gates
+        run: |
+          npm run lint:arch
+          node --test scripts/lint-arch.test.mjs
 
       - name: Typecheck workspaces
         run: npm run typecheck
@@ -89,10 +92,8 @@ jobs:
           node-version: "24"
           cache: "npm"
 
-      - name: Install dependencies (resolve Linux native optional deps)
-        run: |
-          rm -f package-lock.json
-          npm install --no-package-lock --include=dev --no-audit --no-fund
+      - name: Install dependencies (locked)
+        run: npm ci --include=dev --no-audit --no-fund
 
       - name: Install Playwright Chromium browser
         run: npx playwright install --with-deps chromium
@@ -117,7 +118,7 @@ jobs:
 
   release:
     name: Auto-Version & GitHub Release
-    needs: ci
+    needs: [ci, visual-e2e]
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
@@ -145,14 +146,17 @@ jobs:
 
       - name: Calculate and apply semantic version bump
         id: bump
+        env:
+          BUMP_OVERRIDE: ${{ github.event.inputs.bump_level }}
+          FORCE_UPDATE_INPUT: ${{ github.event.inputs.force_update }}
         run: |
-          OVERRIDE="${{ github.event.inputs.bump_level }}"
+          set -euo pipefail
           FORCE_FLAG=""
-          if [[ "${{ github.event.inputs.force_update }}" == "true" ]]; then
+          if [[ "$FORCE_UPDATE_INPUT" == "true" ]]; then
             FORCE_FLAG="--force-update"
           fi
-          if [[ -n "$OVERRIDE" && "$OVERRIDE" != "auto" && "$OVERRIDE" != "none" ]]; then
-            node scripts/auto-version.mjs --level "$OVERRIDE" $FORCE_FLAG --github-output
+          if [[ -n "$BUMP_OVERRIDE" && "$BUMP_OVERRIDE" != "auto" && "$BUMP_OVERRIDE" != "none" ]]; then
+            node scripts/auto-version.mjs --level "$BUMP_OVERRIDE" $FORCE_FLAG --github-output
           else
             node scripts/auto-version.mjs $FORCE_FLAG --github-output
           fi
@@ -189,20 +193,22 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+          RELEASE_NOTES: ${{ steps.bump.outputs.notes }}
         run: |
-          cat <<'EOF' > /tmp/release-notes.md
-          ${{ steps.bump.outputs.notes }}
-          EOF
-          gh release create "${{ steps.bump.outputs.tag }}" \
-            --title "Meridian ${{ steps.bump.outputs.tag }}" \
+          set -euo pipefail
+          printf '%s\n' "$RELEASE_NOTES" > /tmp/release-notes.md
+          gh release create "$RELEASE_TAG" \
+            --title "Meridian ${RELEASE_TAG}" \
             --notes-file /tmp/release-notes.md || true
 
   deploy:
     name: Deploy to Broken-Laptop Server
-    needs: [ci, release]
+    needs: [ci, visual-e2e, release]
     if: >-
       always() &&
       needs.ci.result == 'success' &&
+      needs.visual-e2e.result == 'success' &&
       (needs.release.result == 'success' || needs.release.result == 'skipped') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
@@ -229,6 +235,8 @@ jobs:
           ./ops/deploy-ubuntu.sh --no-pull
 
       - name: Verify live version on /api/health
+        env:
+          EXPECTED_VERSION: ${{ needs.release.outputs.version }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
@@ -237,7 +245,17 @@ jobs:
           PORT="${PORT:-4100}"
           HEALTH_JSON="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/health")"
           echo "Live server health: $HEALTH_JSON"
-          echo "### Deployed Meridian v${{ needs.release.outputs.version || 'latest' }} to laptop server" >> "$GITHUB_STEP_SUMMARY"
+          LIVE_VERSION="$(printf '%s' "$HEALTH_JSON" | node -e 'const fs = require("node:fs"); const data = JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(String(data.version || ""));')"
+          if [[ -z "$LIVE_VERSION" ]]; then
+            echo "ERROR: /api/health response missing .version field." >&2
+            exit 1
+          fi
+          if [[ -n "$EXPECTED_VERSION" && "$LIVE_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "ERROR: Live /api/health version (${LIVE_VERSION}) does not match expected release version (${EXPECTED_VERSION})." >&2
+            exit 1
+          fi
+          echo "Verified live server version: v${LIVE_VERSION}"
+          echo "### Deployed Meridian v${EXPECTED_VERSION:-$LIVE_VERSION} to laptop server" >> "$GITHUB_STEP_SUMMARY"
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
           echo "$HEALTH_JSON" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"

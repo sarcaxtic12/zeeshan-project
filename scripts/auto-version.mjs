@@ -12,7 +12,7 @@
  *   minor (0.X.0):
  *     - Conventional commit "feat:" / "feat(...):" or "[minor]"
  *     - OR substantial feature change: >= 10 files changed, OR >= 350 lines changed,
- *       OR new files added under pages/, routes/, pipelines/, or discord/
+ *       OR new files added under features/, routes/, pipelines/, or discord/
  *
  *   patch (0.0.X):
  *     - Bug fixes, styling/UI tweaks, refactors, docs, CI, tests, and small updates
@@ -22,7 +22,8 @@
  * the new version automatically after every deploy.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -288,7 +289,7 @@ export function classifyBumpLevel(input) {
 
   // Heuristic minor: new feature modules or substantial multi-file changes
   const featureFileAdded = addedFiles.some((filePath) =>
-    /^(apps\/web\/src\/pages\/|apps\/backend\/src\/(routes|pipelines|discord)\/|packages\/shared\/src\/)/.test(
+    /^(apps\/web\/src\/(?:features|pages)\/|apps\/backend\/src\/(routes|pipelines|discord)\/|packages\/shared\/src\/)/.test(
       filePath.replace(/\\/g, '/'),
     ),
   );
@@ -315,7 +316,8 @@ export function classifyBumpLevel(input) {
 }
 
 function runGit(args) {
-  return execSync(`git ${args}`, {
+  const argList = Array.isArray(args) ? args : String(args).trim().split(/\s+/);
+  return execFileSync('git', argList, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -331,13 +333,16 @@ function safeGit(args, fallback = '') {
 }
 
 function gatherGitChanges() {
-  const lastTag = safeGit('describe --tags --abbrev=0 --match "v[0-9]*"');
-  const baseRef = lastTag || safeGit('rev-parse HEAD~1');
+  const lastTag = safeGit(['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*']);
+  const baseRef = lastTag || safeGit(['rev-parse', 'HEAD~1']);
   const range = baseRef ? `${baseRef}..HEAD` : 'HEAD';
 
-  const rawLog = safeGit(
-    `log ${range} --no-merges --pretty=format:"%s%x1f%b%x1e"`,
-  );
+  const rawLog = safeGit([
+    'log',
+    range,
+    '--no-merges',
+    '--pretty=format:%s%x1f%b%x1e',
+  ]);
 
   const commits = rawLog
     .split('\x1e')
@@ -354,7 +359,7 @@ function gatherGitChanges() {
   let addedFiles = [];
 
   if (baseRef) {
-    const numstat = safeGit(`diff --numstat ${baseRef}..HEAD`);
+    const numstat = safeGit(['diff', '--numstat', `${baseRef}..HEAD`]);
     for (const line of numstat.split('\n')) {
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -367,16 +372,19 @@ function gatherGitChanges() {
       linesChanged += added + deleted;
     }
 
-    const addedRaw = safeGit(
-      `diff --name-only --diff-filter=A ${baseRef}..HEAD`,
-    );
+    const addedRaw = safeGit([
+      'diff',
+      '--name-only',
+      '--diff-filter=A',
+      `${baseRef}..HEAD`,
+    ]);
     addedFiles = addedRaw
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
   }
 
-  const headSha = safeGit('rev-parse --short=7 HEAD', 'local');
+  const headSha = safeGit(['rev-parse', '--short=7', 'HEAD'], 'local');
 
   return {
     lastTag,
@@ -480,6 +488,24 @@ function parseCliArgs(argv) {
   return opts;
 }
 
+export function formatGithubOutput(result, markdown) {
+  const delimiter = `EOF_${crypto.randomBytes(12).toString('hex')}`;
+  return [
+    `previous_version=${result.previousVersion}`,
+    `version=${result.version}`,
+    `tag=${result.tag}`,
+    `bump=${result.bump}`,
+    `force_update=${result.forceUpdate}`,
+    `min_supported_version=${result.minSupportedVersion}`,
+    `reason=${String(result.reason || '').replace(/\r?\n/g, ' ')}`,
+    `build_sha=${result.buildSha}`,
+    `notes<<${delimiter}`,
+    String(markdown || ''),
+    delimiter,
+    '',
+  ].join('\n');
+}
+
 function main() {
   const opts = parseCliArgs(process.argv.slice(2));
   const rootPkg = JSON.parse(
@@ -489,7 +515,7 @@ function main() {
   const gitInfo = gatherGitChanges();
 
   // Ensure currentVersion is at least as high as the highest existing semver tag
-  const existingTags = safeGit('tag -l "v[0-9]*"')
+  const existingTags = safeGit(['tag', '-l', 'v[0-9]*'])
     .split('\n')
     .map((t) => t.trim())
     .filter(Boolean);
@@ -585,20 +611,7 @@ function main() {
   };
 
   if (opts.githubOutput && process.env.GITHUB_OUTPUT) {
-    const out = [
-      `previous_version=${result.previousVersion}`,
-      `version=${result.version}`,
-      `tag=${result.tag}`,
-      `bump=${result.bump}`,
-      `force_update=${result.forceUpdate}`,
-      `min_supported_version=${result.minSupportedVersion}`,
-      `reason=${result.reason.replace(/\r?\n/g, ' ')}`,
-      `build_sha=${result.buildSha}`,
-      `notes<<EOF`,
-      entry.markdown,
-      `EOF`,
-      '',
-    ].join('\n');
+    const out = formatGithubOutput(result, entry.markdown);
     fs.appendFileSync(process.env.GITHUB_OUTPUT, out, 'utf8');
   }
 

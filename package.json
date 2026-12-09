@@ -26,6 +26,7 @@
     "tokens:build": "node scripts/build-tokens.mjs",
     "tokens:check": "node scripts/check-contrast.mjs",
     "lint:ui": "node scripts/lint-ui-tokens.mjs",
+    "lint:arch": "node scripts/lint-arch.mjs",
     "test:e2e": "node scripts/run-e2e.mjs"
   },
   "devDependencies": {

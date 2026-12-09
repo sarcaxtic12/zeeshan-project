@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "description": "Ratchet baseline for pre-existing architectural debt outside Wave 1/2 backend scope. New violations always fail CI; remove entries as legacy items are refactored.",
+  "entries": [
+    {
+      "rule": "backend-no-dynamic-regexp",
+      "file": "apps/backend/src/pipelines/news/tagger.ts",
+      "token": "new RegExp(`\\\\b${escapeRegex(fund.name)}\\\\b`)",
+      "count": 1
+    },
+    {
+      "rule": "backend-no-dynamic-regexp",
+      "file": "apps/backend/src/pipelines/news/tagger.ts",
+      "token": "new RegExp(`\\\\b${escapeRegex(fund.manager)}\\\\b`)",
+      "count": 1
+    },
+    {
+      "rule": "backend-no-dynamic-regexp",
+      "file": "apps/backend/src/pipelines/news/tagger.ts",
+      "token": "new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`)",
+      "count": 1
+    },
+    {
+      "rule": "backend-no-dynamic-regexp",
+      "file": "apps/backend/src/pipelines/news/tagger.ts",
+      "token": "new RegExp(`\\\\$${escapeRegex(sym)}\\\\b`)",
+      "count": 1
+    },
+    {
+      "rule": "backend-no-dynamic-regexp",
+      "file": "apps/backend/src/pipelines/news/tagger.ts",
+      "token": "new RegExp(`\\\\b${escapeRegex(coreName)}\\\\b`)",
+      "count": 1
+    },
+    {
+      "rule": "backend-route-no-adapter-import",
+      "file": "apps/backend/src/routes/news.ts",
+      "token": "../adapters/market/fmpAnalyst.js",
+      "count": 1
+    },
+    {
+      "rule": "backend-route-no-adapter-import",
+      "file": "apps/backend/src/routes/smartMoney.ts",
+      "token": "../adapters/sec/edgar.js",
+      "count": 1
+    },
+    {
+      "rule": "backend-no-direct-process-env",
+      "file": "apps/backend/src/services/hostHealthService.ts",
+      "token": "process.env.MERIDIAN_HOST_HELPER_SOCKET",
+      "count": 1
+    }
+  ]
+}

@@ -13,6 +13,9 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MERIDIAN_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
 REPO_URL=""
 REG_TOKEN=""
 RUNNER_NAME="$(hostname)-meridian"
@@ -91,16 +94,71 @@ else
     --replace
 fi
 
-echo "[runner-setup] Installing & starting systemd service..."
+echo "[runner-setup] Installing systemd service..."
 sudo ./svc.sh install "$(id -un)" || true
-sudo ./svc.sh start || true
 
-# Grant scoped passwordless sudo ONLY for Meridian systemd deploy commands
+# Enforce labserver coexistence limits (Nice=10, MemoryMax=300M) on the runner unit
+RUNNER_SERVICE=""
+if [[ -f "${RUNNER_DIR}/.service" ]]; then
+  RUNNER_SERVICE="$(tr -d '[:space:]' < "${RUNNER_DIR}/.service")"
+fi
+if [[ -z "${RUNNER_SERVICE}" ]]; then
+  RUNNER_SERVICE="$(find /etc/systemd/system -maxdepth 1 -name 'actions.runner.*.service' -printf '%f\n' 2>/dev/null | head -n 1 || true)"
+fi
+
+if [[ -n "${RUNNER_SERVICE}" ]]; then
+  DROPIN_DIR="/etc/systemd/system/${RUNNER_SERVICE}.d"
+  echo "[runner-setup] Writing coexistence drop-in (${DROPIN_DIR}/coexistence.conf)..."
+  sudo install -d -o root -g root -m 0755 "${DROPIN_DIR}"
+  sudo tee "${DROPIN_DIR}/coexistence.conf" >/dev/null <<'EOF'
+[Service]
+Nice=10
+MemoryMax=300M
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+EOF
+  sudo chown root:root "${DROPIN_DIR}/coexistence.conf"
+  sudo chmod 0644 "${DROPIN_DIR}/coexistence.conf"
+  sudo systemctl daemon-reload
+else
+  echo "[runner-setup] WARNING: Could not detect actions.runner.*.service unit to write coexistence.conf." >&2
+fi
+
+echo "[runner-setup] Starting systemd service..."
+sudo ./svc.sh start || true
+if [[ -n "${RUNNER_SERVICE}" ]]; then
+  sudo systemctl restart "${RUNNER_SERVICE}" || true
+fi
+
+# Install root-owned validated unit installer wrapper (replaces wildcard sudo install)
 RUN_USER="$(id -un)"
+RUN_GROUP="$(id -gn)"
+INSTALL_UNIT_SRC="${MERIDIAN_DIR}/ops/meridian-install-unit.sh"
+INSTALL_UNIT_DST="/usr/local/sbin/meridian-install-unit"
+DEPLOY_CONF_DIR="/etc/meridian"
+DEPLOY_CONF_FILE="${DEPLOY_CONF_DIR}/deploy-unit.conf"
+
+if [[ ! -f "${INSTALL_UNIT_SRC}" ]]; then
+  echo "[runner-setup] ERROR: Missing unit installer wrapper at ${INSTALL_UNIT_SRC}" >&2
+  exit 1
+fi
+
+echo "[runner-setup] Installing root-owned unit validator wrapper (${INSTALL_UNIT_DST})..."
+sudo install -d -o root -g root -m 0755 /usr/local/sbin "${DEPLOY_CONF_DIR}"
+sudo install -o root -g root -m 0755 "${INSTALL_UNIT_SRC}" "${INSTALL_UNIT_DST}"
+sudo tee "${DEPLOY_CONF_FILE}" >/dev/null <<EOF
+ALLOWED_USER=${RUN_USER}
+ALLOWED_GROUP=${RUN_GROUP}
+ALLOWED_REPO_DIR=${MERIDIAN_DIR}
+EOF
+sudo chown root:root "${DEPLOY_CONF_FILE}"
+sudo chmod 0644 "${DEPLOY_CONF_FILE}"
+
+# Grant scoped passwordless sudo ONLY for the validated Meridian unit wrapper & reloads
 SUDOERS_FILE="/etc/sudoers.d/meridian-deploy"
 echo "[runner-setup] Configuring scoped sudoers (${SUDOERS_FILE}) for passwordless CI deploys..."
 sudo tee "${SUDOERS_FILE}" >/dev/null <<EOF
-${RUN_USER} ALL=(root) NOPASSWD: /usr/bin/install -m 0644 * /etc/systemd/system/meridian.service
+${RUN_USER} ALL=(root) NOPASSWD: /usr/local/sbin/meridian-install-unit *
 ${RUN_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl daemon-reload
 ${RUN_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl enable meridian.service
 ${RUN_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart meridian.service

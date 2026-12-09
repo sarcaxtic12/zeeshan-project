@@ -219,13 +219,9 @@ else
   log "No existing SQLite DB at ${SQLITE_PATH}; skipping pre-deploy backup."
 fi
 
-# 5. Install workspace dependencies (bypass Windows-generated lockfile optional-dep bug npm/cli#4828)
-log "Installing workspace dependencies..."
-rm -f "${REPO_DIR}/package-lock.json"
-NODE_ENV=development npm install --no-package-lock --include=dev --no-audit --no-fund
-if [[ -d "${REPO_DIR}/.git" ]]; then
-  git checkout -- package-lock.json 2>/dev/null || true
-fi
+# 5. Install workspace dependencies reproducibly from package-lock.json
+log "Installing workspace dependencies (npm ci)..."
+NODE_ENV=development npm ci --include=dev --no-audit --no-fund
 
 # 6. Build all V2 workspaces in dependency order
 log "Building @meridian/shared..."
@@ -308,8 +304,17 @@ if (( SKIP_SERVICE == 0 )); then
         fi
       fi
 
-      ${SUDO_CMD} install -m 0644 "${TMP_UNIT}" "/etc/systemd/system/${SERVICE_NAME}"
-      log "Installed system unit to /etc/systemd/system/${SERVICE_NAME}"
+      if [[ -x "/usr/local/sbin/meridian-install-unit" ]]; then
+        ${SUDO_CMD} /usr/local/sbin/meridian-install-unit \
+          "${SERVICE_TEMPLATE}" \
+          --host "${HOST_VAL}" \
+          --port "${PORT_VAL}" \
+          --node "${NODE_BIN}"
+        log "Installed validated system unit via /usr/local/sbin/meridian-install-unit"
+      else
+        ${SUDO_CMD} install -m 0644 "${TMP_UNIT}" "/etc/systemd/system/${SERVICE_NAME}"
+        log "Installed system unit to /etc/systemd/system/${SERVICE_NAME}"
+      fi
 
       ${SUDO_CMD} systemctl daemon-reload
       ${SUDO_CMD} systemctl enable "${SERVICE_NAME}"
@@ -317,23 +322,28 @@ if (( SKIP_SERVICE == 0 )); then
       log "Service status: $(systemctl is-active "${SERVICE_NAME}" || true)"
     fi
 
-    # 9. Quick local health probe
-    if command -v curl >/dev/null 2>&1; then
-      HEALTH_URL="http://${HOST_VAL}:${PORT_VAL}/api/health"
-      log "Probing ${HEALTH_URL}..."
-      HEALTH_OK=0
-      for _ in $(seq 1 15); do
+    # 9. Quick local health probe (non-zero exit on failure)
+    HEALTH_URL="http://${HOST_VAL}:${PORT_VAL}/api/health"
+    log "Probing ${HEALTH_URL}..."
+    HEALTH_OK=0
+    for _ in $(seq 1 15); do
+      if command -v curl >/dev/null 2>&1; then
         if curl -fsS --max-time 2 "${HEALTH_URL}" >/dev/null 2>&1; then
           HEALTH_OK=1
           break
         fi
-        sleep 1
-      done
-      if (( HEALTH_OK == 1 )); then
-        log "Health check passed: ${HEALTH_URL}"
       else
-        warn "Health probe did not respond within 15s. Inspect logs with: journalctl -u meridian -n 50 --no-pager"
+        if "${NODE_BIN}" -e 'fetch(process.argv[1], { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' "${HEALTH_URL}" >/dev/null 2>&1; then
+          HEALTH_OK=1
+          break
+        fi
       fi
+      sleep 1
+    done
+    if (( HEALTH_OK == 1 )); then
+      log "Health check passed: ${HEALTH_URL}"
+    else
+      die "Health probe did not respond within 15s (${HEALTH_URL}). Inspect logs with: journalctl -u meridian -n 50 --no-pager"
     fi
   fi
 fi
