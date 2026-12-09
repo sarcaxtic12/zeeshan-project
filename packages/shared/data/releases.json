@@ -1,7 +1,30 @@
 {
-  "latestVersion": "4.3.0",
-  "minSupportedVersion": "4.0.0",
+  "latestVersion": "5.0.0",
+  "minSupportedVersion": "5.0.0",
   "releases": [
+    {
+      "version": "5.0.0",
+      "tag": "v5.0.0",
+      "releaseType": "major",
+      "releasedAt": "2026-12-09T21:38:50.955Z",
+      "buildSha": "4b52e66",
+      "forceUpdate": true,
+      "summary": "add lint:arch fitness gate, harden host-helper & runner sudoers, fix CI injection, and enforce cross-platform npm ci + visual-e2e gate",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "add lint:arch fitness gate, harden host-helper & runner sudoers, fix CI injection, and enforce cross-platform npm ci + visual-e2e gate"
+        ],
+        "fixes": [
+          "isolate cross-user caches, fix 1 Hz modal focus-stealing, hoist mandatory update gate, and harden realtime & error handling",
+          "harden admin/LAN auth gates, per-user isolation, Gemini quotas/timeouts, atomic backups, and SQLite efficiency"
+        ],
+        "other": [
+          "reconcile handbook, README, DECISIONS, DESIGN, and AGENTS DoD with live architecture"
+        ]
+      },
+      "markdown": "### What's New\n- add lint:arch fitness gate, harden host-helper & runner sudoers, fix CI injection, and enforce cross-platform npm ci + visual-e2e gate\n\n### Fixes & Improvements\n- isolate cross-user caches, fix 1 Hz modal focus-stealing, hoist mandatory update gate, and harden realtime & error handling\n- harden admin/LAN auth gates, per-user isolation, Gemini quotas/timeouts, atomic backups, and SQLite efficiency\n\n### Other Changes\n- reconcile handbook, README, DECISIONS, DESIGN, and AGENTS DoD with live architecture"
+    },
     {
       "version": "4.3.0",
       "tag": "v4.3.0",
