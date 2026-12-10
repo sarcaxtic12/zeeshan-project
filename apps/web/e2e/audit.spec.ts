@@ -125,16 +125,25 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     }
   });
 
-  test('settings theme, high-contrast, and colorblind palette attribute switching', async ({
+  test('settings theme, custom studio, high-contrast, and colorblind palette attribute switching', async ({
     page,
   }, testInfo) => {
     await installMockApi(page);
     await page.goto('/settings', { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts?.ready);
 
-    // Switch theme to OLED Black -> data-theme="oled"
-    await page.getByRole('button', { name: /OLED Black/i }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'oled');
+    // Open Appearance & Theme via the labeled Settings menu
+    await page.getByTestId('settings-menu-appearance').click();
+
+    // Switch theme to Dark -> data-theme="obsidian"
+    await page.getByRole('radio', { name: /^Dark$/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'obsidian');
+
+    // Open Theme Studio and apply a custom palette -> data-theme="custom"
+    await page.getByTestId('open-theme-customizer-btn').click();
+    await page.getByLabel('Hex color code').fill('#0B132B');
+    await page.getByTestId('apply-custom-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'custom');
 
     // Toggle High Contrast switch -> data-contrast="high"
     const highContrastSwitch = page.getByRole('switch', {
@@ -164,7 +173,7 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     await assertContentLayerOpaque(page);
     await saveAuditScreenshot(
       page,
-      `${testInfo.project.name}-settings-oled-hc-cvd.png`,
+      `${testInfo.project.name}-settings-custom-hc-cvd.png`,
     );
   });
 

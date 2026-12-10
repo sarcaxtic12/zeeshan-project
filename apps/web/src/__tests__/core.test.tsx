@@ -165,7 +165,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(screen.getByTestId('calc-shares')).toHaveTextContent('20 NVDA');
   });
 
-  it('defaults to Daylight Mist light theme, switches 3-way theme toggle, and keeps SettingsPage clean without login/register buttons', async () => {
+  it('defaults to Daylight Mist light theme, switches theme modes via Appearance menu, and keeps SettingsPage clean without login/register buttons', async () => {
     installMatchMedia(false); // OS prefers light
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -193,13 +193,14 @@ describe('Meridian V2 Frontend Core', () => {
     expect(screen.queryByRole('button', { name: /Sign In/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Create Account/i })).toBeNull();
 
-    // Switch to Twilight Slate (soft dark)
-    fireEvent.click(
-      screen.getByRole('button', { name: /Twilight Slate/i }),
-    );
-    expect(localStorage.getItem('meridian:theme')).toBe('twilight');
+    // Open Appearance & Theme section from labeled Settings menu
+    fireEvent.click(screen.getByTestId('settings-menu-appearance'));
+
+    // Switch to Dark (Warm Obsidian)
+    fireEvent.click(screen.getByRole('radio', { name: /^Dark$/i }));
+    expect(localStorage.getItem('meridian:theme')).toBe('obsidian');
     expect(document.documentElement.getAttribute('data-theme')).toBe(
-      'twilight',
+      'obsidian',
     );
     expect(
       document
@@ -208,21 +209,26 @@ describe('Meridian V2 Frontend Core', () => {
     ).toBe('#000000');
 
     // Switch to System (OS prefers light -> resolves daylight)
-    fireEvent.click(screen.getByRole('button', { name: /System Match OS/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^System$/i }));
     expect(localStorage.getItem('meridian:theme')).toBe('system');
     expect(document.documentElement.getAttribute('data-theme')).toBe(
       'daylight',
     );
 
-    // Switch back to Daylight Mist
-    fireEvent.click(screen.getByRole('button', { name: /Daylight Mist/i }));
+    // Switch to Custom
+    fireEvent.click(screen.getByRole('radio', { name: /^Custom$/i }));
+    expect(localStorage.getItem('meridian:theme')).toBe('custom');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('custom');
+
+    // Switch back to Light (Daylight Mist)
+    fireEvent.click(screen.getByRole('radio', { name: /^Light$/i }));
     expect(localStorage.getItem('meridian:theme')).toBe('daylight');
     expect(document.documentElement.getAttribute('data-theme')).toBe(
       'daylight',
     );
   });
 
-  it('syncs all theme-color, color-scheme, and apple status-bar meta tags across Daylight, Twilight, and OLED', async () => {
+  it('syncs all theme-color, color-scheme, and apple status-bar meta tags across Light, Dark, and Custom themes', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
@@ -260,14 +266,16 @@ describe('Meridian V2 Frontend Core', () => {
     );
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: /OLED Black/i }));
+    fireEvent.click(screen.getByTestId('settings-menu-appearance'));
+
+    fireEvent.click(screen.getByRole('radio', { name: /^Dark$/i }));
     expect(lightMeta.getAttribute('content')).toBe('#000000');
     expect(darkMeta.getAttribute('content')).toBe('#000000');
     expect(colorSchemeMeta.getAttribute('content')).toBe('dark');
     expect(appleMeta.getAttribute('content')).toBe('black-translucent');
-    expect(document.documentElement.style.backgroundColor).toBe('rgb(0, 0, 0)');
+    expect(document.documentElement.style.backgroundColor).toBe('rgb(18, 16, 14)');
 
-    fireEvent.click(screen.getByRole('button', { name: /Daylight Mist/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Light$/i }));
     expect(lightMeta.getAttribute('content')).toBe('#F7F8FA');
     expect(darkMeta.getAttribute('content')).toBe('#F7F8FA');
     expect(colorSchemeMeta.getAttribute('content')).toBe('light');
@@ -728,6 +736,8 @@ describe('Meridian V2 Frontend Core', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(screen.getByTestId('settings-menu-system'));
+
     expect(
       screen.getByRole('heading', { name: /Install App \(Home Screen\)/i }),
     ).toBeInTheDocument();
@@ -942,6 +952,8 @@ describe('Meridian V2 Frontend Core', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(screen.getByTestId('settings-menu-alerts'));
+
     await waitFor(() => {
       expect(requestedUrls.some((u) => u.includes('/api/portfolio'))).toBe(true);
       expect(requestedUrls.some((u) => u.includes('/api/topics'))).toBe(true);
@@ -1022,7 +1034,7 @@ describe('Meridian V2 Frontend Core', () => {
       });
     });
 
-    // 1. Inbound sync from GET /api/settings hydrates all 5 UI/a11y fields
+    // 1. Inbound sync from GET /api/settings hydrates all 5 UI/a11y fields including legacy oled
     await act(async () => {
       await syncPreferencesFromServer();
     });
@@ -1038,14 +1050,15 @@ describe('Meridian V2 Frontend Core', () => {
       true,
     );
 
-    // 2. Outbound PUT /api/settings sends native oled + a11y fields directly
+    // 2. Outbound PUT /api/settings sends theme + a11y fields from Appearance & Theme section
     render(
       <MemoryRouter>
         <SettingsPage />
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /OLED Black/i }));
+    fireEvent.click(screen.getByTestId('settings-menu-appearance'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Custom$/i }));
     fireEvent.click(screen.getByRole('radio', { name: 'Compact' }));
     fireEvent.click(screen.getByRole('switch', { name: /High Contrast/i }));
     fireEvent.click(
@@ -1056,7 +1069,7 @@ describe('Meridian V2 Frontend Core', () => {
     );
 
     await waitFor(() => {
-      expect(putPayloads.some((p) => p.theme === 'oled')).toBe(true);
+      expect(putPayloads.some((p) => p.theme === 'custom')).toBe(true);
       expect(putPayloads.some((p) => p.density === 'compact')).toBe(true);
       expect(putPayloads.some((p) => p.contrastLevel === 'standard')).toBe(
         true,

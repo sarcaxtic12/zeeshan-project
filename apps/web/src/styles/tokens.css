@@ -54,6 +54,7 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+:root.dark,
 [data-theme='twilight'],
 [data-theme='dark'],
 [data-theme='midnight'],

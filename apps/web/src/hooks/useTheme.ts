@@ -8,16 +8,28 @@ import {
   type ColorblindPalette,
   type ContrastLevel,
   type CurrencyCode,
+  type CustomThemeConfig,
   type GlassQualityTier,
   type HomepageLayoutConfig,
   type HomepageSectionId,
   type InformationDensity,
   type ThemeMode,
 } from '@meridian/shared';
-import { THEME_META_COLORS } from '../design-system/tokens';
+import {
+  DEFAULT_CUSTOM_THEME,
+  THEME_META_COLORS,
+} from '../design-system/tokens';
 import { getSettings, updateSettings as apiUpdateSettings } from '../lib/api';
+import {
+  CUSTOM_THEME_CSS_VARS,
+  buildCustomThemeVariables,
+  isDarkHex,
+  normalizeCustomThemeConfig,
+} from '../lib/customTheme';
 
 const THEME_STORAGE_KEY = 'meridian:theme';
+const CUSTOM_THEME_STORAGE_KEY = 'meridian:customTheme';
+const CUSTOM_THEME_VARS_STORAGE_KEY = 'meridian:customThemeVars';
 const CURRENCY_STORAGE_KEY = 'meridian:primaryCurrency';
 const REDUCED_MOTION_STORAGE_KEY = 'meridian:reducedMotion';
 const ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY = 'meridian:alwaysBlackSystemBars';
@@ -34,8 +46,14 @@ export type ResolvedTheme =
   | 'midnight'
   | 'emerald'
   | 'obsidian'
-  | 'oled';
-export type { ContrastLevel, ColorblindPalette, InformationDensity };
+  | 'oled'
+  | 'custom';
+export type {
+  ContrastLevel,
+  ColorblindPalette,
+  CustomThemeConfig,
+  InformationDensity,
+};
 
 export type HomepageLayoutPatch = {
   sectionOrder?: HomepageSectionId[];
@@ -54,6 +72,7 @@ export interface PreferencesState {
   settings: AppSettings;
   theme: LocalThemeMode;
   resolvedTheme: ResolvedTheme;
+  customTheme: CustomThemeConfig;
   contrastLevel: ContrastLevel;
   colorblindPalette: ColorblindPalette;
   density: InformationDensity;
@@ -99,7 +118,13 @@ function getSystemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-export function isDarkResolvedTheme(resolved: ResolvedTheme): boolean {
+export function isDarkResolvedTheme(
+  resolved: ResolvedTheme,
+  customTheme?: CustomThemeConfig,
+): boolean {
+  if (resolved === 'custom') {
+    return isDarkHex((customTheme ?? DEFAULT_CUSTOM_THEME).canvas);
+  }
   return (
     resolved === 'twilight' ||
     resolved === 'midnight' ||
@@ -117,6 +142,7 @@ export function normalizeThemeMode(raw?: string | null): LocalThemeMode {
   if (raw === 'obsidian') return 'obsidian';
   if (raw === 'oled') return 'oled';
   if (raw === 'system') return 'system';
+  if (raw === 'custom') return 'custom';
   return 'daylight';
 }
 
@@ -127,6 +153,7 @@ export function resolveThemeMode(mode: LocalThemeMode | string): ResolvedTheme {
   if (mode === 'emerald') return 'emerald';
   if (mode === 'obsidian') return 'obsidian';
   if (mode === 'oled') return 'oled';
+  if (mode === 'custom') return 'custom';
   if (mode === 'daylight' || mode === 'light') return 'daylight';
   return getSystemPrefersDark() ? 'twilight' : 'daylight';
 }
@@ -169,6 +196,23 @@ function normalizeDensity(raw?: string | null): InformationDensity {
   return 'comfortable';
 }
 
+function loadStoredCustomTheme(
+  fallbackSettingsCustom?: CustomThemeConfig | null,
+): CustomThemeConfig {
+  try {
+    const raw = safeGet(CUSTOM_THEME_STORAGE_KEY);
+    if (raw) {
+      return normalizeCustomThemeConfig(JSON.parse(raw));
+    }
+  } catch {
+    // fallback below
+  }
+  if (fallbackSettingsCustom) {
+    return normalizeCustomThemeConfig(fallbackSettingsCustom);
+  }
+  return normalizeCustomThemeConfig(DEFAULT_CUSTOM_THEME);
+}
+
 function loadInitialState(): PreferencesState {
   let savedSettings: Partial<AppSettings> = {};
   try {
@@ -182,6 +226,7 @@ function loadInitialState(): PreferencesState {
 
   const rawTheme = safeGet(THEME_STORAGE_KEY) || savedSettings.theme;
   const theme = normalizeThemeMode(rawTheme);
+  const customTheme = loadStoredCustomTheme(savedSettings.customTheme);
   const contrastLevel = normalizeContrast(
     safeGet(CONTRAST_STORAGE_KEY) || savedSettings.contrastLevel,
   );
@@ -234,6 +279,11 @@ function loadInitialState(): PreferencesState {
     ...DEFAULT_APP_SETTINGS,
     ...savedSettings,
     theme,
+    customTheme: savedSettings.customTheme
+      ? normalizeCustomThemeConfig(savedSettings.customTheme)
+      : theme === 'custom'
+        ? customTheme
+        : null,
     glassQuality,
     contrastLevel,
     colorblindPalette,
@@ -255,6 +305,7 @@ function loadInitialState(): PreferencesState {
     settings: mergedSettings,
     theme,
     resolvedTheme: resolveThemeMode(theme),
+    customTheme,
     contrastLevel,
     colorblindPalette,
     density,
@@ -274,6 +325,7 @@ function loadInitialState(): PreferencesState {
 }
 
 let state: PreferencesState = loadInitialState();
+let activeCustomThemePreview: CustomThemeConfig | null = null;
 const listeners = new Set<() => void>();
 
 let themeSwitchRaf1: number | null = null;
@@ -296,20 +348,69 @@ function clearThemeSwitchLockTimer(): void {
   themeSwitchTimeout = null;
 }
 
-function applyDomTheme(next: PreferencesState): void {
+function clearCustomCssVars(root: HTMLElement): void {
+  for (const varName of CUSTOM_THEME_CSS_VARS) {
+    root.style.removeProperty(varName);
+  }
+}
+
+function applyDomTheme(
+  next: PreferencesState,
+  options?: { previewConfig?: CustomThemeConfig | null; skipLock?: boolean },
+): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  clearThemeSwitchLockTimer();
-  root.dataset.themeSwitching = 'true';
+  const previewConfig =
+    options && 'previewConfig' in options
+      ? options.previewConfig
+      : activeCustomThemePreview;
+  const effectiveResolved: ResolvedTheme = previewConfig
+    ? 'custom'
+    : next.resolvedTheme;
+  const effectiveCustomTheme = previewConfig ?? next.customTheme;
+  const shouldLock = !options?.skipLock;
+
+  if (shouldLock) {
+    clearThemeSwitchLockTimer();
+    root.dataset.themeSwitching = 'true';
+  }
 
   try {
-    const isDark = isDarkResolvedTheme(next.resolvedTheme);
-    root.setAttribute('data-theme', next.resolvedTheme);
+    let isDark: boolean;
+    let canvasColor: string;
+
+    if (effectiveResolved === 'custom') {
+      const built = buildCustomThemeVariables(effectiveCustomTheme, {
+        contrastLevel: next.contrastLevel,
+        colorblindPalette: next.colorblindPalette,
+      });
+      for (const [varName, value] of Object.entries(built.vars)) {
+        root.style.setProperty(varName, value);
+      }
+      isDark = built.isDark;
+      canvasColor = built.metaThemeColor;
+      if (!previewConfig) {
+        safeSet(
+          CUSTOM_THEME_VARS_STORAGE_KEY,
+          JSON.stringify({
+            isDark: built.isDark,
+            metaThemeColor: built.metaThemeColor,
+            statusBarStyle: built.statusBarStyle,
+            vars: built.vars,
+          }),
+        );
+      }
+    } else {
+      clearCustomCssVars(root);
+      isDark = isDarkResolvedTheme(effectiveResolved);
+      canvasColor = THEME_META_COLORS[effectiveResolved];
+    }
+
+    root.setAttribute('data-theme', effectiveResolved);
     root.setAttribute('data-contrast', next.contrastLevel);
     root.setAttribute('data-palette', next.colorblindPalette);
     root.setAttribute('data-density', next.density);
     root.style.colorScheme = isDark ? 'dark' : 'light';
-    const canvasColor = THEME_META_COLORS[next.resolvedTheme];
     const useBlackSystemBars = isDark || next.alwaysBlackSystemBars;
     const systemBarColor = useBlackSystemBars
       ? THEME_META_COLORS.oled
@@ -337,22 +438,24 @@ function applyDomTheme(next: PreferencesState): void {
       );
     }
   } finally {
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.requestAnimationFrame === 'function'
-    ) {
-      themeSwitchRaf1 = window.requestAnimationFrame(() => {
-        themeSwitchRaf1 = null;
-        themeSwitchRaf2 = window.requestAnimationFrame(() => {
-          themeSwitchRaf2 = null;
-          delete root.dataset.themeSwitching;
+    if (shouldLock) {
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.requestAnimationFrame === 'function'
+      ) {
+        themeSwitchRaf1 = window.requestAnimationFrame(() => {
+          themeSwitchRaf1 = null;
+          themeSwitchRaf2 = window.requestAnimationFrame(() => {
+            themeSwitchRaf2 = null;
+            delete root.dataset.themeSwitching;
+          });
         });
-      });
-    } else {
-      themeSwitchTimeout = setTimeout(() => {
-        themeSwitchTimeout = null;
-        delete root.dataset.themeSwitching;
-      }, 0);
+      } else {
+        themeSwitchTimeout = setTimeout(() => {
+          themeSwitchTimeout = null;
+          delete root.dataset.themeSwitching;
+        }, 0);
+      }
     }
   }
 }
@@ -370,6 +473,7 @@ function emitState(
     lastLocalMutationAt = Date.now();
   }
   safeSet(THEME_STORAGE_KEY, next.theme);
+  safeSet(CUSTOM_THEME_STORAGE_KEY, JSON.stringify(next.customTheme));
   safeSet(CONTRAST_STORAGE_KEY, next.contrastLevel);
   safeSet(PALETTE_STORAGE_KEY, next.colorblindPalette);
   safeSet(DENSITY_STORAGE_KEY, next.density);
@@ -444,6 +548,11 @@ export async function syncPreferencesFromServer(): Promise<void> {
       return;
     }
     const theme = normalizeThemeMode(serverSettings.theme ?? state.theme);
+    const customTheme =
+      serverSettings.customTheme !== undefined &&
+      serverSettings.customTheme !== null
+        ? normalizeCustomThemeConfig(serverSettings.customTheme)
+        : state.customTheme;
     const contrastLevel =
       serverSettings.contrastLevel !== undefined
         ? normalizeContrast(serverSettings.contrastLevel)
@@ -497,6 +606,12 @@ export async function syncPreferencesFromServer(): Promise<void> {
       ...state.settings,
       ...serverSettings,
       theme,
+      customTheme:
+        serverSettings.customTheme !== undefined
+          ? serverSettings.customTheme
+            ? normalizeCustomThemeConfig(serverSettings.customTheme)
+            : null
+          : state.settings.customTheme,
       glassQuality,
       contrastLevel,
       colorblindPalette,
@@ -517,6 +632,7 @@ export async function syncPreferencesFromServer(): Promise<void> {
       settings: merged,
       theme,
       resolvedTheme: resolveThemeMode(theme),
+      customTheme,
       contrastLevel,
       colorblindPalette,
       density,
@@ -540,6 +656,7 @@ export async function syncPreferencesFromServer(): Promise<void> {
 }
 
 export function resetPreferencesForTests(): void {
+  activeCustomThemePreview = null;
   state = loadInitialState();
   lastLocalMutationAt = 0;
   applyDomTheme(state);
@@ -554,6 +671,8 @@ export function resetPreferencesOnLogout(): void {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(SETTINGS_STORAGE_KEY);
       localStorage.removeItem(THEME_STORAGE_KEY);
+      localStorage.removeItem(CUSTOM_THEME_STORAGE_KEY);
+      localStorage.removeItem(CUSTOM_THEME_VARS_STORAGE_KEY);
       localStorage.removeItem(CURRENCY_STORAGE_KEY);
       localStorage.removeItem(CONTRAST_STORAGE_KEY);
       localStorage.removeItem(PALETTE_STORAGE_KEY);
@@ -564,6 +683,7 @@ export function resetPreferencesOnLogout(): void {
   } catch {
     // ignore
   }
+  activeCustomThemePreview = null;
   lastLocalMutationAt = 0;
   serverSyncStarted = false;
   state = loadInitialState();
@@ -575,6 +695,7 @@ export function resetPreferencesOnLogout(): void {
 
 export interface LocalUiPreferencesPatch {
   theme?: LocalThemeMode | 'light' | 'dark';
+  customTheme?: CustomThemeConfig | null;
   reducedMotionOverride?: boolean;
   alwaysBlackSystemBars?: boolean;
   contrastLevel?: ContrastLevel;
@@ -610,6 +731,7 @@ export function useTheme() {
         colorblindPalette: nextPalette,
         density: nextDensity,
         theme: rawNextTheme,
+        customTheme: rawNextCustomTheme,
         ...rawBackendPatch
       } = patch;
 
@@ -619,6 +741,20 @@ export function useTheme() {
       if (rawNextTheme !== undefined) {
         nextTheme = normalizeThemeMode(rawNextTheme);
         backendPatch.theme = nextTheme;
+      }
+
+      let nextCustomTheme = state.customTheme;
+      let nextSettingsCustomTheme = state.settings.customTheme ?? null;
+      if (rawNextCustomTheme !== undefined) {
+        if (rawNextCustomTheme === null) {
+          nextCustomTheme = normalizeCustomThemeConfig(DEFAULT_CUSTOM_THEME);
+          nextSettingsCustomTheme = null;
+          backendPatch.customTheme = null;
+        } else {
+          nextCustomTheme = normalizeCustomThemeConfig(rawNextCustomTheme);
+          nextSettingsCustomTheme = nextCustomTheme;
+          backendPatch.customTheme = nextCustomTheme;
+        }
       }
 
       const nextQuality: GlassQualityTier = 'reduced';
@@ -703,6 +839,7 @@ export function useTheme() {
         ...state.settings,
         ...backendPatch,
         theme: nextTheme,
+        customTheme: nextSettingsCustomTheme,
         glassQuality: nextQuality,
         contrastLevel: resolvedContrast,
         colorblindPalette: resolvedPalette,
@@ -726,6 +863,7 @@ export function useTheme() {
           settings: nextSettings,
           theme: nextTheme,
           resolvedTheme: resolveThemeMode(nextTheme),
+          customTheme: nextCustomTheme,
           contrastLevel: resolvedContrast,
           colorblindPalette: resolvedPalette,
           density: resolvedDensity,
@@ -749,10 +887,39 @@ export function useTheme() {
 
   const setTheme = useCallback(
     (theme: LocalThemeMode | 'light' | 'dark') => {
+      activeCustomThemePreview = null;
       updateSettings({ theme: normalizeThemeMode(theme) });
     },
     [updateSettings],
   );
+
+  const setCustomTheme = useCallback(
+    (
+      config: CustomThemeConfig,
+      options?: { activate?: boolean },
+    ) => {
+      activeCustomThemePreview = null;
+      const normalized = normalizeCustomThemeConfig(config);
+      const activate = options?.activate ?? true;
+      updateSettings(
+        activate
+          ? { theme: 'custom', customTheme: normalized }
+          : { customTheme: normalized },
+      );
+    },
+    [updateSettings],
+  );
+
+  const previewCustomTheme = useCallback((config: CustomThemeConfig | null) => {
+    if (config === null) {
+      activeCustomThemePreview = null;
+      applyDomTheme(state, { previewConfig: null, skipLock: true });
+      return;
+    }
+    const normalized = normalizeCustomThemeConfig(config);
+    activeCustomThemePreview = normalized;
+    applyDomTheme(state, { previewConfig: normalized, skipLock: true });
+  }, []);
 
   const setContrastLevel = useCallback(
     (contrastLevel: ContrastLevel) => {
@@ -853,6 +1020,9 @@ export function useTheme() {
       theme: snap.theme,
       resolvedTheme: snap.resolvedTheme,
       setTheme,
+      customTheme: snap.customTheme,
+      setCustomTheme,
+      previewCustomTheme,
       contrastLevel: snap.contrastLevel,
       setContrastLevel,
       colorblindPalette: snap.colorblindPalette,
@@ -883,6 +1053,8 @@ export function useTheme() {
     [
       snap,
       setTheme,
+      setCustomTheme,
+      previewCustomTheme,
       setContrastLevel,
       setColorblindPalette,
       setDensity,
