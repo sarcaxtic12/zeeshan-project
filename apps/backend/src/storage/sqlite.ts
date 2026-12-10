@@ -30,6 +30,7 @@ import {
   type ContrastLevel,
   type CriticalSeverity,
   type CurrencyCode,
+  type CustomThemeConfig,
   type CustomWatchTopic,
   type DataProvenance,
   type DiscordAlertProfile,
@@ -142,6 +143,30 @@ function normalizeBubbleSymbols(raw: unknown): string[] {
     if (out.length >= 10) break;
   }
   return out;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function normalizeCustomThemeConfig(raw: unknown): CustomThemeConfig | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const canvas = typeof obj.canvas === 'string' ? obj.canvas.trim() : '';
+  const surface = typeof obj.surface === 'string' ? obj.surface.trim() : '';
+  const accent = typeof obj.accent === 'string' ? obj.accent.trim() : '';
+  if (
+    !HEX_COLOR_RE.test(canvas) ||
+    !HEX_COLOR_RE.test(surface) ||
+    !HEX_COLOR_RE.test(accent)
+  ) {
+    return null;
+  }
+  return {
+    canvas: canvas.toUpperCase(),
+    surface: surface.toUpperCase(),
+    accent: accent.toUpperCase(),
+  };
 }
 
 const DEFAULT_NOISE_BLOCKLIST: ReadonlyArray<{
@@ -366,7 +391,7 @@ export class SqliteStorage implements StorageAdapter {
     `);
 
     const schemaVersion = this.getUserVersion(db);
-    if (schemaVersion >= 2) {
+    if (schemaVersion >= 3) {
       this.db = db;
       this.seedInitialDefaults();
       return;
@@ -623,6 +648,7 @@ export class SqliteStorage implements StorageAdapter {
       CREATE TABLE IF NOT EXISTS app_settings (
         user_id TEXT PRIMARY KEY,
         theme TEXT NOT NULL DEFAULT 'daylight',
+        custom_theme_json TEXT DEFAULT NULL,
         glass_quality TEXT NOT NULL DEFAULT 'reduced',
         contrast_level TEXT NOT NULL DEFAULT 'standard',
         colorblind_palette TEXT NOT NULL DEFAULT 'default',
@@ -905,6 +931,15 @@ export class SqliteStorage implements StorageAdapter {
       db.exec('PRAGMA user_version = 2;');
     }
 
+    if (schemaVersion < 3) {
+      if (!this.tableHasColumn(db, 'app_settings', 'custom_theme_json')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN custom_theme_json TEXT DEFAULT NULL;',
+        );
+      }
+      db.exec('PRAGMA user_version = 3;');
+    }
+
     this.db = db;
 
     // 7. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
@@ -1055,6 +1090,7 @@ export class SqliteStorage implements StorageAdapter {
             CREATE TABLE app_settings (
               user_id TEXT PRIMARY KEY,
               theme TEXT NOT NULL DEFAULT 'daylight',
+              custom_theme_json TEXT DEFAULT NULL,
               glass_quality TEXT NOT NULL DEFAULT 'reduced',
               contrast_level TEXT NOT NULL DEFAULT 'standard',
               colorblind_palette TEXT NOT NULL DEFAULT 'default',
@@ -1189,7 +1225,7 @@ export class SqliteStorage implements StorageAdapter {
   private seedUserDefaults(db: DatabaseSync, userId: string, now: string): void {
     db.prepare(`
       INSERT INTO app_settings (
-        user_id, theme, glass_quality, contrast_level, colorblind_palette,
+        user_id, theme, custom_theme_json, glass_quality, contrast_level, colorblind_palette,
         density, reduced_motion_override, always_black_system_bars,
         overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
         primary_currency, default_chart_range,
@@ -1197,11 +1233,14 @@ export class SqliteStorage implements StorageAdapter {
         discord_alert_profile, discord_categories_json, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO NOTHING
     `).run(
       userId,
       DEFAULT_APP_SETTINGS.theme,
+      DEFAULT_APP_SETTINGS.customTheme
+        ? JSON.stringify(DEFAULT_APP_SETTINGS.customTheme)
+        : null,
       DEFAULT_APP_SETTINGS.glassQuality,
       DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
       DEFAULT_APP_SETTINGS.colorblindPalette ?? 'default',
@@ -3253,11 +3292,16 @@ export class SqliteStorage implements StorageAdapter {
           },
     );
 
+    const customTheme = normalizeCustomThemeConfig(
+      parseJson<unknown>(r.custom_theme_json, null),
+    );
+
     return {
       theme: asString(
         r.theme,
         DEFAULT_APP_SETTINGS.theme,
       ) as ThemeMode,
+      customTheme,
       glassQuality: asString(
         r.glass_quality,
         DEFAULT_APP_SETTINGS.glassQuality,
@@ -3418,9 +3462,17 @@ export class SqliteStorage implements StorageAdapter {
           ? normalizeBubbleSymbols(patch.overviewBubbleSymbols)
           : normalizeBubbleSymbols(current.overviewBubbleSymbols);
 
+      const resolvedCustomTheme =
+        patch.customTheme === undefined
+          ? (current.customTheme ?? null)
+          : patch.customTheme === null
+            ? null
+            : normalizeCustomThemeConfig(patch.customTheme);
+
       const merged: AppSettings = {
         ...current,
         ...patch,
+        customTheme: resolvedCustomTheme,
         alwaysBlackSystemBars:
           patch.alwaysBlackSystemBars !== undefined
             ? Boolean(patch.alwaysBlackSystemBars)
@@ -3437,7 +3489,7 @@ export class SqliteStorage implements StorageAdapter {
 
       db.prepare(`
         INSERT INTO app_settings (
-          user_id, theme, glass_quality, contrast_level, colorblind_palette,
+          user_id, theme, custom_theme_json, glass_quality, contrast_level, colorblind_palette,
           density, reduced_motion_override, always_black_system_bars,
           overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
           primary_currency, default_chart_range,
@@ -3445,9 +3497,10 @@ export class SqliteStorage implements StorageAdapter {
           discord_alert_profile, discord_categories_json, quiet_hours_enabled,
           quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
           anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           theme = excluded.theme,
+          custom_theme_json = excluded.custom_theme_json,
           glass_quality = excluded.glass_quality,
           contrast_level = excluded.contrast_level,
           colorblind_palette = excluded.colorblind_palette,
@@ -3474,6 +3527,7 @@ export class SqliteStorage implements StorageAdapter {
       `).run(
         userId,
         merged.theme,
+        merged.customTheme ? JSON.stringify(merged.customTheme) : null,
         merged.glassQuality,
         merged.contrastLevel ?? DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
         merged.colorblindPalette ??

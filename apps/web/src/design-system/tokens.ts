@@ -68,6 +68,72 @@ export const TOKEN_SURFACE_HEX = {
   },
 } as const;
 
+export interface CustomThemeStarter {
+  readonly id: 'obsidian' | 'daylight' | 'midnight' | 'emerald' | 'sand' | 'oled';
+  readonly label: string;
+  readonly polarity: 'light' | 'dark';
+  readonly canvas: string;
+  readonly surface: string;
+  readonly accent: string;
+}
+
+export const CUSTOM_THEME_STARTERS = [
+  {
+    id: 'obsidian',
+    label: 'Warm Obsidian',
+    polarity: 'dark',
+    canvas: '#12100E',
+    surface: '#221F1C',
+    accent: '#F3B660',
+  },
+  {
+    id: 'daylight',
+    label: 'Daylight Mist',
+    polarity: 'light',
+    canvas: '#F7F8FA',
+    surface: '#FFFFFF',
+    accent: '#2563EB',
+  },
+  {
+    id: 'midnight',
+    label: 'Midnight Navy',
+    polarity: 'dark',
+    canvas: '#0A101D',
+    surface: '#181F2E',
+    accent: '#83B9FE',
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald Slate',
+    polarity: 'dark',
+    canvas: '#091412',
+    surface: '#162321',
+    accent: '#5AD4AB',
+  },
+  {
+    id: 'sand',
+    label: 'Soft Sand',
+    polarity: 'light',
+    canvas: '#F6F2EA',
+    surface: '#FEFCF9',
+    accent: '#A03F10',
+  },
+  {
+    id: 'oled',
+    label: 'OLED Black',
+    polarity: 'dark',
+    canvas: '#000000',
+    surface: '#12151B',
+    accent: '#8AB4F8',
+  },
+] as const satisfies readonly CustomThemeStarter[];
+
+export const DEFAULT_CUSTOM_THEME = {
+  canvas: '#12100E',
+  surface: '#221F1C',
+  accent: '#F3B660',
+} as const;
+
 export const DESIGN_RADII_PX = {
   none: 0,
   xs: 4,

@@ -90,7 +90,17 @@ export type ThemeMode =
   | 'emerald'
   | 'obsidian'
   | 'oled'
-  | 'system';
+  | 'system'
+  | 'custom';
+
+export interface CustomThemeConfig {
+  /** 6-digit hex color (#RRGGBB) for the application canvas background. */
+  canvas: string;
+  /** 6-digit hex color (#RRGGBB) for primary card/container surfaces. */
+  surface: string;
+  /** 6-digit hex color (#RRGGBB) for primary interactive accents. */
+  accent: string;
+}
 
 export type ContrastLevel = 'standard' | 'high';
 
@@ -145,6 +155,7 @@ export interface HomepageLayoutConfig {
 
 export interface AppSettings {
   theme: ThemeMode;
+  customTheme?: CustomThemeConfig | null;
   /** @deprecated Legacy field retained for payload compatibility; defaults to 'reduced'. */
   glassQuality: GlassQualityTier;
   contrastLevel?: ContrastLevel;

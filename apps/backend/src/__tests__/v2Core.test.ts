@@ -1,5 +1,9 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import type { Socket } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import type express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +31,7 @@ import { renderDiscordChartPng } from '../discord/chartRenderer.js';
 import { buildTriageAlertMessage } from '../discord/embeds.js';
 import { executeTriageButtonAction } from '../discord/interactions.js';
 import { createTriagePipeline } from '../pipelines/news/triage/index.js';
+import { SqliteStorage } from '../storage/sqlite.js';
 
 function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
   const base = loadConfig();
@@ -834,5 +839,194 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
       },
     });
     expect(allowedHeader.status).toBe(200);
+  });
+
+  it('validates, persists, and resets custom theme configuration via PUT/GET /api/settings', async () => {
+    const created = await createApp({
+      config: makeTestConfig(),
+      disableLiveNetwork: true,
+      disableDiscord: true,
+    });
+    cleanups.push(() => created.close());
+
+    // Default starts with customTheme: null
+    const initialGet = await dispatchExpress<AppSettings>(created.app, {
+      method: 'GET',
+      path: '/api/settings',
+    });
+    expect(initialGet.status).toBe(200);
+    expect(initialGet.body.customTheme).toBeNull();
+
+    // Valid custom theme normalizes lowercase hex to uppercase and persists
+    const customPut = await dispatchExpress<AppSettings>(created.app, {
+      method: 'PUT',
+      path: '/api/settings',
+      body: {
+        theme: 'custom',
+        customTheme: {
+          canvas: ' #12100e ',
+          surface: '#221f1c',
+          accent: '#f3b660',
+        },
+      },
+    });
+    expect(customPut.status).toBe(200);
+    expect(customPut.body.theme).toBe('custom');
+    expect(customPut.body.customTheme).toEqual({
+      canvas: '#12100E',
+      surface: '#221F1C',
+      accent: '#F3B660',
+    });
+
+    const persistedGet = await dispatchExpress<AppSettings>(created.app, {
+      method: 'GET',
+      path: '/api/settings',
+    });
+    expect(persistedGet.status).toBe(200);
+    expect(persistedGet.body.theme).toBe('custom');
+    expect(persistedGet.body.customTheme).toEqual({
+      canvas: '#12100E',
+      surface: '#221F1C',
+      accent: '#F3B660',
+    });
+
+    // Unrelated patch preserves customTheme
+    const unrelatedPatch = await dispatchExpress<AppSettings>(created.app, {
+      method: 'PUT',
+      path: '/api/settings',
+      body: { density: 'compact' },
+    });
+    expect(unrelatedPatch.status).toBe(200);
+    expect(unrelatedPatch.body.density).toBe('compact');
+    expect(unrelatedPatch.body.customTheme).toEqual({
+      canvas: '#12100E',
+      surface: '#221F1C',
+      accent: '#F3B660',
+    });
+
+    // Malformed hex values are rejected with 400
+    for (const badCustomTheme of [
+      { canvas: '#fff', surface: '#221F1C', accent: '#F3B660' },
+      { canvas: '#12100E', surface: 'rgb(0,0,0)', accent: '#F3B660' },
+      { canvas: '#12100E', surface: '#221F1C', accent: '#12345G' },
+      { canvas: '12100E', surface: '#221F1C', accent: '#F3B660' },
+      { canvas: '#12100E', surface: '#221F1C' },
+    ]) {
+      const badRes = await dispatchExpress<{ error: string }>(created.app, {
+        method: 'PUT',
+        path: '/api/settings',
+        body: { theme: 'custom', customTheme: badCustomTheme },
+      });
+      expect(badRes.status).toBe(400);
+    }
+
+    // Resetting customTheme to null persists cleanly
+    const resetPut = await dispatchExpress<AppSettings>(created.app, {
+      method: 'PUT',
+      path: '/api/settings',
+      body: { theme: 'obsidian', customTheme: null },
+    });
+    expect(resetPut.status).toBe(200);
+    expect(resetPut.body.theme).toBe('obsidian');
+    expect(resetPut.body.customTheme).toBeNull();
+
+    const afterResetGet = await dispatchExpress<AppSettings>(created.app, {
+      method: 'GET',
+      path: '/api/settings',
+    });
+    expect(afterResetGet.status).toBe(200);
+    expect(afterResetGet.body.theme).toBe('obsidian');
+    expect(afterResetGet.body.customTheme).toBeNull();
+  });
+
+  it('non-destructively migrates user_version 2 app_settings table to version 3 with custom_theme_json', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meridian-v3-mig-'));
+    const tmpDbPath = path.join(tmpDir, 'meridian.db');
+    cleanups.push(async () => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    // Seed a real database first, then downgrade app_settings to the exact v2 schema (no custom_theme_json)
+    const initialStorage = new SqliteStorage(tmpDbPath);
+    await initialStorage.init();
+    await initialStorage.close();
+
+    const v2Db = new DatabaseSync(tmpDbPath);
+    const now = '2026-12-01T00:00:00.000Z';
+    v2Db.exec(`
+      DROP TABLE app_settings;
+      CREATE TABLE app_settings (
+        user_id TEXT PRIMARY KEY,
+        theme TEXT NOT NULL DEFAULT 'daylight',
+        glass_quality TEXT NOT NULL DEFAULT 'reduced',
+        contrast_level TEXT NOT NULL DEFAULT 'standard',
+        colorblind_palette TEXT NOT NULL DEFAULT 'default',
+        density TEXT NOT NULL DEFAULT 'comfortable',
+        reduced_motion_override INTEGER NOT NULL DEFAULT 0,
+        always_black_system_bars INTEGER NOT NULL DEFAULT 0,
+        overview_bubble_count INTEGER NOT NULL DEFAULT 8,
+        overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]',
+        homepage_layout_json TEXT NOT NULL DEFAULT '{}',
+        primary_currency TEXT NOT NULL DEFAULT 'CAD',
+        default_chart_range TEXT NOT NULL DEFAULT '1Y',
+        show_moving_averages INTEGER NOT NULL DEFAULT 1,
+        show_drawdowns INTEGER NOT NULL DEFAULT 0,
+        show_catalyst_markers INTEGER NOT NULL DEFAULT 1,
+        discord_alert_profile TEXT NOT NULL DEFAULT 'high_signal',
+        discord_categories_json TEXT NOT NULL DEFAULT '{"executive":true,"sec_8k":true,"anomaly":true,"supply_chain":true,"macro":true,"insiders":true,"earnings":true}',
+        quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+        quiet_hours_start_et TEXT NOT NULL DEFAULT '23:00',
+        quiet_hours_end_et TEXT NOT NULL DEFAULT '07:00',
+        quiet_hours_allow_critical INTEGER NOT NULL DEFAULT 1,
+        anomaly_pct_threshold REAL NOT NULL DEFAULT 2.5,
+        anomaly_rel_vol_threshold REAL NOT NULL DEFAULT 3.0,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO app_settings (user_id, theme, primary_currency, updated_at)
+      VALUES ('default', 'midnight', 'USD', '${now}');
+      PRAGMA user_version = 2;
+    `);
+    v2Db.close();
+
+    const storage = new SqliteStorage(tmpDbPath);
+    await storage.init();
+    cleanups.push(() => storage.close());
+
+    const existing = await storage.getAppSettings('default');
+    expect(existing.theme).toBe('midnight');
+    expect(existing.primaryCurrency).toBe('USD');
+    expect(existing.customTheme).toBeNull();
+
+    const updated = await storage.updateAppSettings(
+      {
+        theme: 'custom',
+        customTheme: {
+          canvas: '#0A101D',
+          surface: '#181F2E',
+          accent: '#83B9FE',
+        },
+      },
+      'default',
+    );
+    expect(updated.theme).toBe('custom');
+    expect(updated.customTheme).toEqual({
+      canvas: '#0A101D',
+      surface: '#181F2E',
+      accent: '#83B9FE',
+    });
+
+    const reloaded = await storage.getAppSettings('default');
+    expect(reloaded.customTheme).toEqual({
+      canvas: '#0A101D',
+      surface: '#181F2E',
+      accent: '#83B9FE',
+    });
+
+    const checkDb = new DatabaseSync(tmpDbPath);
+    const uvRow = checkDb.prepare('PRAGMA user_version').get() as {
+      user_version: number;
+    };
+    checkDb.close();
+    expect(uvRow.user_version).toBe(3);
   });
 });

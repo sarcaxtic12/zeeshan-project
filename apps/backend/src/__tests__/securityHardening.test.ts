@@ -1023,20 +1023,20 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
     }
   });
 
-  it('ARCH-16/17/19/20: reconciles stale pending triage rows, enforces WS subscription cap, throttles session last_seen_at, and sets PRAGMA user_version=2', async () => {
+  it('ARCH-16/17/19/20: reconciles stale pending triage rows, enforces WS subscription cap, throttles session last_seen_at, and sets PRAGMA user_version=3', async () => {
     const dir = makeTempDir('meridian-arch1920-');
     const dbPath = path.join(dir, 'meridian.db');
     const storage = new SqliteStorage(dbPath);
     await storage.init();
 
     try {
-      // ARCH-20: Verify PRAGMA user_version === 2
+      // ARCH-20: Verify PRAGMA user_version === 3
       const inspectDb = new DatabaseSync(dbPath);
       const verRow = inspectDb.prepare('PRAGMA user_version').get() as {
         user_version?: number;
       };
       inspectDb.close();
-      expect(verRow.user_version).toBe(2);
+      expect(verRow.user_version).toBe(3);
 
       // ARCH-19: Insert a crashed 'pending' triage row and verify createApp reconciles it
       const nowIso = new Date().toISOString();

@@ -194,6 +194,18 @@ const homepageLayoutPatchSchema = z.object({
     .optional(),
 });
 
+const hexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/)
+  .transform((v) => v.toUpperCase());
+
+const customThemeSchema = z.object({
+  canvas: hexColorSchema,
+  surface: hexColorSchema,
+  accent: hexColorSchema,
+});
+
 const settingsPatchSchema = z.object({
   theme: z
     .enum([
@@ -205,8 +217,10 @@ const settingsPatchSchema = z.object({
       'obsidian',
       'oled',
       'system',
+      'custom',
     ])
     .optional(),
+  customTheme: customThemeSchema.nullable().optional(),
   glassQuality: z.enum(['auto', 'ultra', 'balanced', 'reduced']).optional(),
   contrastLevel: z.enum(['standard', 'high']).optional(),
   colorblindPalette: z.enum(['default', 'blue_orange']).optional(),

@@ -283,6 +283,7 @@ export function normalizeHomepageLayout(raw?: unknown): HomepageLayoutConfig {
 
 export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   theme: 'daylight',
+  customTheme: null,
   glassQuality: 'reduced',
   contrastLevel: 'standard',
   colorblindPalette: 'default',
