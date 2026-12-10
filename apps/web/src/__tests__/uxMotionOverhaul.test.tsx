@@ -569,6 +569,208 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
 
     cleanup();
   });
+
+  it('supports magnetic hold-and-drag across AppPillSegmentedControl with live data-drag-target and single commit without trailing click double-fire', () => {
+    const onChange = vi.fn();
+
+    render(
+      <MotionProvider>
+        <AppPillSegmentedControl
+          ariaLabel="Layout density"
+          value="compact"
+          onChange={onChange}
+          options={[
+            { value: 'compact', label: 'Compact' },
+            { value: 'comfortable', label: 'Comfortable' },
+            { value: 'spacious', label: 'Spacious' },
+          ]}
+        />
+      </MotionProvider>,
+    );
+
+    const group = screen.getByRole('radiogroup', { name: 'Layout density' });
+    const track = group.querySelector<HTMLElement>('[data-pill-draggable="true"]')!;
+    expect(track).not.toBeNull();
+
+    const compactBtn = screen.getByRole('radio', { name: 'Compact' });
+    const comfortableBtn = screen.getByRole('radio', { name: 'Comfortable' });
+    const spaciousBtn = screen.getByRole('radio', { name: 'Spacious' });
+
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(mockRect(0, 0, 300, 36));
+    vi.spyOn(compactBtn, 'getBoundingClientRect').mockReturnValue(mockRect(0, 0, 100, 36));
+    vi.spyOn(comfortableBtn, 'getBoundingClientRect').mockReturnValue(mockRect(100, 0, 100, 36));
+    vi.spyOn(spaciousBtn, 'getBoundingClientRect').mockReturnValue(mockRect(200, 0, 100, 36));
+
+    fireEvent(compactBtn, createPointerEvent('pointerdown', { clientX: 40, pointerId: 11, pointerType: 'touch' }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 150, pointerId: 11, pointerType: 'touch' }));
+
+    expect(track).toHaveAttribute('data-dragging', 'true');
+    expect(comfortableBtn).toHaveAttribute('data-drag-target', 'true');
+    expect(compactBtn).not.toHaveAttribute('data-drag-target');
+
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 250, pointerId: 11, pointerType: 'touch' }));
+    expect(spaciousBtn).toHaveAttribute('data-drag-target', 'true');
+    expect(comfortableBtn).not.toHaveAttribute('data-drag-target');
+
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 250, pointerId: 11, pointerType: 'touch' }));
+    // Trailing synthetic click right after pointerup must be suppressed so onChange never double-fires
+    fireEvent.click(spaciousBtn);
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('spacious');
+    expect(track).not.toHaveAttribute('data-dragging');
+    expect(spaciousBtn).not.toHaveAttribute('data-drag-target');
+
+    cleanup();
+  });
+
+  it('supports magnetic hold-and-drag across AppPillTabs (e.g. Settings | Admin Portal) and preserves native scroll on inactive items when overflowing', () => {
+    const onChange = vi.fn();
+
+    render(
+      <MotionProvider>
+        <AppPillTabs
+          ariaLabel="Settings menu"
+          value="settings"
+          onChange={onChange}
+          options={[
+            { value: 'settings', label: 'Settings' },
+            { value: 'admin', label: 'Admin Portal' },
+          ]}
+        />
+      </MotionProvider>,
+    );
+
+    const tablist = screen.getByRole('tablist', { name: 'Settings menu' });
+    const track = tablist.querySelector<HTMLElement>('[data-pill-draggable]')!;
+    const settingsTab = screen.getByRole('tab', { name: 'Settings' });
+    const adminTab = screen.getByRole('tab', { name: 'Admin Portal' });
+
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(mockRect(0, 0, 240, 36));
+    vi.spyOn(settingsTab, 'getBoundingClientRect').mockReturnValue(mockRect(0, 0, 120, 36));
+    vi.spyOn(adminTab, 'getBoundingClientRect').mockReturnValue(mockRect(120, 0, 120, 36));
+
+    fireEvent(settingsTab, createPointerEvent('pointerdown', { clientX: 50, pointerId: 12 }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 180, pointerId: 12 }));
+    expect(track).toHaveAttribute('data-dragging', 'true');
+    expect(adminTab).toHaveAttribute('data-drag-target', 'true');
+
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 180, pointerId: 12 }));
+    fireEvent.click(adminTab);
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('admin');
+
+    // Simulate horizontally overflowing ScrollablePillShell: swiping inactive item should NOT hijack scroll
+    const scrollContainer = tablist.closest<HTMLElement>('[data-pill-scroll-container="true"]')!;
+    Object.defineProperty(scrollContainer, 'scrollWidth', { configurable: true, value: 420 });
+    Object.defineProperty(scrollContainer, 'clientWidth', { configurable: true, value: 200 });
+
+    onChange.mockClear();
+    fireEvent(adminTab, createPointerEvent('pointerdown', { clientX: 160, pointerId: 13 }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 40, pointerId: 13 }));
+    expect(track).not.toHaveAttribute('data-dragging');
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 40, pointerId: 13 }));
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Grabbing the active pill inside an overflowing container STILL initiates magnetic drag
+    fireEvent(settingsTab, createPointerEvent('pointerdown', { clientX: 40, pointerId: 14 }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 180, pointerId: 14 }));
+    expect(track).toHaveAttribute('data-dragging', 'true');
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 180, pointerId: 14 }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('admin');
+
+    cleanup();
+  });
+
+  it('supports magnetic thumb dragging past midpoint on AppPillSwitch without double-firing onChange', () => {
+    const onChange = vi.fn();
+
+    const { rerender } = render(
+      <MotionProvider>
+        <AppPillSwitch
+          checked={false}
+          onChange={onChange}
+          label="High Contrast"
+          data-testid="drag-switch"
+        />
+      </MotionProvider>,
+    );
+
+    const sw = screen.getByTestId('drag-switch');
+    expect(sw.style.touchAction).toBe('none');
+    expect(sw.className).toContain('touch-none');
+
+    // Drag right past midpoint (> 10px of 20px travel) -> commits true once
+    fireEvent(sw, createPointerEvent('pointerdown', { clientX: 100, pointerId: 21, pointerType: 'touch' }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 116, pointerId: 21, pointerType: 'touch' }));
+    expect(sw).toHaveAttribute('data-dragging', 'true');
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 116, pointerId: 21, pointerType: 'touch' }));
+    fireEvent.click(sw);
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(sw).not.toHaveAttribute('data-dragging');
+
+    // Now checked=true: drag left past midpoint -> commits false once
+    onChange.mockClear();
+    rerender(
+      <MotionProvider>
+        <AppPillSwitch
+          checked={true}
+          onChange={onChange}
+          label="High Contrast"
+          data-testid="drag-switch"
+        />
+      </MotionProvider>,
+    );
+
+    fireEvent(sw, createPointerEvent('pointerdown', { clientX: 120, pointerId: 22, pointerType: 'touch' }));
+    fireEvent(window, createPointerEvent('pointermove', { clientX: 104, pointerId: 22, pointerType: 'touch' }));
+    expect(sw).toHaveAttribute('data-dragging', 'true');
+    fireEvent(window, createPointerEvent('pointerup', { clientX: 104, pointerId: 22, pointerType: 'touch' }));
+    fireEvent.click(sw);
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(false);
+
+    cleanup();
+  });
+
+  it('renders mobile GlassPillDock with zero clip-path on .control-toolbar-surface and all its ancestors (Firefox Android Backdrop Root guard)', () => {
+    render(
+      <MotionProvider>
+        <GlassPillDock
+          placement="bottom"
+          activeId="home"
+          onSelect={vi.fn()}
+          items={[
+            { id: 'home', label: 'Home' },
+            { id: 'news', label: 'News' },
+            { id: 'settings', label: 'Settings' },
+          ]}
+        />
+      </MotionProvider>,
+    );
+
+    const mobileShell = screen.getByTestId('glass-pill-dock-mobile');
+    const toolbar = mobileShell.querySelector<HTMLElement>('.control-toolbar-surface');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.getAttribute('data-testid')).toBe('glass-pill-dock-mobile-motion');
+    expect(toolbar?.getAttribute('data-layer')).toBe('control');
+    expect(toolbar?.style.clipPath ?? '').toBe('');
+
+    let ancestor: HTMLElement | null = toolbar?.parentElement ?? null;
+    while (ancestor) {
+      expect(ancestor.style.clipPath ?? '').toBe('');
+      expect(ancestor.style.filter ?? '').toBe('');
+      expect(ancestor.style.opacity ?? '').toBe('');
+      ancestor = ancestor.parentElement;
+    }
+
+    cleanup();
+  });
 });
 
 

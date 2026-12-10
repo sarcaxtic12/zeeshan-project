@@ -1,5 +1,7 @@
 import React, { useId } from 'react';
+import { m } from 'motion/react';
 import { cn } from './cn';
+import { useMagneticSwitchDrag } from './motion/useMagneticSwitchDrag';
 import { uxRadius, uxSurface } from './ux';
 
 export type AppPillSwitchVariant = 'card' | 'inline';
@@ -15,6 +17,9 @@ export interface AppPillSwitchProps {
   className?: string;
   'data-testid'?: string;
 }
+
+const INLINE_THUMB_TRAVEL_PX = 16;
+const CARD_THUMB_TRAVEL_PX = 20;
 
 export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
   checked,
@@ -32,6 +37,20 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
   const labelId = `${controlId}-label`;
   const descId = description ? `${controlId}-desc` : undefined;
 
+  const {
+    thumbX,
+    thumbScale,
+    isDragging,
+    visualChecked,
+    handlePointerDown,
+    handleClick,
+  } = useMagneticSwitchDrag({
+    checked,
+    disabled,
+    travelPx: variant === 'inline' ? INLINE_THUMB_TRAVEL_PX : CARD_THUMB_TRAVEL_PX,
+    onChange,
+  });
+
   if (variant === 'inline') {
     return (
       <div
@@ -47,7 +66,7 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
           htmlFor={controlId}
           className={cn(
             'select-none whitespace-nowrap text-xs font-medium',
-            checked ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]',
+            visualChecked ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]',
             !disabled && 'cursor-pointer'
           )}
         >
@@ -67,25 +86,30 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
           aria-describedby={descId}
           disabled={disabled}
           data-testid={dataTestId}
-          onClick={() => {
-            if (!disabled) onChange(!checked);
-          }}
+          data-dragging={isDragging ? 'true' : undefined}
+          style={!disabled ? { touchAction: 'none' } : undefined}
+          onPointerDown={handlePointerDown}
+          onClick={handleClick}
           className={cn(
-            'coarse-hit-target relative inline-flex h-6 w-10 shrink-0 items-center border p-0.5 transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-effects)]',
+            'coarse-hit-target relative inline-flex h-6 w-10 shrink-0 items-center border p-0.5 touch-none select-none transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-effects)]',
             uxRadius('pill'),
-            checked
+            visualChecked
               ? 'border-transparent bg-[var(--accent)]'
               : 'border-[var(--border-outline)] bg-[var(--surface-highest)]',
             !disabled && 'cursor-pointer',
             'disabled:cursor-not-allowed'
           )}
         >
-          <span
+          <m.span
             aria-hidden="true"
+            style={{
+              x: thumbX,
+              scale: thumbScale,
+              transition: 'none',
+            }}
             className={cn(
               'meridian-switch-thumb pointer-events-none inline-block h-4 w-4 bg-[var(--surface-lowest)] shadow-[var(--shadow-pill)]',
-              uxRadius('pill'),
-              checked ? 'translate-x-4' : 'translate-x-0'
+              uxRadius('pill')
             )}
           />
         </button>
@@ -130,25 +154,30 @@ export const AppPillSwitch: React.FC<AppPillSwitchProps> = ({
         aria-describedby={descId}
         disabled={disabled}
         data-testid={dataTestId}
-        onClick={() => {
-          if (!disabled) onChange(!checked);
-        }}
+        data-dragging={isDragging ? 'true' : undefined}
+        style={!disabled ? { touchAction: 'none' } : undefined}
+        onPointerDown={handlePointerDown}
+        onClick={handleClick}
         className={cn(
-          'coarse-hit-target relative inline-flex h-7 w-12 shrink-0 items-center border p-0.5 transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-effects)]',
+          'coarse-hit-target relative inline-flex h-7 w-12 shrink-0 items-center border p-0.5 touch-none select-none transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-effects)]',
           uxRadius('pill'),
-          checked
+          visualChecked
             ? 'border-transparent bg-[var(--accent)]'
             : 'border-[var(--border-outline)] bg-[var(--surface-highest)]',
           !disabled && 'cursor-pointer',
           'disabled:cursor-not-allowed'
         )}
       >
-        <span
+        <m.span
           aria-hidden="true"
+          style={{
+            x: thumbX,
+            scale: thumbScale,
+            transition: 'none',
+          }}
           className={cn(
             'meridian-switch-thumb pointer-events-none inline-block h-5 w-5 bg-[var(--surface-lowest)] shadow-[var(--shadow-pill)]',
-            uxRadius('pill'),
-            checked ? 'translate-x-5' : 'translate-x-0'
+            uxRadius('pill')
           )}
         />
       </button>

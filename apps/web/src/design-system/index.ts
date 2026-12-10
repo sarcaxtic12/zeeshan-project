@@ -35,6 +35,7 @@ export {
 export {
   AppFloatingToolbar,
   type AppFloatingToolbarProps,
+  type AppFloatingToolbarMotionProps,
 } from './AppFloatingToolbar';
 export {
   FlatDataCard,

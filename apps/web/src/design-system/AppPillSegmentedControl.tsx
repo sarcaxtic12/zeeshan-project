@@ -23,6 +23,8 @@ export interface AppPillSegmentedControlProps<T extends string = string> {
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
   fullWidth?: boolean;
+  /** Enables magnetic hold-and-drag scrubbing across segments (defaults to `true`). */
+  draggable?: boolean;
   ariaLabel?: string;
   className?: string;
   'data-testid'?: string;
@@ -34,6 +36,7 @@ function SegmentItems<T extends string>({
   onChange,
   size,
   fullWidth,
+  draggable,
   itemRefs,
   handleKeyDown,
 }: {
@@ -42,6 +45,7 @@ function SegmentItems<T extends string>({
   onChange: (value: T) => void;
   size: 'sm' | 'md';
   fullWidth: boolean;
+  draggable: boolean;
   itemRefs: React.MutableRefObject<Array<HTMLButtonElement | null>>;
   handleKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => void;
 }) {
@@ -68,10 +72,16 @@ function SegmentItems<T extends string>({
             tabIndex={active ? 0 : -1}
             disabled={opt.disabled}
             title={opt.title}
+            style={
+              draggable && active && !opt.disabled
+                ? { touchAction: 'none' }
+                : undefined
+            }
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
               'coarse-hit-target relative z-10 inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold whitespace-nowrap',
+              draggable && 'select-none',
               uxRadius('pill'),
               uxMotion('fast'),
               paddingSize,
@@ -79,9 +89,10 @@ function SegmentItems<T extends string>({
               fullWidth && 'min-w-0 flex-1 shrink',
               active
                 ? indicatorReady
-                  ? 'text-[var(--text-primary)]'
+                  ? 'text-[var(--text-primary)] group-data-[dragging=true]/pill-track:[&:not([data-drag-target=true])]:text-[var(--text-secondary)]'
                   : 'bg-[var(--surface-lowest)] text-[var(--text-primary)] shadow-[var(--shadow-pill)] ring-1 ring-[var(--border-subtle)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              'data-[drag-target=true]:text-[var(--text-primary)]',
               opt.disabled && 'opacity-45 cursor-not-allowed'
             )}
           >
@@ -115,6 +126,7 @@ export function AppPillSegmentedControl<T extends string = string>({
   onChange,
   size = 'md',
   fullWidth = false,
+  draggable = true,
   ariaLabel,
   className,
   'data-testid': dataTestId = 'app-pill-segmented-control',
@@ -169,6 +181,14 @@ export function AppPillSegmentedControl<T extends string = string>({
       >
         <SlidingPillTrack
           activeId={value}
+          draggable={draggable}
+          dragScale={1.04}
+          onSelectId={(nextId) => {
+            const opt = options.find((o) => o.value === nextId);
+            if (opt && !opt.disabled) {
+              onChange(opt.value);
+            }
+          }}
           indicatorClassName="bg-[var(--surface-lowest)] shadow-[var(--shadow-pill)]"
           className={cn(
             'inline-flex items-center gap-0.5',
@@ -181,6 +201,7 @@ export function AppPillSegmentedControl<T extends string = string>({
             onChange={onChange}
             size={size}
             fullWidth={fullWidth}
+            draggable={draggable}
             itemRefs={itemRefs}
             handleKeyDown={handleKeyDown}
           />

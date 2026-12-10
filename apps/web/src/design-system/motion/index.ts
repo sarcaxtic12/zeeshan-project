@@ -31,3 +31,8 @@ export {
   useDelayedLoading,
   type UseDelayedLoadingOptions,
 } from './DelayedLoader';
+export {
+  useMagneticSwitchDrag,
+  type UseMagneticSwitchDragOptions,
+  type UseMagneticSwitchDragResult,
+} from './useMagneticSwitchDrag';

@@ -148,6 +148,7 @@ export const ScrollablePillShell: React.FC<ScrollablePillShellProps> = ({
     >
       <div
         ref={scrollRef}
+        data-pill-scroll-container="true"
         onScroll={updateScrollEdges}
         className={cn(
           'max-w-full min-w-0 overflow-x-auto overscroll-x-contain no-scrollbar flex items-center',

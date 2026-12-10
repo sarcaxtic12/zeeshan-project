@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { m } from 'motion/react';
 import {
   AppFloatingToolbar,
   SlidingPillTrack,
@@ -297,71 +296,50 @@ export const GlassPillDock: React.FC<GlassPillDockProps> = ({
           )}
           style={{ bottom: 'calc(0.75rem + var(--safe-bottom))' }}
         >
-          <m.div
+          <AppFloatingToolbar
+            as="nav"
+            aria-label={`${ariaLabel} mobile`}
             data-testid="glass-pill-dock-mobile-motion"
             data-scroll-hidden={isScrollHidden ? 'true' : 'false'}
-            initial={false}
-            animate={
-              reducedMotion
-                ? {
-                    y: 0,
-                    scale: 1,
-                    opacity: 1,
-                    clipPath: 'inset(0% 0% 0% 0% round 9999px)',
-                  }
+            motionProps={{
+              initial: false,
+              animate: reducedMotion
+                ? { y: 0, scale: 1, opacity: 1 }
                 : isScrollHidden
-                  ? {
-                      y: 76,
-                      scale: 0.84,
-                      opacity: 0,
-                      clipPath: 'inset(0% 42% 0% 42% round 9999px)',
-                    }
-                  : {
-                      y: 0,
-                      scale: 1,
-                      opacity: 1,
-                      clipPath: 'inset(0% 0% 0% 0% round 9999px)',
-                    }
-            }
-            transition={
-              reducedMotion
+                  ? { y: 76, scale: 0.88, opacity: 0 }
+                  : { y: 0, scale: 1, opacity: 1 },
+              transition: reducedMotion
                 ? { duration: 0 }
                 : isScrollHidden
                   ? MOBILE_DOCK_HIDE_TRANSITION
-                  : MOBILE_DOCK_SHOW_TRANSITION
-            }
+                  : MOBILE_DOCK_SHOW_TRANSITION,
+            }}
             className={cn(
-              'max-w-full',
+              'max-w-full p-1.5 shadow-lg',
               isScrollHidden ? 'pointer-events-none' : 'pointer-events-auto'
             )}
           >
-            <AppFloatingToolbar
-              as="nav"
-              aria-label={`${ariaLabel} mobile`}
-              className="max-w-full p-1.5 shadow-lg"
+            <SlidingPillTrack
+              activeId={activeId}
+              collapseInactiveLabels
+              draggable
+              onDragStateChange={setIsDraggingDock}
+              getDragLabel={getDragLabel}
+              onSelectId={(id) => {
+                const item = items.find((i) => i.id === id);
+                if (item) onSelect(item.id, item);
+              }}
+              data-testid="glass-dock-track-bottom"
+              indicatorClassName="bg-[var(--accent)] shadow-[var(--shadow-pill)]"
+              className="flex items-center gap-0.5 sm:gap-1"
             >
-              <SlidingPillTrack
+              <MobileDockItems
+                items={items}
                 activeId={activeId}
-                collapseInactiveLabels
-                draggable
-                onDragStateChange={setIsDraggingDock}
-                getDragLabel={getDragLabel}
-                onSelectId={(id) => {
-                  const item = items.find((i) => i.id === id);
-                  if (item) onSelect(item.id, item);
-                }}
-                data-testid="glass-dock-track-bottom"
-                indicatorClassName="bg-[var(--accent)] shadow-[var(--shadow-pill)]"
-                className="flex items-center gap-0.5 sm:gap-1"
-              >
-                <MobileDockItems
-                  items={items}
-                  activeId={activeId}
-                  onSelect={onSelect}
-                />
-              </SlidingPillTrack>
-            </AppFloatingToolbar>
-          </m.div>
+                onSelect={onSelect}
+              />
+            </SlidingPillTrack>
+          </AppFloatingToolbar>
         </div>
       )}
     </>

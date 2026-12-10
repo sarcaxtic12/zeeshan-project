@@ -59,6 +59,11 @@ export interface SlidingPillTrackProps {
    * the dragged highlight showing the currently hovered item's full title.
    */
   getDragLabel?: (id: string) => string;
+  /**
+   * Optional scale factor applied to the sliding pill indicator while dragging
+   * (defaults to `1.07` for nav docks; compact segmented/tab controls use `1.04`).
+   */
+  dragScale?: number;
   indicatorClassName?: string;
   className?: string;
   'data-testid'?: string;
@@ -100,9 +105,42 @@ const DRAG_THRESHOLD_PX = 4;
 const MIN_PILL_WIDTH = 36;
 const SETTLE_DELAY_MS = 260;
 const MAGNETIC_PULL_FACTOR = 0.35;
+const DEFAULT_DRAG_SCALE = 1.07;
+const OVERFLOW_TOLERANCE_PX = 2;
+const EDGE_AUTOSCROLL_ZONE_PX = 28;
+const EDGE_AUTOSCROLL_STEP_PX = 14;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function isPillDisabled(el: HTMLElement): boolean {
+  return (
+    el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true'
+  );
+}
+
+function findScrollContainer(trackEl: HTMLElement): HTMLElement | null {
+  const marked = trackEl.closest<HTMLElement>(
+    '[data-pill-scroll-container="true"]',
+  );
+  if (marked) return marked;
+  if (typeof window === 'undefined') return null;
+
+  let parent = trackEl.parentElement;
+  while (parent && parent !== document.body && parent !== document.documentElement) {
+    const overflowX = window.getComputedStyle(parent).overflowX;
+    if (overflowX === 'auto' || overflowX === 'scroll') {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
+function isContainerOverflowing(container: HTMLElement | null): boolean {
+  if (!container) return false;
+  return container.scrollWidth > container.clientWidth + OVERFLOW_TOLERANCE_PX;
 }
 
 function escapeSelectorValue(value: string): string {
@@ -235,7 +273,7 @@ function snapshotDragItems(trackEl: HTMLElement): DragItemSnapshot[] {
   const snapshots: DragItemSnapshot[] = [];
   for (const el of items) {
     const id = el.dataset.pillId;
-    if (!id) continue;
+    if (!id || isPillDisabled(el)) continue;
     snapshots.push({
       id,
       el,
@@ -265,8 +303,8 @@ function findHoveredIndex(
  * Compositor-driven sliding pill indicator for docks, tabs, and segmented controls.
  * Animates `x` and `width` via Motion springs (or instant jump under reduced motion),
  * computes deterministic resting geometry for collapsing mobile docks, supports
- * magnetic detent pointer-drag scrubbing with pop-out lift and floating title preview,
- * and falls back cleanly in non-layout environments.
+ * overflow-safe magnetic detent pointer-drag scrubbing with pop-out lift and floating
+ * title preview, and falls back cleanly in non-layout environments.
  */
 export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   activeId,
@@ -276,6 +314,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   onSelectId,
   onDragStateChange,
   getDragLabel,
+  dragScale = DEFAULT_DRAG_SCALE,
   indicatorClassName = 'bg-[var(--accent)] shadow-[var(--shadow-pill)]',
   className,
   'data-testid': dataTestId,
@@ -285,6 +324,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   const [indicatorReady, setIndicatorReady] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [dragTargetId, setDragTargetId] = useState<string | null>(null);
+  const [isOverflowing, setIsOverflowing] = useState(false);
 
   const indicatorX = useMotionValue(0);
   const indicatorWidth = useMotionValue(0);
@@ -316,6 +356,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   const isDraggingRef = useRef(false);
   const dragTargetIdRef = useRef<string | null>(null);
   const dragBoxesRef = useRef<DragItemSnapshot[] | null>(null);
+  const activeScrollContainerRef = useRef<HTMLElement | null>(null);
   const suppressClickRef = useRef(false);
   const windowDragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -449,12 +490,23 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     };
   }, [clearSettleTimer, detachWindowDragListeners]);
 
-  // Re-sync on idle viewport/container resize or font load without chasing CSS transitions
+  // Re-sync on idle viewport/container resize or font load without chasing CSS transitions,
+  // and keep overflow-safe drag mode in sync with the nearest horizontal scroll container.
   useEffect(() => {
     const trackEl = trackRef.current;
     if (!trackEl || typeof window === 'undefined') return;
 
+    const scrollContainer = findScrollContainer(trackEl);
+
+    const updateOverflowState = () => {
+      const nextOverflowing = isContainerOverflowing(scrollContainer);
+      setIsOverflowing((prev) =>
+        prev === nextOverflowing ? prev : nextOverflowing,
+      );
+    };
+
     const syncIfIdle = () => {
+      updateOverflowState();
       if (!hasSnappedInitialRef.current || isDraggingRef.current) return;
       if (collapseInactiveLabels && Date.now() < transitioningUntilRef.current) {
         return;
@@ -462,10 +514,15 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       syncToItemId(activeId, { useLiveMeasurement: true });
     };
 
+    updateOverflowState();
+
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(syncIfIdle);
       ro.observe(trackEl);
+      if (scrollContainer && scrollContainer !== trackEl) {
+        ro.observe(scrollContainer);
+      }
       if (!collapseInactiveLabels) {
         const activeEl = trackEl.querySelector<HTMLElement>(
           `[data-pill-id="${escapeSelectorValue(activeId)}"]`,
@@ -512,11 +569,13 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       const dx = Math.abs(e.clientX - startXRef.current);
       if (!isDraggingRef.current) {
         if (dx <= DRAG_THRESHOLD_PX) return;
+        const snapshots = snapshotDragItems(trackEl);
+        if (snapshots.length === 0) return;
         isDraggingRef.current = true;
         setIsDragging(true);
         onDragStateChangeRef.current?.(true);
         clearSettleTimer();
-        dragBoxesRef.current = snapshotDragItems(trackEl);
+        dragBoxesRef.current = snapshots;
         if (typeof trackEl.setPointerCapture === 'function') {
           try {
             trackEl.setPointerCapture(pointerId);
@@ -535,6 +594,45 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
           ? dragBoxesRef.current
           : snapshotDragItems(trackEl);
       if (boxes.length === 0) return;
+
+      // Gently auto-scroll overflowing ScrollablePillShell when dragging near left/right edges
+      const scrollContainer = activeScrollContainerRef.current;
+      if (scrollContainer && isContainerOverflowing(scrollContainer)) {
+        const scrollRect = scrollContainer.getBoundingClientRect();
+        const maxScrollLeft =
+          scrollContainer.scrollWidth - scrollContainer.clientWidth;
+        if (
+          e.clientX < scrollRect.left + EDGE_AUTOSCROLL_ZONE_PX &&
+          scrollContainer.scrollLeft > 0
+        ) {
+          const ratio = clamp(
+            (scrollRect.left + EDGE_AUTOSCROLL_ZONE_PX - e.clientX) /
+              EDGE_AUTOSCROLL_ZONE_PX,
+            0.25,
+            1,
+          );
+          scrollContainer.scrollLeft = Math.max(
+            0,
+            scrollContainer.scrollLeft -
+              Math.round(EDGE_AUTOSCROLL_STEP_PX * ratio),
+          );
+        } else if (
+          e.clientX > scrollRect.right - EDGE_AUTOSCROLL_ZONE_PX &&
+          scrollContainer.scrollLeft < maxScrollLeft
+        ) {
+          const ratio = clamp(
+            (e.clientX - (scrollRect.right - EDGE_AUTOSCROLL_ZONE_PX)) /
+              EDGE_AUTOSCROLL_ZONE_PX,
+            0.25,
+            1,
+          );
+          scrollContainer.scrollLeft = Math.min(
+            maxScrollLeft,
+            scrollContainer.scrollLeft +
+              Math.round(EDGE_AUTOSCROLL_STEP_PX * ratio),
+          );
+        }
+      }
 
       const trackRect = trackEl.getBoundingClientRect();
       const pointerXInTrack =
@@ -616,6 +714,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
       isDraggingRef.current = false;
       dragTargetIdRef.current = null;
       dragBoxesRef.current = null;
+      activeScrollContainerRef.current = null;
       setIsDragging(false);
       setDragTargetId(null);
 
@@ -650,6 +749,24 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     if (!draggable || typeof window === 'undefined') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+    const trackEl = trackRef.current;
+    if (!trackEl) return;
+
+    const targetPill =
+      (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-pill-id]') ??
+      null;
+    if (targetPill && isPillDisabled(targetPill)) return;
+
+    const scrollContainer = findScrollContainer(trackEl);
+    const overflowing = isContainerOverflowing(scrollContainer);
+    if (overflowing) {
+      // Preserve native horizontal scrolling on inactive items inside overflowing strips;
+      // grabbing the active pill initiates magnetic drag + edge auto-scroll.
+      if (!targetPill || targetPill.dataset.pillId !== activeIdRef.current) {
+        return;
+      }
+    }
+
     detachWindowDragListeners();
 
     const pointerId = e.pointerId ?? 0;
@@ -658,6 +775,7 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
     isDraggingRef.current = false;
     dragTargetIdRef.current = null;
     dragBoxesRef.current = null;
+    activeScrollContainerRef.current = overflowing ? scrollContainer : null;
     suppressClickRef.current = false;
 
     const onWindowPointerMove = (moveEvent: PointerEvent) => {
@@ -694,26 +812,38 @@ export const SlidingPillTrack: React.FC<SlidingPillTrackProps> = ({
   const dragLabel =
     isDragging && dragTargetId && getDragLabel ? getDragLabel(dragTargetId) : '';
 
+  const dragModeAttr = !draggable
+    ? undefined
+    : isOverflowing
+      ? 'active-only'
+      : 'true';
+
+  const trackTouchStyle = !draggable
+    ? undefined
+    : isOverflowing
+      ? { touchAction: 'pan-x pan-y' as const }
+      : { touchAction: 'none' as const };
+
   return (
     <SlidingPillContext.Provider value={{ indicatorReady }}>
       <div
         ref={trackRef}
         data-testid={dataTestId}
-        data-pill-draggable={draggable ? 'true' : undefined}
+        data-pill-draggable={dragModeAttr}
         data-dragging={isDragging ? 'true' : undefined}
-        style={draggable ? { touchAction: 'none' } : undefined}
+        style={trackTouchStyle}
         onPointerDown={draggable ? handlePointerDown : undefined}
         onClickCapture={draggable ? handleClickCapture : undefined}
         className={cn(
           'group/pill-track relative',
-          draggable && 'touch-none select-none',
+          draggable && (isOverflowing ? 'select-none' : 'touch-none select-none'),
           className,
         )}
       >
         <m.span
           aria-hidden="true"
           data-testid="sliding-pill-indicator"
-          animate={{ scale: isDragging && !reducedMotion ? 1.07 : 1 }}
+          animate={{ scale: isDragging && !reducedMotion ? dragScale : 1 }}
           transition={reducedMotion ? { duration: 0 } : SPRING_TRANSITION}
           style={{
             x: indicatorX,

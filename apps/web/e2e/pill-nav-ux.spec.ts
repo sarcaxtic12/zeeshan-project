@@ -52,11 +52,48 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
         bg,
       );
       const alpha = rgbaMatch?.[1] !== undefined ? Number(rgbaMatch[1]) : 1;
+      const dockClipPath = dockStyle.clipPath || 'none';
+      const ancestorBackdropRoots: Array<{
+        tag: string;
+        testId: string | null;
+        clipPath: string;
+        opacity: string;
+        filter: string;
+        maskImage: string;
+      }> = [];
+      let ancestor: HTMLElement | null = dockNav.parentElement;
+      while (ancestor && ancestor !== document.documentElement) {
+        const st = window.getComputedStyle(ancestor);
+        const clipPath = st.clipPath || 'none';
+        const opacity = st.opacity || '1';
+        const filter = st.filter || 'none';
+        const maskImage =
+          st.maskImage || st.getPropertyValue('-webkit-mask-image') || 'none';
+        if (
+          clipPath !== 'none' ||
+          opacity !== '1' ||
+          filter !== 'none' ||
+          (maskImage !== 'none' && maskImage !== '')
+        ) {
+          ancestorBackdropRoots.push({
+            tag: ancestor.tagName.toLowerCase(),
+            testId: ancestor.getAttribute('data-testid'),
+            clipPath,
+            opacity,
+            filter,
+            maskImage,
+          });
+        }
+        ancestor = ancestor.parentElement;
+      }
+
       return {
         backdropFilter:
           dockStyle.backdropFilter ||
           dockStyle.getPropertyValue('-webkit-backdrop-filter'),
         alpha,
+        dockClipPath,
+        ancestorBackdropRoots,
         cardBackdrop:
           cardStyle.backdropFilter ||
           cardStyle.getPropertyValue('-webkit-backdrop-filter'),
@@ -66,6 +103,8 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
     expect(elevationMetrics).not.toBeNull();
     expect(elevationMetrics?.backdropFilter).toContain('blur(18px)');
     expect(elevationMetrics?.alpha).toBeLessThan(0.6);
+    expect(elevationMetrics?.dockClipPath).toBe('none');
+    expect(elevationMetrics?.ancestorBackdropRoots).toEqual([]);
     expect(elevationMetrics?.cardBackdrop).toBe('none');
 
     let previousClipPath = '';

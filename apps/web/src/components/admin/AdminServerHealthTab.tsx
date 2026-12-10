@@ -517,22 +517,19 @@ export const AdminServerHealthTab: React.FC = () => {
           </div>
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          {FAN_LEVELS.map((opt) => (
-            <AppPillButton
-              key={opt.value}
-              size="sm"
-              variant="subtle"
-              active={currentFanMode === opt.value}
-              activeTone="accent"
-              loading={fanBusy === opt.value}
-              disabled={!caps?.hostControlAvailable || fanBusy !== null}
-              onClick={() => void handleFanChange(opt.value)}
-            >
-              {opt.label}
-            </AppPillButton>
-          ))}
-        </div>
+        <AppPillSegmentedControl<FanSpeedLevel>
+          ariaLabel="BIOS fan speed mode"
+          size="sm"
+          value={(currentFanMode ?? '') as FanSpeedLevel}
+          onChange={(next) => {
+            void handleFanChange(next);
+          }}
+          options={FAN_LEVELS.map((opt) => ({
+            value: opt.value,
+            label: fanBusy === opt.value ? `${opt.label}…` : opt.label,
+            disabled: !caps?.hostControlAvailable || fanBusy !== null,
+          }))}
+        />
         {caps?.reason && (
           <p className="mt-2.5 text-xs text-secondary">{caps.reason}</p>
         )}
