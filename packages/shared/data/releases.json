@@ -1,7 +1,29 @@
 {
-  "latestVersion": "5.0.0",
+  "latestVersion": "5.1.0",
   "minSupportedVersion": "5.0.0",
   "releases": [
+    {
+      "version": "5.1.0",
+      "tag": "v5.1.0",
+      "releaseType": "minor",
+      "releasedAt": "2026-12-10T00:41:11.549Z",
+      "buildSha": "b639c89",
+      "forceUpdate": false,
+      "summary": "add 3-tier hex-wheel Theme Studio and restructure Settings into labeled menu sections",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "add 3-tier hex-wheel Theme Studio and restructure Settings into labeled menu sections",
+          "add universal magnetic drag-highlight system to all toggles and switches, and fix mobile dock translucency",
+          "add 3-tier customTheme schema, SQLite v3 migration, and DTCG starter token exports"
+        ],
+        "fixes": [],
+        "other": [
+          "document magnetic toggle system, Backdrop-Root translucency rule, 3-tier Theme Studio, and menu-based Settings"
+        ]
+      },
+      "markdown": "### What's New\n- add 3-tier hex-wheel Theme Studio and restructure Settings into labeled menu sections\n- add universal magnetic drag-highlight system to all toggles and switches, and fix mobile dock translucency\n- add 3-tier customTheme schema, SQLite v3 migration, and DTCG starter token exports\n\n### Other Changes\n- document magnetic toggle system, Backdrop-Root translucency rule, 3-tier Theme Studio, and menu-based Settings"
+    },
     {
       "version": "5.0.0",
       "tag": "v5.0.0",
