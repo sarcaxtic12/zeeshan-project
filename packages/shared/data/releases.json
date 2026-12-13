@@ -1,7 +1,25 @@
 {
-  "latestVersion": "6.0.0",
+  "latestVersion": "6.0.1",
   "minSupportedVersion": "6.0.0",
   "releases": [
+    {
+      "version": "6.0.1",
+      "tag": "v6.0.1",
+      "releaseType": "patch",
+      "releasedAt": "2026-12-13T20:28:44.315Z",
+      "buildSha": "dc6f2a3",
+      "forceUpdate": false,
+      "summary": "pin undici to ^7.30.5 for Node 22.14 LTS compatibility on labserver",
+      "sections": {
+        "breaking": [],
+        "features": [],
+        "fixes": [
+          "pin undici to ^7.30.5 for Node 22.14 LTS compatibility on labserver"
+        ],
+        "other": []
+      },
+      "markdown": "### Fixes & Improvements\n- pin undici to ^7.30.5 for Node 22.14 LTS compatibility on labserver"
+    },
     {
       "version": "6.0.0",
       "tag": "v6.0.0",
