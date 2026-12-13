@@ -9,13 +9,10 @@ const __dirname = path.dirname(__filename);
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'test-results', 'screenshots');
 
 const CORE_ROUTES = [
-  { name: 'homepage', path: '/' },
-  { name: 'stock-detail', path: '/stock/NVDA' },
-  { name: 'news', path: '/news' },
-  { name: 'portfolio', path: '/portfolio' },
-  { name: 'watchlist', path: '/watchlist' },
-  { name: 'smart-money', path: '/smart-money' },
-  { name: 'fund-profile', path: '/funds/berkshire-hathaway' },
+  { name: 'feed', path: '/' },
+  { name: 'stocks', path: '/stocks' },
+  { name: 'stock-detail', path: '/stocks/NVDA' },
+  { name: 'verify', path: '/verify' },
   { name: 'settings', path: '/settings' },
 ];
 
@@ -73,16 +70,16 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
 
         await expect(page.locator('main')).not.toContainText('View Rendering Interrupted');
 
-        // Verify zero horizontal overflow
         const overflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth - document.documentElement.clientWidth;
         });
-        expect(overflow, `${routeInfo.name} (${theme}) overflow on ${testInfo.project.name}`).toBeLessThanOrEqual(1);
+        expect(
+          overflow,
+          `${routeInfo.name} (${theme}) overflow on ${testInfo.project.name}`,
+        ).toBeLessThanOrEqual(1);
 
-        // Verify Strict Two-Layer boundary: zero backdrop-filter on content layer
         await assertContentLayerOpaque(page);
 
-        // Save route screenshot artifact for CI upload
         await saveAuditScreenshot(
           page,
           `${testInfo.project.name}-${routeInfo.name}-${theme}.png`,
@@ -91,13 +88,13 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     });
   }
 
-  test('200% font-scale zoom check on Homepage & StockDetail', async ({ page }, testInfo) => {
+  test('200% font-scale zoom check on StockDetail', async ({ page }, testInfo) => {
     await installMockApi(page, { theme: 'twilight' });
     await page.addInitScript(() => {
       localStorage.setItem('meridian:theme', 'twilight');
     });
 
-    await page.goto('/stock/NVDA', { waitUntil: 'networkidle' });
+    await page.goto('/stocks/NVDA', { waitUntil: 'networkidle' });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '32px';
     });
@@ -111,9 +108,11 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     );
   });
 
-  test('chaos data stress check ($999,999,999.99, long headlines, negative deltas)', async ({ page }, testInfo) => {
+  test('chaos data stress check ($999,999,999.99, long headlines, negative deltas)', async ({
+    page,
+  }, testInfo) => {
     await installMockApi(page, { chaos: true });
-    for (const routePath of ['/', '/stock/NVDA', '/news', '/portfolio']) {
+    for (const routePath of ['/', '/stocks', '/stocks/NVDA', '/verify']) {
       await page.goto(routePath, { waitUntil: 'networkidle' });
       const text = await page.locator('body').innerText();
       expect(text).not.toContain('NaN');
@@ -132,27 +131,22 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     await page.goto('/settings', { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts?.ready);
 
-    // Open Appearance & Theme via the labeled Settings menu
     await page.getByTestId('settings-menu-appearance').click();
 
-    // Switch theme to Dark -> data-theme="obsidian"
     await page.getByRole('radio', { name: /^Dark$/i }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'obsidian');
 
-    // Open Theme Studio and apply a custom palette -> data-theme="custom"
     await page.getByTestId('open-theme-customizer-btn').click();
     await page.getByLabel('Hex color code').fill('#0B132B');
     await page.getByTestId('apply-custom-theme-btn').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'custom');
 
-    // Toggle High Contrast switch -> data-contrast="high"
     const highContrastSwitch = page.getByRole('switch', {
       name: /High Contrast/i,
     });
     await highContrastSwitch.click();
     await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
 
-    // Toggle Colorblind-Safe (Blue/Orange) switch -> data-palette="blue_orange"
     const paletteSwitch = page.getByRole('switch', {
       name: /Colorblind-Safe \(Blue\/Orange\)/i,
     });
@@ -189,7 +183,6 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts?.ready);
 
-    // Tab until an interactive element receives focus
     let focusInfo: {
       tag: string;
       matchesFocusVisible: boolean;
@@ -224,7 +217,7 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     expect(focusInfo!.outlineWidthPx).toBeGreaterThanOrEqual(2);
   });
 
-  test('mobile bottom dock buttons satisfy >=48px coarse touch target hit box', async ({
+  test('mobile bottom dock links satisfy >=48px coarse touch target hit box', async ({
     page,
   }, testInfo) => {
     test.skip(
@@ -236,18 +229,18 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts?.ready);
 
-    const track = page.getByTestId('glass-dock-track-bottom');
+    const track = page.getByTestId('mobile-nav-track');
     await expect(track).toBeVisible();
 
-    const targets = await track.locator('button').evaluateAll((buttons) =>
-      buttons.map((btn) => {
-        const rect = btn.getBoundingClientRect();
-        const afterStyle = window.getComputedStyle(btn, '::after');
+    const targets = await track.locator('a').evaluateAll((links) =>
+      links.map((link) => {
+        const rect = link.getBoundingClientRect();
+        const afterStyle = window.getComputedStyle(link, '::after');
         const afterWidth = Number.parseFloat(afterStyle.width) || 0;
         const afterHeight = Number.parseFloat(afterStyle.height) || 0;
         return {
-          label: (btn.textContent ?? '').trim(),
-          hasCoarseClass: btn.classList.contains('coarse-hit-target'),
+          label: (link.textContent ?? '').trim(),
+          hasCoarseClass: link.classList.contains('coarse-hit-target'),
           afterContent: afterStyle.content,
           hitWidth: Math.max(rect.width, afterWidth),
           hitHeight: Math.max(rect.height, afterHeight),
@@ -255,23 +248,23 @@ test.describe('Meridian Visual & Layout Baseline Audit', () => {
       }),
     );
 
-    expect(targets.length).toBeGreaterThanOrEqual(4);
+    expect(targets.length).toBe(4);
     for (const target of targets) {
       expect(
         target.hasCoarseClass,
-        `Dock button "${target.label}" missing .coarse-hit-target`,
+        `Dock link "${target.label}" missing .coarse-hit-target`,
       ).toBe(true);
       expect(
         target.afterContent,
-        `Dock button "${target.label}" ::after hit expansion not active under coarse pointer`,
+        `Dock link "${target.label}" ::after hit expansion not active under coarse pointer`,
       ).not.toBe('none');
       expect(
         target.hitWidth,
-        `Dock button "${target.label}" hit width < 48px`,
+        `Dock link "${target.label}" hit width < 48px`,
       ).toBeGreaterThanOrEqual(48);
       expect(
         target.hitHeight,
-        `Dock button "${target.label}" hit height < 48px`,
+        `Dock link "${target.label}" hit height < 48px`,
       ).toBeGreaterThanOrEqual(48);
     }
   });
