@@ -1131,9 +1131,12 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
             return;
           }
           created.wss.handleUpgrade(req, socket, head, (ws) => {
-            (
-              req as IncomingMessage & { meridianUserId?: string | null }
-            ).meridianUserId = auth.user?.id ?? null;
+            const augmented = req as IncomingMessage & {
+              meridianUserId?: string | null;
+              meridianSessionHash?: string | null;
+            };
+            augmented.meridianUserId = auth.user?.id ?? null;
+            augmented.meridianSessionHash = auth.sessionTokenHash ?? null;
             created.wss.emit('connection', ws, req);
           });
         } catch {
@@ -1285,10 +1288,10 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
       path: '/api/auth/logout',
       headers: { Cookie: userCookie },
     });
-    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.status).toBe(204);
     await expect(ws2Closed).resolves.toEqual({
-      code: 4001,
-      reason: 'Session revoked',
+      code: 1008,
+      reason: 'Session expired',
     });
     await userSse2.ended;
     expect(created.realtime.getClientCount()).toBe(1);

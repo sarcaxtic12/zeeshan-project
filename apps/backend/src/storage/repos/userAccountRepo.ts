@@ -4,15 +4,21 @@ import {
   normalizeUsername,
   type ActivityLogEntry,
   type AdminUserSummary,
+  type SessionInfo,
   type UserAccount,
   type UserRole,
   type UserStatus,
 } from '@meridian/shared';
+import {
+  canonicalizeUsername,
+  isReservedUsername,
+} from '../../utils/precis.js';
 import type {
   ListActivityLogsFilters,
   RecordActivityLogInput,
 } from '../../types/container.js';
 import {
+  DEFAULT_USER_ID,
   asNullableNumber,
   asNullableString,
   asNumber,
@@ -21,6 +27,49 @@ import {
   type SqliteDbContext,
 } from '../db.js';
 import { seedUserDefaults } from '../migrations.js';
+
+export interface CreateSessionInput {
+  tokenHash: string;
+  userId: string;
+  expiresAt: string;
+  deviceLabel?: string;
+  browserLabel?: string;
+  ipPrefix?: string | null;
+}
+
+export interface SessionMetaRecord {
+  publicId: string;
+  userId: string;
+  lastReauthAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+}
+
+export interface AccountAuditEntry {
+  id: number;
+  userId: string;
+  action: string;
+  oldValue: string | null;
+  newValue: string | null;
+  ipPrefix: string | null;
+  createdAt: string;
+}
+
+export type ChangeUsernameResult =
+  | { ok: true; user: UserAccount; previousUsername: string }
+  | {
+      ok: false;
+      code:
+        | 'USER_NOT_FOUND'
+        | 'USERNAME_TAKEN'
+        | 'RESERVED_USERNAME'
+        | 'RENAME_COOLDOWN';
+      message: string;
+      nextAllowedAt?: string;
+    };
+
+const RENAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+const QUARANTINE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 const SENSITIVE_META_KEY_REGEX =
   /secret|token|passphrase|password|authorization|cookie/i;
@@ -108,7 +157,9 @@ export class UserAccountRepo {
     username: string,
     opts?: { role?: UserRole; status?: UserStatus },
   ): Promise<UserAccount> {
-    const cleanUsername = normalizeUsername(username);
+    const cleanUsername = normalizeUsername(username).normalize('NFKC');
+    const canonical =
+      canonicalizeUsername(cleanUsername) ?? cleanUsername.toLowerCase();
     const role: UserRole = opts?.role ?? 'user';
     const status: UserStatus = opts?.status ?? 'pending';
     const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
@@ -116,9 +167,9 @@ export class UserAccountRepo {
 
     this.ctx.withTransaction((db) => {
       db.prepare(
-        `INSERT INTO users (id, username, role, status, created_at, last_login_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(id, cleanUsername, role, status, now, now);
+        `INSERT INTO users (id, username, username_canonical, role, status, created_at, last_login_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, cleanUsername, canonical, role, status, now, now);
 
       seedUserDefaults(db, id, now);
     });
@@ -134,13 +185,17 @@ export class UserAccountRepo {
   }
 
   async upsertAdminUser(username: string): Promise<UserAccount> {
-    const cleanUsername = normalizeUsername(username);
+    const cleanUsername = normalizeUsername(username).normalize('NFKC');
+    const canonical =
+      canonicalizeUsername(cleanUsername) ?? cleanUsername.toLowerCase();
     const now = new Date().toISOString();
 
     return this.ctx.withTransaction((db) => {
       const existing = db
-        .prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE')
-        .get(cleanUsername);
+        .prepare(
+          'SELECT * FROM users WHERE username_canonical = ? AND id != ?',
+        )
+        .get(canonical, DEFAULT_USER_ID);
 
       if (existing) {
         const id = asString(existing.id);
@@ -152,14 +207,21 @@ export class UserAccountRepo {
         const updated = db
           .prepare('SELECT * FROM users WHERE id = ?')
           .get(id);
-        return this.mapUserRow(updated ?? { ...existing, role: 'admin', status: 'approved', last_login_at: now });
+        return this.mapUserRow(
+          updated ?? {
+            ...existing,
+            role: 'admin',
+            status: 'approved',
+            last_login_at: now,
+          },
+        );
       }
 
       const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
       db.prepare(
-        `INSERT INTO users (id, username, role, status, created_at, last_login_at)
-         VALUES (?, ?, 'admin', 'approved', ?, ?)`,
-      ).run(id, cleanUsername, now, now);
+        `INSERT INTO users (id, username, username_canonical, role, status, created_at, last_login_at)
+         VALUES (?, ?, ?, 'admin', 'approved', ?, ?)`,
+      ).run(id, cleanUsername, canonical, now, now);
       seedUserDefaults(db, id, now);
 
       return {
@@ -176,12 +238,13 @@ export class UserAccountRepo {
   async syncConfiguredAdmin(
     adminUsername: string,
   ): Promise<UserAccount | null> {
-    const clean = normalizeUsername(adminUsername);
+    const clean = normalizeUsername(adminUsername).normalize('NFKC');
     if (!clean) return null;
+    const canonical = canonicalizeUsername(clean) ?? clean.toLowerCase();
     const db = this.ctx.getDb();
     const existing = db
-      .prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE')
-      .get(clean);
+      .prepare('SELECT * FROM users WHERE username_canonical = ? AND id != ?')
+      .get(canonical, DEFAULT_USER_ID);
     if (!existing) return null;
 
     const id = asString(existing.id);
@@ -194,10 +257,12 @@ export class UserAccountRepo {
 
   async getUserByUsername(username: string): Promise<UserAccount | null> {
     const db = this.ctx.getDb();
-    const cleanUsername = normalizeUsername(username);
+    const cleanUsername = normalizeUsername(username).normalize('NFKC');
+    const canonical =
+      canonicalizeUsername(cleanUsername) ?? cleanUsername.toLowerCase();
     const row = db
-      .prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE')
-      .get(cleanUsername);
+      .prepare('SELECT * FROM users WHERE username_canonical = ? AND id != ?')
+      .get(canonical, DEFAULT_USER_ID);
     return row ? this.mapUserRow(row) : null;
   }
 
@@ -210,8 +275,10 @@ export class UserAccountRepo {
   async countPendingUsers(): Promise<number> {
     const db = this.ctx.getDb();
     const row = db
-      .prepare("SELECT COUNT(*) AS cnt FROM users WHERE status = 'pending'")
-      .get();
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM users WHERE status = 'pending' AND id != ?",
+      )
+      .get(DEFAULT_USER_ID);
     return asNumber(row?.cnt, 0);
   }
 
@@ -225,12 +292,13 @@ export class UserAccountRepo {
          FROM users u
          LEFT JOIN user_sessions s
            ON s.user_id = u.id AND s.expires_at > ?
+         WHERE u.id != ?
          GROUP BY u.id
          ORDER BY
            CASE u.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END ASC,
            u.created_at DESC`,
       )
-      .all(now);
+      .all(now, DEFAULT_USER_ID);
     return rows.map((r) => ({
       ...this.mapUserRow(r),
       activeSessionCount: asNumber(r.active_session_count, 0),
@@ -285,21 +353,39 @@ export class UserAccountRepo {
     );
   }
 
-  async createSession(input: {
-    tokenHash: string;
-    userId: string;
-    expiresAt: string;
-  }): Promise<void> {
+  async createSession(input: CreateSessionInput): Promise<void> {
     const db = this.ctx.getDb();
     const now = new Date().toISOString();
+    const publicId = crypto.randomBytes(12).toString('hex');
+    const deviceLabel = (input.deviceLabel ?? 'Unknown device').slice(0, 80);
+    const browserLabel = (input.browserLabel ?? 'Unknown browser').slice(0, 80);
+    const ipPrefix = input.ipPrefix ?? null;
+
     db.prepare(
-      `INSERT INTO user_sessions (token_hash, user_id, created_at, expires_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO user_sessions (
+         token_hash, public_id, user_id, device_label, browser_label, ip_prefix,
+         created_at, last_active_at, last_reauth_at, expires_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(token_hash) DO UPDATE SET
          user_id = excluded.user_id,
+         device_label = excluded.device_label,
+         browser_label = excluded.browser_label,
+         ip_prefix = excluded.ip_prefix,
          expires_at = excluded.expires_at,
-         last_seen_at = excluded.last_seen_at`,
-    ).run(input.tokenHash, input.userId, now, input.expiresAt, now);
+         last_active_at = excluded.last_active_at,
+         last_reauth_at = excluded.last_reauth_at`,
+    ).run(
+      input.tokenHash,
+      publicId,
+      input.userId,
+      deviceLabel,
+      browserLabel,
+      ipPrefix,
+      now,
+      now,
+      now,
+      input.expiresAt,
+    );
   }
 
   async getSessionUser(tokenHash: string): Promise<UserAccount | null> {
@@ -309,7 +395,7 @@ export class UserAccountRepo {
     const row = db
       .prepare(
         `SELECT u.id, u.username, u.role, u.status, u.created_at, u.last_login_at,
-                s.last_seen_at AS session_last_seen_at
+                s.last_active_at AS session_last_active_at
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.expires_at > ?`,
@@ -318,14 +404,324 @@ export class UserAccountRepo {
     if (!row) {
       return null;
     }
-    const lastSeenRaw = asNullableString(row.session_last_seen_at);
-    const lastSeenMs = lastSeenRaw ? Date.parse(lastSeenRaw) : Number.NaN;
-    if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs >= 5 * 60_000) {
+    const lastActiveRaw = asNullableString(row.session_last_active_at);
+    const lastActiveMs = lastActiveRaw ? Date.parse(lastActiveRaw) : Number.NaN;
+    if (!Number.isFinite(lastActiveMs) || nowMs - lastActiveMs >= 5 * 60_000) {
       db.prepare(
-        'UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?',
+        'UPDATE user_sessions SET last_active_at = ? WHERE token_hash = ?',
       ).run(now, tokenHash);
     }
     return this.mapUserRow(row);
+  }
+
+  async getSessionMeta(tokenHash: string): Promise<SessionMetaRecord | null> {
+    const db = this.ctx.getDb();
+    const now = new Date().toISOString();
+    const row = db
+      .prepare(
+        `SELECT public_id, user_id, last_reauth_at, last_active_at, expires_at
+         FROM user_sessions
+         WHERE token_hash = ? AND expires_at > ?`,
+      )
+      .get(tokenHash, now);
+    if (!row) return null;
+    return {
+      publicId: asString(row.public_id),
+      userId: asString(row.user_id),
+      lastReauthAt: asString(row.last_reauth_at),
+      lastActiveAt: asString(row.last_active_at),
+      expiresAt: asString(row.expires_at),
+    };
+  }
+
+  async touchSessionReauth(tokenHash: string): Promise<string | null> {
+    const db = this.ctx.getDb();
+    const now = new Date().toISOString();
+    const res = db
+      .prepare(
+        'UPDATE user_sessions SET last_reauth_at = ? WHERE token_hash = ? AND expires_at > ?',
+      )
+      .run(now, tokenHash, now);
+    return Number(res.changes ?? 0) > 0 ? now : null;
+  }
+
+  async listUserSessions(
+    userId: string,
+    currentTokenHash: string | null,
+  ): Promise<SessionInfo[]> {
+    const db = this.ctx.getDb();
+    const now = new Date().toISOString();
+    const rows = db
+      .prepare(
+        `SELECT token_hash, public_id, device_label, browser_label, ip_prefix,
+                created_at, last_active_at, expires_at
+         FROM user_sessions
+         WHERE user_id = ? AND expires_at > ?
+         ORDER BY last_active_at DESC, created_at DESC`,
+      )
+      .all(userId, now);
+    return rows.map((r) => ({
+      publicId: asString(r.public_id),
+      isCurrent:
+        currentTokenHash !== null && asString(r.token_hash) === currentTokenHash,
+      deviceLabel: asString(r.device_label, 'Unknown device'),
+      browserLabel: asString(r.browser_label, 'Unknown browser'),
+      ipPrefix: asNullableString(r.ip_prefix),
+      createdAt: asString(r.created_at),
+      lastActiveAt: asString(r.last_active_at),
+      expiresAt: asString(r.expires_at),
+    }));
+  }
+
+  async revokeSessionByPublicId(
+    userId: string,
+    publicId: string,
+  ): Promise<{ revoked: boolean; tokenHash: string | null }> {
+    return this.ctx.withTransaction((db) => {
+      const row = db
+        .prepare(
+          'SELECT token_hash FROM user_sessions WHERE user_id = ? AND public_id = ?',
+        )
+        .get(userId, publicId);
+      if (!row) {
+        return { revoked: false, tokenHash: null };
+      }
+      const tokenHash = asString(row.token_hash);
+      db.prepare(
+        'DELETE FROM user_sessions WHERE user_id = ? AND public_id = ?',
+      ).run(userId, publicId);
+      return { revoked: true, tokenHash };
+    });
+  }
+
+  async revokeOtherSessions(
+    userId: string,
+    keepTokenHash: string,
+  ): Promise<{ count: number; revokedTokenHashes: string[] }> {
+    return this.ctx.withTransaction((db) => {
+      const rows = db
+        .prepare(
+          'SELECT token_hash FROM user_sessions WHERE user_id = ? AND token_hash != ?',
+        )
+        .all(userId, keepTokenHash);
+      const revokedTokenHashes = rows.map((r) => asString(r.token_hash));
+      if (revokedTokenHashes.length === 0) {
+        return { count: 0, revokedTokenHashes: [] };
+      }
+      db.prepare(
+        'DELETE FROM user_sessions WHERE user_id = ? AND token_hash != ?',
+      ).run(userId, keepTokenHash);
+      return { count: revokedTokenHashes.length, revokedTokenHashes };
+    });
+  }
+
+  async isUsernameReservedOrQuarantined(
+    canonical: string,
+    nowIso = new Date().toISOString(),
+  ): Promise<{ blocked: boolean; reason?: string }> {
+    if (isReservedUsername(canonical)) {
+      return { blocked: true, reason: 'system_reserved' };
+    }
+    const db = this.ctx.getDb();
+    const row = db
+      .prepare(
+        `SELECT reason, expires_at FROM reserved_usernames WHERE username_canonical = ?`,
+      )
+      .get(canonical);
+    if (!row) {
+      return { blocked: false };
+    }
+    const expiresAt = asNullableString(row.expires_at);
+    if (expiresAt && expiresAt <= nowIso) {
+      return { blocked: false };
+    }
+    return { blocked: true, reason: asString(row.reason, 'system_reserved') };
+  }
+
+  async changeUsername(input: {
+    userId: string;
+    newDisplay: string;
+    newCanonical: string;
+    ipPrefix: string | null;
+    now?: Date;
+  }): Promise<ChangeUsernameResult> {
+    const nowDate = input.now ?? new Date();
+    const nowIso = nowDate.toISOString();
+
+    return this.ctx.withTransaction((db) => {
+      const existing = db
+        .prepare('SELECT * FROM users WHERE id = ? AND id != ?')
+        .get(input.userId, DEFAULT_USER_ID);
+      if (!existing) {
+        return {
+          ok: false,
+          code: 'USER_NOT_FOUND',
+          message: 'Account not found.',
+        };
+      }
+
+      const oldUsername = asString(existing.username);
+      const oldCanonical = asString(existing.username_canonical);
+
+      // 30-day rename cooldown (unless only changing display casing of the same canonical handle)
+      const lastChangedRaw = asNullableString(existing.username_changed_at);
+      if (lastChangedRaw && oldCanonical !== input.newCanonical) {
+        const lastChangedMs = Date.parse(lastChangedRaw);
+        if (
+          Number.isFinite(lastChangedMs) &&
+          nowDate.getTime() - lastChangedMs < RENAME_COOLDOWN_MS
+        ) {
+          const nextAllowedAt = new Date(
+            lastChangedMs + RENAME_COOLDOWN_MS,
+          ).toISOString();
+          return {
+            ok: false,
+            code: 'RENAME_COOLDOWN',
+            message: 'Usernames can only be changed once every 30 days.',
+            nextAllowedAt,
+          };
+        }
+      }
+
+      if (oldCanonical !== input.newCanonical) {
+        if (isReservedUsername(input.newCanonical)) {
+          return {
+            ok: false,
+            code: 'RESERVED_USERNAME',
+            message: 'That username is reserved and cannot be used.',
+          };
+        }
+
+        const reservedRow = db
+          .prepare(
+            'SELECT reason, expires_at FROM reserved_usernames WHERE username_canonical = ?',
+          )
+          .get(input.newCanonical);
+        if (reservedRow) {
+          const expiresAt = asNullableString(reservedRow.expires_at);
+          if (!expiresAt || expiresAt > nowIso) {
+            return {
+              ok: false,
+              code: 'RESERVED_USERNAME',
+              message:
+                'That username is reserved or currently quarantined and cannot be claimed.',
+            };
+          }
+        }
+
+        const collision = db
+          .prepare(
+            'SELECT id FROM users WHERE username_canonical = ? AND id != ?',
+          )
+          .get(input.newCanonical, input.userId);
+        if (collision) {
+          return {
+            ok: false,
+            code: 'USERNAME_TAKEN',
+            message: 'That username is already taken.',
+          };
+        }
+
+        // Quarantine prior handle for 90 days
+        const quarantineExpires = new Date(
+          nowDate.getTime() + QUARANTINE_TTL_MS,
+        ).toISOString();
+        db.prepare(
+          `INSERT INTO reserved_usernames (
+             username_canonical, reason, previous_user_id, expires_at, created_at
+           ) VALUES (?, 'prior_username_quarantine', ?, ?, ?)
+           ON CONFLICT(username_canonical) DO UPDATE SET
+             reason = 'prior_username_quarantine',
+             previous_user_id = excluded.previous_user_id,
+             expires_at = excluded.expires_at,
+             created_at = excluded.created_at`,
+        ).run(oldCanonical, input.userId, quarantineExpires, nowIso);
+      }
+
+      db.prepare(
+        `UPDATE users
+         SET username = ?, username_canonical = ?, username_changed_at = ?
+         WHERE id = ?`,
+      ).run(input.newDisplay, input.newCanonical, nowIso, input.userId);
+
+      db.prepare(
+        `INSERT INTO account_audit_log (
+           user_id, action, old_value, new_value, ip_prefix, created_at
+         ) VALUES (?, 'username_changed', ?, ?, ?, ?)`,
+      ).run(input.userId, oldUsername, input.newDisplay, input.ipPrefix, nowIso);
+
+      const updated = db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(input.userId);
+      return {
+        ok: true,
+        user: this.mapUserRow(updated ?? existing),
+        previousUsername: oldUsername,
+      };
+    });
+  }
+
+  async deleteUserSelfService(
+    userId: string,
+    ipPrefix: string | null,
+  ): Promise<{ deleted: boolean; username: string | null }> {
+    if (userId === DEFAULT_USER_ID) {
+      return { deleted: false, username: null };
+    }
+    const result = this.ctx.withTransaction((db) => {
+      const existing = db
+        .prepare('SELECT username FROM users WHERE id = ?')
+        .get(userId);
+      if (!existing) {
+        return { deleted: false, username: null };
+      }
+      const username = asString(existing.username);
+      const nowIso = new Date().toISOString();
+
+      db.prepare(
+        `INSERT INTO account_audit_log (
+           user_id, action, old_value, new_value, ip_prefix, created_at
+         ) VALUES (?, 'account_deleted', ?, NULL, ?, ?)`,
+      ).run(userId, username, ipPrefix, nowIso);
+
+      // Relies on ON DELETE CASCADE across user_sessions, app_settings, watchlist,
+      // portfolio_positions, custom_watch_topics, alert_rules, alert_events
+      const res = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+      return { deleted: Number(res.changes ?? 0) > 0, username };
+    });
+
+    if (result.deleted) {
+      const db = this.ctx.getDb();
+      const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+      if (fkViolations.length > 0) {
+        throw new Error(
+          `FATAL: foreign_key_check failed after account delete (${fkViolations.length} violations)`,
+        );
+      }
+    }
+    return result;
+  }
+
+  async listAccountAuditLogs(userId: string): Promise<AccountAuditEntry[]> {
+    const db = this.ctx.getDb();
+    const rows = db
+      .prepare(
+        `SELECT id, user_id, action, old_value, new_value, ip_prefix, created_at
+         FROM account_audit_log
+         WHERE user_id = ?
+         ORDER BY id DESC
+         LIMIT 100`,
+      )
+      .all(userId);
+    return rows.map((r) => ({
+      id: asNumber(r.id),
+      userId: asString(r.user_id),
+      action: asString(r.action),
+      oldValue: asNullableString(r.old_value),
+      newValue: asNullableString(r.new_value),
+      ipPrefix: asNullableString(r.ip_prefix),
+      createdAt: asString(r.created_at),
+    }));
   }
 
   async deleteSession(tokenHash: string): Promise<void> {

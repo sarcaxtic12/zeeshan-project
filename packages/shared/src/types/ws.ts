@@ -107,6 +107,11 @@ export type WsServerMessage =
       data: FeedCircuitStatus[];
     }
   | {
+      type: 'session_revoked';
+      timestamp: string;
+      reason: string;
+    }
+  | {
       type: 'heartbeat';
       timestamp: string;
     };

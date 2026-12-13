@@ -13,7 +13,11 @@ import {
 import { isOriginAllowed } from './securityMiddleware.js';
 
 export type WebSocketUpgradeAuthResult =
-  | { allowed: true; user: UserAccount | null }
+  | {
+      allowed: true;
+      user: UserAccount | null;
+      sessionTokenHash: string | null;
+    }
   | {
       allowed: false;
       statusCode: 401 | 403;
@@ -75,34 +79,59 @@ export async function authorizeWebSocketUpgrade(
         : '';
   const rawToken = cookieToken || headerToken || '';
 
-  let user: UserAccount | null = null;
   if (rawToken) {
-    user = await storage.getSessionUser(hashSessionToken(rawToken));
-  }
+    const tokenHash = hashSessionToken(rawToken);
+    const user = await storage.getSessionUser(tokenHash);
+    if (!user) {
+      void storage
+        .recordActivityLog({
+          eventType: 'access_blocked',
+          userId: null,
+          username: null,
+          ip: getRequestClientIp(req),
+          route: 'WS /ws',
+          statusCode: 401,
+          metadata: {
+            reason: 'AUTH_REQUIRED',
+            sessionExpired: true,
+            accessContext: origin.accessContext,
+          },
+        })
+        .catch(() => undefined);
+      return {
+        allowed: false,
+        statusCode: 401,
+        reason: 'Session expired',
+        code: 'AUTH_REQUIRED',
+      };
+    }
 
-  if (user && user.status !== 'approved') {
-    const code =
-      user.status === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_PENDING';
-    void storage
-      .recordActivityLog({
-        eventType: 'access_blocked',
-        userId: user.id,
-        username: user.username,
-        ip: getRequestClientIp(req),
-        route: 'WS /ws',
+    if (user.status !== 'approved') {
+      const code =
+        user.status === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_PENDING';
+      void storage
+        .recordActivityLog({
+          eventType: 'access_blocked',
+          userId: user.id,
+          username: user.username,
+          ip: getRequestClientIp(req),
+          route: 'WS /ws',
+          statusCode: 403,
+          metadata: { reason: code, status: user.status },
+        })
+        .catch(() => undefined);
+      return {
+        allowed: false,
         statusCode: 403,
-        metadata: { reason: code, status: user.status },
-      })
-      .catch(() => undefined);
-    return {
-      allowed: false,
-      statusCode: 403,
-      reason: 'Forbidden',
-      code,
-    };
+        reason: 'Forbidden',
+        code,
+      };
+    }
+
+    return { allowed: true, user, sessionTokenHash: tokenHash };
   }
 
-  if (origin.accessContext === 'remote' && !user) {
+  if (origin.accessContext === 'remote') {
     void storage
       .recordActivityLog({
         eventType: 'access_blocked',
@@ -125,5 +154,5 @@ export async function authorizeWebSocketUpgrade(
     };
   }
 
-  return { allowed: true, user };
+  return { allowed: true, user: null, sessionTokenHash: null };
 }

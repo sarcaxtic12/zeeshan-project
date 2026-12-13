@@ -1,4 +1,5 @@
 import type {
+  AccountExportV1,
   ActivityLogEntry,
   AdminUserSummary,
   AlertEvent,
@@ -223,9 +224,40 @@ export class SqliteStorage implements StorageAdapter {
   deleteUserSessions = (userId: string) => this.users.deleteUserSessions(userId);
   deleteUserAndData = (userId: string) => this.users.deleteUserAndData(userId);
   touchUserLastLogin = (userId: string) => this.users.touchUserLastLogin(userId);
-  createSession = (input: { tokenHash: string; userId: string; expiresAt: string }) =>
-    this.users.createSession(input);
+  createSession = (input: {
+    tokenHash: string;
+    userId: string;
+    expiresAt: string;
+    deviceLabel?: string;
+    browserLabel?: string;
+    ipPrefix?: string | null;
+  }) => this.users.createSession(input);
   getSessionUser = (tokenHash: string) => this.users.getSessionUser(tokenHash);
+  getSessionMeta = (tokenHash: string) => this.users.getSessionMeta(tokenHash);
+  touchSessionReauth = (tokenHash: string) =>
+    this.users.touchSessionReauth(tokenHash);
+  listUserSessions = (userId: string, currentTokenHash: string | null) =>
+    this.users.listUserSessions(userId, currentTokenHash);
+  revokeSessionByPublicId = (userId: string, publicId: string) =>
+    this.users.revokeSessionByPublicId(userId, publicId);
+  revokeOtherSessions = (userId: string, keepTokenHash: string) =>
+    this.users.revokeOtherSessions(userId, keepTokenHash);
+  isUsernameReservedOrQuarantined = (canonical: string, nowIso?: string) =>
+    this.users.isUsernameReservedOrQuarantined(canonical, nowIso);
+  changeUsername = (input: {
+    userId: string;
+    newDisplay: string;
+    newCanonical: string;
+    ipPrefix: string | null;
+    now?: Date;
+  }) => this.users.changeUsername(input);
+  deleteUserSelfService = (userId: string, ipPrefix: string | null) =>
+    this.users.deleteUserSelfService(userId, ipPrefix);
+  importAccountData = (
+    userId: string,
+    payload: AccountExportV1,
+    dryRun: boolean,
+  ) => this.ownerState.importAccountData(userId, payload, dryRun);
   deleteSession = (tokenHash: string) => this.users.deleteSession(tokenHash);
   deleteExpiredSessions = () => this.users.deleteExpiredSessions();
   recordActivityLog = (entry: RecordActivityLogInput) =>

@@ -317,8 +317,8 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
       path: '/api/auth/logout',
       headers: { Cookie: cookiePair },
     });
-    expect(logout.status).toBe(200);
-    expect(logout.body).toEqual({ authenticated: false, user: null });
+    expect(logout.status).toBe(204);
+    expect(logout.headers['clear-site-data']).toBe('"cache", "cookies"');
     expect(getSetCookieHeader(logout.headers)).toContain('Max-Age=0');
 
     // SQLite session row is gone
@@ -723,8 +723,9 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
         },
       },
     );
-    expect(proxyLogout.status).toBe(200);
+    expect(proxyLogout.status).toBe(204);
     expect(proxyLogout.headers['cache-control']).toBe('no-store');
+    expect(proxyLogout.headers['clear-site-data']).toBe('"cache", "cookies"');
     const proxyLogoutHeader = getSetCookieHeader(proxyLogout.headers);
     expect(proxyLogoutHeader).toContain('Max-Age=0');
     expect(proxyLogoutHeader).toContain('; Secure');

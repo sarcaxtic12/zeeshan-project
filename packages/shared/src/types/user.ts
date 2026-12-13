@@ -61,7 +61,13 @@ export type ActivityEventType =
   | 'portfolio_mutation'
   | 'watchlist_mutation'
   | 'settings_mutation'
-  | 'alert_mutation';
+  | 'alert_mutation'
+  | 'username_changed'
+  | 'session_revoked'
+  | 'sessions_revoked_others'
+  | 'account_exported'
+  | 'account_imported'
+  | 'reauth_success';
 
 export interface ActivityLogEntry {
   id: number;
@@ -112,6 +118,8 @@ export type InformationDensity = 'compact' | 'comfortable' | 'spacious';
 export type GlassQualityTier = 'auto' | 'ultra' | 'balanced' | 'reduced';
 
 export type CurrencyCode = 'USD' | 'CAD';
+
+export type AlertMinTier = 'confirmed' | 'corroborated' | 'single_source' | 'off';
 
 export type FeedCircuitState = 'CLOSED' | 'HALF_OPEN' | 'OPEN';
 
@@ -170,6 +178,7 @@ export interface AppSettings {
   showMovingAverages: boolean;
   showDrawdowns: boolean;
   showCatalystMarkers: boolean;
+  alertMinTier?: AlertMinTier;
   quietHoursEnabled: boolean;
   quietHoursStartEt: string; // 'HH:MM', e.g., '23:00'
   quietHoursEndEt: string; // 'HH:MM', e.g., '07:00'

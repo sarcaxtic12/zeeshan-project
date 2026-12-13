@@ -9,6 +9,7 @@ import {
   APP_VERSION,
   getReleaseInfo,
 } from '@meridian/shared';
+import { createAccountRouter } from '../routes/account.js';
 import { createAdminRouter } from '../routes/admin.js';
 import {
   createApprovalGateMiddleware,
@@ -107,6 +108,10 @@ export function mountRoutes(app: Express, wired: WiredServices): void {
   app.use(
     '/api/auth',
     createAuthRouter({ storage, config: cfg, realtimeHub: realtime }),
+  );
+  app.use(
+    '/api',
+    createAccountRouter({ storage, config: cfg, realtimeHub: realtime }),
   );
   app.use(
     '/api/admin',

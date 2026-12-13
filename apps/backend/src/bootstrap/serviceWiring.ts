@@ -136,7 +136,7 @@ export async function wireServices(
 
   const cache = options.cache ?? createCache(cfg);
   const wss = options.wss ?? createWebSocketServer();
-  const realtime = createRealtimeHub(wss, cache);
+  const realtime = createRealtimeHub(wss, cache, { storage });
   const feedTracker = createFeedFreshnessTracker();
 
   const marketAdapter =

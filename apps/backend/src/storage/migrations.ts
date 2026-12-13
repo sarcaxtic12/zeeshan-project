@@ -14,6 +14,10 @@ import {
   asString,
   type SqliteDbContext,
 } from './db.js';
+import {
+  RESERVED_USERNAMES,
+  canonicalizeUsername,
+} from '../utils/precis.js';
 
   function tableHasColumn(
     db: DatabaseSync,
@@ -48,7 +52,7 @@ import {
   export function runMigrations(ctx: SqliteDbContext): void {
   const db = ctx.getDb();
   const schemaVersion = getUserVersion(db);
-    if (schemaVersion >= 4) {
+    if (schemaVersion >= 5) {
       seedInitialDefaults(ctx);
     return;
     }
@@ -802,6 +806,381 @@ import {
       }
     }
 
+    if (schemaVersion < 5) {
+      if (ctx.sqlitePath !== ':memory:' && schemaVersion > 0) {
+        const backupDir = path.join(path.dirname(ctx.sqlitePath), 'backups');
+        fs.mkdirSync(backupDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const backupFile = path
+          .join(backupDir, `meridian-pre-v5-${stamp}.db`)
+          .replace(/'/g, "''");
+        db.exec(`VACUUM INTO '${backupFile}'`);
+      }
+
+      // SQLite requires PRAGMA foreign_keys = OFF outside the transaction for 12-step rebuilds
+      db.exec('PRAGMA foreign_keys = OFF;');
+      try {
+        ctx.withTransaction((txDb) => {
+          const nowIso = new Date().toISOString();
+
+          // 0. Ensure sentinel 'default' user exists so LAN-owner rows satisfy FK constraints
+          txDb
+            .prepare(
+              `INSERT OR IGNORE INTO users (id, username, role, status, created_at, last_login_at)
+               VALUES (?, 'local-owner', 'admin', 'approved', ?, ?)`,
+            )
+            .run(DEFAULT_USER_ID, nowIso, nowIso);
+
+          // 1. Rebuild users with RFC 8265 PRECIS username_canonical & 30-day rename cooldown
+          txDb.exec(`
+            CREATE TABLE users_v5 (
+              id TEXT PRIMARY KEY,
+              username TEXT NOT NULL,
+              username_canonical TEXT NOT NULL UNIQUE,
+              role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+              status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('approved', 'pending', 'suspended')),
+              username_changed_at TEXT,
+              created_at TEXT NOT NULL,
+              last_login_at TEXT NOT NULL
+            );
+          `);
+          const existingUsers = txDb
+            .prepare(
+              'SELECT id, username, role, status, created_at, last_login_at FROM users ORDER BY created_at ASC',
+            )
+            .all();
+          const seenCanonical = new Set<string>();
+          const insertUserV5 = txDb.prepare(`
+            INSERT INTO users_v5 (
+              id, username, username_canonical, role, status, username_changed_at, created_at, last_login_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+          `);
+          for (const row of existingUsers) {
+            const id = asString(row.id);
+            const rawUsername = asString(row.username).trim() || id;
+            let canonical =
+              canonicalizeUsername(rawUsername) ??
+              rawUsername.normalize('NFKC').trim().toLowerCase();
+            if (seenCanonical.has(canonical)) {
+              canonical = `${canonical}_${id.slice(-4).toLowerCase()}`;
+            }
+            seenCanonical.add(canonical);
+            const role = asString(row.role, 'user') === 'admin' ? 'admin' : 'user';
+            const rawStatus = asString(row.status, 'approved');
+            const status =
+              rawStatus === 'pending' || rawStatus === 'suspended'
+                ? rawStatus
+                : 'approved';
+            insertUserV5.run(
+              id,
+              rawUsername,
+              canonical,
+              role,
+              status,
+              asString(row.created_at, nowIso),
+              asString(row.last_login_at, nowIso),
+            );
+          }
+          txDb.exec(`
+            DROP TABLE users;
+            ALTER TABLE users_v5 RENAME TO users;
+            CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
+          `);
+
+          // 2. Reserved & quarantined usernames (AC-03)
+          txDb.exec(`
+            CREATE TABLE IF NOT EXISTS reserved_usernames (
+              username_canonical TEXT PRIMARY KEY,
+              reason TEXT NOT NULL CHECK (reason IN ('system_reserved', 'prior_username_quarantine')),
+              previous_user_id TEXT,
+              expires_at TEXT,
+              created_at TEXT NOT NULL
+            );
+          `);
+          const insertReserved = txDb.prepare(`
+            INSERT OR IGNORE INTO reserved_usernames (
+              username_canonical, reason, previous_user_id, expires_at, created_at
+            ) VALUES (?, 'system_reserved', NULL, NULL, ?)
+          `);
+          for (const reserved of RESERVED_USERNAMES) {
+            insertReserved.run(reserved, nowIso);
+          }
+
+          // 3. Immutable account audit log (AC-03 / AC-08)
+          txDb.exec(`
+            CREATE TABLE IF NOT EXISTS account_audit_log (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id TEXT NOT NULL,
+              action TEXT NOT NULL,
+              old_value TEXT,
+              new_value TEXT,
+              ip_prefix TEXT,
+              created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_account_audit_user
+              ON account_audit_log(user_id, created_at DESC);
+          `);
+
+          // 4. Rebuild user_sessions with opaque public_id, device/browser metadata, ip_prefix, last_reauth_at (AC-05)
+          const sessionLastCol = tableHasColumn(txDb, 'user_sessions', 'last_active_at')
+            ? 'last_active_at'
+            : 'last_seen_at';
+          txDb.exec(`
+            CREATE TABLE user_sessions_v5 (
+              token_hash TEXT PRIMARY KEY,
+              public_id TEXT NOT NULL UNIQUE,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              device_label TEXT NOT NULL DEFAULT 'Unknown device',
+              browser_label TEXT NOT NULL DEFAULT 'Unknown browser',
+              ip_prefix TEXT,
+              created_at TEXT NOT NULL,
+              last_active_at TEXT NOT NULL,
+              last_reauth_at TEXT NOT NULL,
+              expires_at TEXT NOT NULL
+            );
+            INSERT INTO user_sessions_v5 (
+              token_hash, public_id, user_id, device_label, browser_label, ip_prefix,
+              created_at, last_active_at, last_reauth_at, expires_at
+            )
+            SELECT
+              token_hash,
+              lower(hex(randomblob(12))),
+              user_id,
+              'Unknown device',
+              'Unknown browser',
+              NULL,
+              created_at,
+              COALESCE(${sessionLastCol}, created_at),
+              created_at,
+              expires_at
+            FROM user_sessions
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE user_sessions;
+            ALTER TABLE user_sessions_v5 RENAME TO user_sessions;
+            CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+            CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at);
+          `);
+
+          // 5. Rebuild app_settings: ON DELETE CASCADE + alert_min_tier + drop Discord columns
+          const hasAlertMinTier = tableHasColumn(txDb, 'app_settings', 'alert_min_tier');
+          const alertMinTierExpr = hasAlertMinTier
+            ? "CASE WHEN alert_min_tier IN ('confirmed','corroborated','single_source','off') THEN alert_min_tier ELSE 'corroborated' END"
+            : "'corroborated'";
+          txDb.exec(`
+            CREATE TABLE app_settings_v5 (
+              user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+              theme TEXT NOT NULL DEFAULT 'daylight',
+              custom_theme_json TEXT DEFAULT NULL,
+              glass_quality TEXT NOT NULL DEFAULT 'reduced',
+              contrast_level TEXT NOT NULL DEFAULT 'standard',
+              colorblind_palette TEXT NOT NULL DEFAULT 'default',
+              density TEXT NOT NULL DEFAULT 'comfortable',
+              reduced_motion_override INTEGER NOT NULL DEFAULT 0,
+              always_black_system_bars INTEGER NOT NULL DEFAULT 0,
+              overview_bubble_count INTEGER NOT NULL DEFAULT 8,
+              overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]',
+              homepage_layout_json TEXT NOT NULL DEFAULT '{}',
+              primary_currency TEXT NOT NULL DEFAULT 'CAD',
+              default_chart_range TEXT NOT NULL DEFAULT '1Y',
+              show_moving_averages INTEGER NOT NULL DEFAULT 1,
+              show_drawdowns INTEGER NOT NULL DEFAULT 0,
+              show_catalyst_markers INTEGER NOT NULL DEFAULT 1,
+              alert_min_tier TEXT NOT NULL DEFAULT 'corroborated'
+                CHECK (alert_min_tier IN ('confirmed', 'corroborated', 'single_source', 'off')),
+              quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+              quiet_hours_start_et TEXT NOT NULL DEFAULT '23:00',
+              quiet_hours_end_et TEXT NOT NULL DEFAULT '07:00',
+              quiet_hours_allow_critical INTEGER NOT NULL DEFAULT 1,
+              anomaly_pct_threshold REAL NOT NULL DEFAULT 2.5,
+              anomaly_rel_vol_threshold REAL NOT NULL DEFAULT 3.0,
+              updated_at TEXT NOT NULL
+            );
+            INSERT INTO app_settings_v5 (
+              user_id, theme, custom_theme_json, glass_quality, contrast_level, colorblind_palette,
+              density, reduced_motion_override, always_black_system_bars,
+              overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+              primary_currency, default_chart_range,
+              show_moving_averages, show_drawdowns, show_catalyst_markers,
+              alert_min_tier, quiet_hours_enabled,
+              quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+              anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+            )
+            SELECT
+              user_id, theme, custom_theme_json, glass_quality, contrast_level, colorblind_palette,
+              density, reduced_motion_override, always_black_system_bars,
+              overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+              primary_currency, default_chart_range,
+              show_moving_averages, show_drawdowns, show_catalyst_markers,
+              ${alertMinTierExpr}, quiet_hours_enabled,
+              quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+              anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+            FROM app_settings
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE app_settings;
+            ALTER TABLE app_settings_v5 RENAME TO app_settings;
+          `);
+
+          // 6. Rebuild watchlist, portfolio_positions, custom_watch_topics, alert_rules, alert_events
+          //    with explicit REFERENCES users(id) ON DELETE CASCADE and drop legacy Discord columns
+          txDb.exec(`
+            CREATE TABLE watchlist_v5 (
+              user_id TEXT NOT NULL DEFAULT 'default' REFERENCES users(id) ON DELETE CASCADE,
+              symbol TEXT NOT NULL,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              notes TEXT,
+              is_custom INTEGER NOT NULL DEFAULT 0,
+              alert_sensitivity TEXT NOT NULL DEFAULT 'normal',
+              added_at TEXT NOT NULL,
+              PRIMARY KEY (user_id, symbol)
+            );
+            INSERT INTO watchlist_v5 (user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+            SELECT user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at
+            FROM watchlist
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE watchlist;
+            ALTER TABLE watchlist_v5 RENAME TO watchlist;
+
+            CREATE TABLE portfolio_positions_v5 (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'default' REFERENCES users(id) ON DELETE CASCADE,
+              symbol TEXT NOT NULL,
+              shares REAL NOT NULL CHECK (shares >= 0),
+              avg_cost REAL NOT NULL CHECK (avg_cost >= 0),
+              cost_currency TEXT NOT NULL DEFAULT 'USD',
+              notes TEXT,
+              updated_at TEXT NOT NULL,
+              UNIQUE (user_id, symbol)
+            );
+            INSERT INTO portfolio_positions_v5 (id, user_id, symbol, shares, avg_cost, cost_currency, notes, updated_at)
+            SELECT id, user_id, symbol, shares, avg_cost, cost_currency, notes, updated_at
+            FROM portfolio_positions
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE portfolio_positions;
+            ALTER TABLE portfolio_positions_v5 RENAME TO portfolio_positions;
+            CREATE INDEX IF NOT EXISTS idx_portfolio_positions_user_id ON portfolio_positions(user_id);
+
+            CREATE TABLE custom_watch_topics_v5 (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'default' REFERENCES users(id) ON DELETE CASCADE,
+              query TEXT NOT NULL,
+              linked_tickers TEXT NOT NULL DEFAULT '[]',
+              severity_boost INTEGER NOT NULL DEFAULT 20,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL
+            );
+            INSERT INTO custom_watch_topics_v5 (id, user_id, query, linked_tickers, severity_boost, enabled, created_at)
+            SELECT id, user_id, query, linked_tickers, severity_boost, enabled, created_at
+            FROM custom_watch_topics
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE custom_watch_topics;
+            ALTER TABLE custom_watch_topics_v5 RENAME TO custom_watch_topics;
+            CREATE INDEX IF NOT EXISTS idx_custom_watch_topics_user ON custom_watch_topics(user_id, created_at DESC);
+
+            CREATE TABLE alert_rules_v5 (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'default' REFERENCES users(id) ON DELETE CASCADE,
+              symbol TEXT NOT NULL,
+              type TEXT NOT NULL,
+              threshold REAL,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL,
+              last_triggered_at TEXT
+            );
+            INSERT INTO alert_rules_v5 (id, user_id, symbol, type, threshold, enabled, created_at, last_triggered_at)
+            SELECT id, user_id, symbol, type, threshold, enabled, created_at, last_triggered_at
+            FROM alert_rules
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE alert_rules;
+            ALTER TABLE alert_rules_v5 RENAME TO alert_rules;
+            CREATE INDEX IF NOT EXISTS idx_alert_rules_user ON alert_rules(user_id, created_at DESC);
+
+            CREATE TABLE alert_events_v5 (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'default' REFERENCES users(id) ON DELETE CASCADE,
+              rule_id TEXT,
+              triage_id TEXT,
+              symbol TEXT NOT NULL,
+              severity TEXT NOT NULL,
+              title TEXT NOT NULL,
+              body TEXT NOT NULL,
+              is_read INTEGER NOT NULL DEFAULT 0,
+              triggered_at TEXT NOT NULL
+            );
+            INSERT INTO alert_events_v5 (id, user_id, rule_id, triage_id, symbol, severity, title, body, is_read, triggered_at)
+            SELECT id, user_id, rule_id, triage_id, symbol, severity, title, body, is_read, triggered_at
+            FROM alert_events
+            WHERE user_id IN (SELECT id FROM users);
+            DROP TABLE alert_events;
+            ALTER TABLE alert_events_v5 RENAME TO alert_events;
+            CREATE INDEX IF NOT EXISTS idx_alert_events_triggered_desc ON alert_events(triggered_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_alert_events_user_triggered ON alert_events(user_id, triggered_at DESC);
+
+            CREATE TABLE news_triage_log_v5 (
+              id TEXT PRIMARY KEY,
+              cluster_key TEXT NOT NULL,
+              article_id TEXT NOT NULL,
+              headline TEXT NOT NULL,
+              source TEXT NOT NULL,
+              url TEXT NOT NULL,
+              analysis_status TEXT NOT NULL DEFAULT 'pending',
+              stage_reached INTEGER NOT NULL,
+              local_score INTEGER NOT NULL,
+              severity TEXT NOT NULL,
+              relevancy_score INTEGER NOT NULL DEFAULT 0,
+              surprise_factor TEXT NOT NULL DEFAULT 'unknown',
+              time_horizon TEXT NOT NULL DEFAULT 'unknown',
+              source_count INTEGER NOT NULL DEFAULT 1,
+              catalyst_type TEXT NOT NULL,
+              impact_direction TEXT NOT NULL,
+              confidence REAL NOT NULL,
+              affected_tickers TEXT NOT NULL DEFAULT '[]',
+              matched_entities TEXT NOT NULL DEFAULT '[]',
+              why_it_matters TEXT,
+              price_context_json TEXT,
+              model_used TEXT,
+              user_feedback TEXT,
+              created_at TEXT NOT NULL
+            );
+            INSERT INTO news_triage_log_v5 (
+              id, cluster_key, article_id, headline, source, url, analysis_status,
+              stage_reached, local_score, severity, relevancy_score, surprise_factor,
+              time_horizon, source_count, catalyst_type, impact_direction, confidence,
+              affected_tickers, matched_entities, why_it_matters, price_context_json,
+              model_used, user_feedback, created_at
+            )
+            SELECT
+              id, cluster_key, article_id, headline, source, url, analysis_status,
+              stage_reached, local_score, severity, relevancy_score, surprise_factor,
+              time_horizon, source_count, catalyst_type, impact_direction, confidence,
+              affected_tickers, matched_entities, why_it_matters, price_context_json,
+              model_used, user_feedback, created_at
+            FROM news_triage_log;
+            DROP TABLE news_triage_log;
+            ALTER TABLE news_triage_log_v5 RENAME TO news_triage_log;
+            CREATE INDEX IF NOT EXISTS idx_triage_severity_created ON news_triage_log(severity, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_triage_cluster_key ON news_triage_log(cluster_key);
+
+            PRAGMA user_version = 5;
+          `);
+        });
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
+
+      const fkAfterV5 = db.prepare('PRAGMA foreign_keys').get() as
+        | { foreign_keys?: unknown }
+        | undefined;
+      if (asNumber(fkAfterV5?.foreign_keys, 0) !== 1) {
+        throw new Error('FATAL: PRAGMA foreign_keys disabled after Migration v5');
+      }
+      const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+      if (fkViolations.length > 0) {
+        throw new Error(
+          `FATAL: Migration v5 foreign_key_check failed with ${fkViolations.length} violation(s)`,
+        );
+      }
+    }
+
     // 7. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
     seedInitialDefaults(ctx);
   }
@@ -1090,10 +1469,10 @@ import {
         overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
         primary_currency, default_chart_range,
         show_moving_averages, show_drawdowns, show_catalyst_markers,
-        quiet_hours_enabled,
+        alert_min_tier, quiet_hours_enabled,
         quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
         anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO NOTHING
     `).run(
       userId,
@@ -1117,6 +1496,7 @@ import {
       DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
       DEFAULT_APP_SETTINGS.showDrawdowns ? 1 : 0,
       DEFAULT_APP_SETTINGS.showCatalystMarkers ? 1 : 0,
+      DEFAULT_APP_SETTINGS.alertMinTier ?? 'corroborated',
       DEFAULT_APP_SETTINGS.quietHoursEnabled ? 1 : 0,
       DEFAULT_APP_SETTINGS.quietHoursStartEt,
       DEFAULT_APP_SETTINGS.quietHoursEndEt,
@@ -1144,6 +1524,13 @@ import {
   export function seedInitialDefaults(ctx: SqliteDbContext): void {
     const now = new Date().toISOString();
     ctx.withTransaction((db) => {
+      // Ensure sentinel 'default' user exists so FK constraints hold for direct-LAN state
+      db.prepare(
+        `INSERT OR IGNORE INTO users (
+           id, username, username_canonical, role, status, created_at, last_login_at
+         ) VALUES (?, 'local-owner', 'local-owner', 'admin', 'approved', ?, ?)`,
+      ).run(DEFAULT_USER_ID, now, now);
+
       // Seed default user_id ('default') app_settings and watchlist if empty
       seedUserDefaults(db, DEFAULT_USER_ID, now);
 

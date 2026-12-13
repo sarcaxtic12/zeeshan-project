@@ -1037,7 +1037,7 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
         user_version?: number;
       };
       inspectDb.close();
-      expect(verRow.user_version).toBe(4);
+      expect(verRow.user_version).toBe(5);
 
       // ARCH-19: Insert a crashed 'pending' triage row and verify createApp reconciles it
       const nowIso = new Date().toISOString();
@@ -1090,21 +1090,21 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
       const closes = await storage.getRecentOhlcvCloses(['NVDA'], 5);
       expect(closes.NVDA).toEqual([125, 126, 127, 128, 129]);
 
-      // ARCH-17: Session last_seen_at write throttle (< 5m does not rewrite)
+      // ARCH-17: Session last_active_at write throttle (< 5m does not rewrite)
       const sess = await createApprovedSession(storage, 'throttleuser', 'user');
       const rawToken = decodeURIComponent(sess.cookie.split('=')[1]!);
       const tokenHash = hashSessionToken(rawToken);
       const rawDb = new DatabaseSync(dbPath);
       const beforeRow = rawDb
-        .prepare('SELECT last_seen_at FROM user_sessions WHERE token_hash = ?')
-        .get(tokenHash) as { last_seen_at: string };
+        .prepare('SELECT last_active_at FROM user_sessions WHERE token_hash = ?')
+        .get(tokenHash) as { last_active_at: string };
       await new Promise((r) => setTimeout(r, 15));
       await storage.getSessionUser(tokenHash);
       const afterRow = rawDb
-        .prepare('SELECT last_seen_at FROM user_sessions WHERE token_hash = ?')
-        .get(tokenHash) as { last_seen_at: string };
+        .prepare('SELECT last_active_at FROM user_sessions WHERE token_hash = ?')
+        .get(tokenHash) as { last_active_at: string };
       rawDb.close();
-      expect(afterRow.last_seen_at).toBe(beforeRow.last_seen_at);
+      expect(afterRow.last_active_at).toBe(beforeRow.last_active_at);
 
       // ARCH-16: Verify WS maxPayload & subscription cap constant
       const created = await createApp({

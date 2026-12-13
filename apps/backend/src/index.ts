@@ -32,9 +32,12 @@ async function main(): Promise<void> {
           return;
         }
         created.wss.handleUpgrade(req, socket, head, (ws) => {
-          (
-            req as IncomingMessage & { meridianUserId?: string | null }
-          ).meridianUserId = auth.user?.id ?? null;
+          const upgradedReq = req as IncomingMessage & {
+            meridianUserId?: string | null;
+            meridianSessionHash?: string | null;
+          };
+          upgradedReq.meridianUserId = auth.user?.id ?? null;
+          upgradedReq.meridianSessionHash = auth.sessionTokenHash ?? null;
           created.wss.emit('connection', ws, req);
         });
       } catch {

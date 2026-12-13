@@ -115,6 +115,15 @@ export function applySecurityMiddleware(app: Express, cfg: AppConfig): void {
     next();
   });
 
+  // AC-05: Opt-in Client Hints for richer browser/device telemetry.
+  app.use((_req, res, next) => {
+    res.setHeader(
+      'Accept-CH',
+      'Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform, Sec-CH-UA-Model',
+    );
+    next();
+  });
+
   app.use(
     cors({
       origin(origin, callback) {

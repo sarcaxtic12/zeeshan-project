@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_APP_SETTINGS,
@@ -5,8 +6,11 @@ import {
   HOMEPAGE_SECTION_IDS,
   normalizeHomepageLayout,
   normalizeTickerSymbol,
+  type AccountExportV1,
+  type AccountImportSummary,
   type AlertEvent,
   type AlertEventSeverity,
+  type AlertMinTier,
   type AlertRule,
   type AlertRuleType,
   type AppSettings,
@@ -124,6 +128,10 @@ export class OwnerStateRepo {
       showMovingAverages: asBool(r.show_moving_averages),
       showDrawdowns: asBool(r.show_drawdowns),
       showCatalystMarkers: asBool(r.show_catalyst_markers),
+      alertMinTier: asString(
+        r.alert_min_tier,
+        DEFAULT_APP_SETTINGS.alertMinTier ?? 'corroborated',
+      ) as AlertMinTier,
       quietHoursEnabled: asBool(r.quiet_hours_enabled),
       quietHoursStartEt: asString(
         r.quiet_hours_start_et,
@@ -272,10 +280,10 @@ export class OwnerStateRepo {
           overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
           primary_currency, default_chart_range,
           show_moving_averages, show_drawdowns, show_catalyst_markers,
-          quiet_hours_enabled,
+          alert_min_tier, quiet_hours_enabled,
           quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
           anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           theme = excluded.theme,
           custom_theme_json = excluded.custom_theme_json,
@@ -293,6 +301,7 @@ export class OwnerStateRepo {
           show_moving_averages = excluded.show_moving_averages,
           show_drawdowns = excluded.show_drawdowns,
           show_catalyst_markers = excluded.show_catalyst_markers,
+          alert_min_tier = excluded.alert_min_tier,
           quiet_hours_enabled = excluded.quiet_hours_enabled,
           quiet_hours_start_et = excluded.quiet_hours_start_et,
           quiet_hours_end_et = excluded.quiet_hours_end_et,
@@ -322,6 +331,7 @@ export class OwnerStateRepo {
         merged.showMovingAverages ? 1 : 0,
         merged.showDrawdowns ? 1 : 0,
         merged.showCatalystMarkers ? 1 : 0,
+        merged.alertMinTier ?? DEFAULT_APP_SETTINGS.alertMinTier ?? 'corroborated',
         merged.quietHoursEnabled ? 1 : 0,
         merged.quietHoursStartEt,
         merged.quietHoursEndEt,
@@ -531,6 +541,7 @@ export class OwnerStateRepo {
         linked_tickers = excluded.linked_tickers,
         severity_boost = excluded.severity_boost,
         enabled = excluded.enabled
+      WHERE custom_watch_topics.user_id = excluded.user_id
     `).run(
       topic.id,
       userId,
@@ -665,6 +676,7 @@ export class OwnerStateRepo {
         threshold = excluded.threshold,
         enabled = excluded.enabled,
         last_triggered_at = COALESCE(excluded.last_triggered_at, alert_rules.last_triggered_at)
+      WHERE alert_rules.user_id = excluded.user_id
     `).run(
       rule.id,
       userId,
@@ -776,6 +788,262 @@ export class OwnerStateRepo {
       userId: asString(r.user_id, DEFAULT_USER_ID),
       rule: this.mapAlertRuleRow(r),
     }));
+  }
+
+  async importAccountData(
+    userId: string,
+    payload: AccountExportV1,
+    dryRun: boolean,
+  ): Promise<AccountImportSummary> {
+    return this.ctx.withTransaction((db) => {
+      const now = new Date().toISOString();
+      const existingWlRows = db
+        .prepare('SELECT symbol FROM watchlist WHERE user_id = ?')
+        .all(userId);
+      const existingWl = new Set(
+        existingWlRows.map((r) => normalizeTickerSymbol(asString(r.symbol))),
+      );
+
+      const existingPosRows = db
+        .prepare('SELECT symbol FROM portfolio_positions WHERE user_id = ?')
+        .all(userId);
+      const existingPos = new Set(
+        existingPosRows.map((r) => normalizeTickerSymbol(asString(r.symbol))),
+      );
+
+      const existingTopicRows = db
+        .prepare('SELECT LOWER(TRIM(query)) AS q FROM custom_watch_topics WHERE user_id = ?')
+        .all(userId);
+      const existingTopics = new Set(existingTopicRows.map((r) => asString(r.q)));
+
+      const existingRuleRows = db
+        .prepare('SELECT symbol, type, threshold FROM alert_rules WHERE user_id = ?')
+        .all(userId);
+      const existingRules = new Set(
+        existingRuleRows.map(
+          (r) =>
+            `${normalizeTickerSymbol(asString(r.symbol))}::${asString(r.type)}::${r.threshold == null ? 'null' : String(r.threshold)}`,
+        ),
+      );
+
+      let addedWatchlist = 0;
+      let updatedWatchlist = 0;
+      const seenImportWl = new Set<string>();
+      for (const item of payload.watchlist) {
+        const sym = normalizeTickerSymbol(item.symbol);
+        if (seenImportWl.has(sym)) continue;
+        seenImportWl.add(sym);
+        if (existingWl.has(sym)) {
+          updatedWatchlist += 1;
+        } else {
+          addedWatchlist += 1;
+        }
+      }
+
+      let addedPositions = 0;
+      let updatedPositions = 0;
+      const seenImportPos = new Set<string>();
+      for (const pos of payload.portfolio) {
+        const sym = normalizeTickerSymbol(pos.symbol);
+        if (seenImportPos.has(sym)) continue;
+        seenImportPos.add(sym);
+        if (existingPos.has(sym)) {
+          updatedPositions += 1;
+        } else {
+          addedPositions += 1;
+        }
+      }
+
+      let addedTopics = 0;
+      const topicsToInsert: CustomWatchTopic[] = [];
+      for (const topic of payload.watchTopics) {
+        const key = topic.query.trim().toLowerCase();
+        if (!key || existingTopics.has(key)) continue;
+        existingTopics.add(key);
+        addedTopics += 1;
+        topicsToInsert.push({
+          id: `imp_topic_${crypto.randomUUID().slice(0, 12)}`,
+          query: topic.query.trim(),
+          linkedTickers: topic.linkedTickers.map((t) => normalizeTickerSymbol(t)),
+          severityBoost: Math.round(topic.severityBoost),
+          enabled: Boolean(topic.enabled),
+          createdAt: topic.createdAt || now,
+        });
+      }
+
+      let addedAlertRules = 0;
+      const rulesToInsert: AlertRule[] = [];
+      for (const rule of payload.alertRules) {
+        const sym = normalizeTickerSymbol(rule.symbol);
+        const key = `${sym}::${rule.type}::${rule.threshold == null ? 'null' : String(rule.threshold)}`;
+        if (existingRules.has(key)) continue;
+        existingRules.add(key);
+        addedAlertRules += 1;
+        rulesToInsert.push({
+          id: `imp_rule_${crypto.randomUUID().slice(0, 12)}`,
+          symbol: sym,
+          type: rule.type,
+          threshold: rule.threshold ?? null,
+          enabled: Boolean(rule.enabled),
+          createdAt: rule.createdAt || now,
+          lastTriggeredAt: rule.lastTriggeredAt ?? null,
+        });
+      }
+
+      if (!dryRun) {
+        const currentSettings = this.getAppSettingsSync(db, userId);
+        const s = payload.settings;
+        db.prepare(`
+          INSERT INTO app_settings (
+            user_id, theme, custom_theme_json, glass_quality, contrast_level, colorblind_palette,
+            density, reduced_motion_override, always_black_system_bars,
+            overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+            primary_currency, default_chart_range,
+            show_moving_averages, show_drawdowns, show_catalyst_markers,
+            alert_min_tier, quiet_hours_enabled,
+            quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+            anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            theme = excluded.theme,
+            custom_theme_json = excluded.custom_theme_json,
+            contrast_level = excluded.contrast_level,
+            colorblind_palette = excluded.colorblind_palette,
+            density = excluded.density,
+            reduced_motion_override = excluded.reduced_motion_override,
+            primary_currency = excluded.primary_currency,
+            default_chart_range = excluded.default_chart_range,
+            alert_min_tier = excluded.alert_min_tier,
+            quiet_hours_enabled = excluded.quiet_hours_enabled,
+            quiet_hours_start_et = excluded.quiet_hours_start_et,
+            quiet_hours_end_et = excluded.quiet_hours_end_et,
+            quiet_hours_allow_critical = excluded.quiet_hours_allow_critical,
+            updated_at = excluded.updated_at
+        `).run(
+          userId,
+          s.theme,
+          s.customTheme ? JSON.stringify(s.customTheme) : null,
+          currentSettings.glassQuality,
+          s.contrastLevel ?? currentSettings.contrastLevel ?? 'standard',
+          s.colorblindPalette ?? currentSettings.colorblindPalette ?? 'default',
+          s.density ?? currentSettings.density ?? 'comfortable',
+          (s.reducedMotionOverride ?? currentSettings.reducedMotionOverride) ? 1 : 0,
+          currentSettings.alwaysBlackSystemBars ? 1 : 0,
+          currentSettings.overviewBubbleCount ?? 8,
+          JSON.stringify(currentSettings.overviewBubbleSymbols ?? []),
+          JSON.stringify(currentSettings.homepageLayout ?? DEFAULT_HOMEPAGE_LAYOUT),
+          s.primaryCurrency,
+          s.defaultChartRange,
+          currentSettings.showMovingAverages ? 1 : 0,
+          currentSettings.showDrawdowns ? 1 : 0,
+          currentSettings.showCatalystMarkers ? 1 : 0,
+          s.alertMinTier ?? currentSettings.alertMinTier ?? 'corroborated',
+          s.quietHoursEnabled ? 1 : 0,
+          s.quietHoursStartEt,
+          s.quietHoursEndEt,
+          s.quietHoursAllowCritical ? 1 : 0,
+          currentSettings.anomalyPctThreshold,
+          currentSettings.anomalyRelVolThreshold,
+          now,
+        );
+
+        const wlStmt = db.prepare(`
+          INSERT INTO watchlist (user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, symbol) DO UPDATE SET
+            sort_order = excluded.sort_order,
+            notes = excluded.notes,
+            is_custom = excluded.is_custom,
+            alert_sensitivity = excluded.alert_sensitivity
+        `);
+        const writtenWl = new Set<string>();
+        for (const item of payload.watchlist) {
+          const sym = normalizeTickerSymbol(item.symbol);
+          if (writtenWl.has(sym)) continue;
+          writtenWl.add(sym);
+          wlStmt.run(
+            userId,
+            sym,
+            item.sortOrder,
+            item.notes ?? null,
+            item.isCustom ? 1 : 0,
+            item.alertSensitivity,
+            item.addedAt || now,
+          );
+        }
+
+        const posStmt = db.prepare(`
+          INSERT INTO portfolio_positions (id, user_id, symbol, shares, avg_cost, cost_currency, notes, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, symbol) DO UPDATE SET
+            shares = excluded.shares,
+            avg_cost = excluded.avg_cost,
+            cost_currency = excluded.cost_currency,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at
+        `);
+        const writtenPos = new Set<string>();
+        for (const pos of payload.portfolio) {
+          const sym = normalizeTickerSymbol(pos.symbol);
+          if (writtenPos.has(sym)) continue;
+          writtenPos.add(sym);
+          posStmt.run(
+            `imp_pos_${crypto.randomUUID().slice(0, 12)}`,
+            userId,
+            sym,
+            Math.max(0, pos.shares),
+            Math.max(0, pos.avgCost),
+            pos.costCurrency === 'CAD' ? 'CAD' : 'USD',
+            pos.notes ?? null,
+            pos.updatedAt || now,
+          );
+        }
+
+        const topicStmt = db.prepare(`
+          INSERT INTO custom_watch_topics (id, user_id, query, linked_tickers, severity_boost, enabled, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const t of topicsToInsert) {
+          topicStmt.run(
+            t.id,
+            userId,
+            t.query,
+            JSON.stringify(t.linkedTickers),
+            t.severityBoost,
+            t.enabled ? 1 : 0,
+            t.createdAt,
+          );
+        }
+
+        const ruleStmt = db.prepare(`
+          INSERT INTO alert_rules (id, user_id, symbol, type, threshold, enabled, created_at, last_triggered_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const r of rulesToInsert) {
+          ruleStmt.run(
+            r.id,
+            userId,
+            r.symbol,
+            r.type,
+            r.threshold ?? null,
+            r.enabled ? 1 : 0,
+            r.createdAt,
+            r.lastTriggeredAt ?? null,
+          );
+        }
+      }
+
+      return {
+        dryRun,
+        addedWatchlist,
+        updatedWatchlist,
+        addedPositions,
+        updatedPositions,
+        addedTopics,
+        addedAlertRules,
+        settingsUpdated: true,
+      };
+    });
   }
 
   // ==========================================================================

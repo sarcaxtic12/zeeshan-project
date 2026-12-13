@@ -39,6 +39,7 @@ export * from './types/uiProps.js';
 export * from './types/calendar.js';
 export * from './types/release.js';
 export * from './types/verification.js';
+export * from './types/account.js';
 
 export * from './math/financial.js';
 export * from './math/marketHours.js';
@@ -302,6 +303,7 @@ export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   showMovingAverages: true,
   showDrawdowns: false,
   showCatalystMarkers: true,
+  alertMinTier: 'corroborated',
   quietHoursEnabled: false,
   quietHoursStartEt: '23:00',
   quietHoursEndEt: '07:00',
