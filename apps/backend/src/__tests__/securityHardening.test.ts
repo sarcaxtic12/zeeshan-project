@@ -1037,7 +1037,7 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
         user_version?: number;
       };
       inspectDb.close();
-      expect(verRow.user_version).toBe(3);
+      expect(verRow.user_version).toBe(4);
 
       // ARCH-19: Insert a crashed 'pending' triage row and verify createApp reconciles it
       const nowIso = new Date().toISOString();

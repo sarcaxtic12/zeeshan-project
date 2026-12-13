@@ -821,6 +821,6 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
       user_version: number;
     };
     checkDb.close();
-    expect(uvRow.user_version).toBe(3);
+    expect(uvRow.user_version).toBe(4);
   });
 });

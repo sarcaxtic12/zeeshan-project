@@ -35,6 +35,13 @@ import {
 import { collectServerHealthMetrics } from '../routes/server.js';
 import { HostHealthService } from '../services/hostHealthService.js';
 import { createOwnerStateService } from '../services/ownerStateService.js';
+import {
+  createVerificationPoller,
+  type VerificationPoller,
+} from '../engine/ingest/poller.js';
+import { seedExposureGraph } from '../engine/market/exposureMapper.js';
+import { SqliteStorage } from '../storage/sqlite.js';
+import type { NewsEngineRepo } from '../storage/repos/newsEngineRepo.js';
 import { createCache, createStorage } from '../storage/index.js';
 import type {
   AppServices,
@@ -113,6 +120,9 @@ export interface WiredServices {
   feedTracker: FeedFreshnessTracker;
   hostHealth: HostHealthService;
   getServerHealth: () => Promise<ServerHealthMetrics>;
+  newsEngineRepo: NewsEngineRepo | null;
+  verificationPoller: VerificationPoller | null;
+  getFeedCircuits: () => import('@meridian/shared').FeedCircuitStatus[];
 }
 
 export async function wireServices(
@@ -359,6 +369,30 @@ export async function wireServices(
 
   const hostHealth = new HostHealthService(cfg.hostHelperSocket);
 
+  const newsEngineRepo =
+    storage instanceof SqliteStorage ? storage.newsEngine : null;
+  let verificationPoller: VerificationPoller | null = null;
+  if (newsEngineRepo) {
+    seedExposureGraph(newsEngineRepo);
+    verificationPoller = createVerificationPoller({
+      repo: newsEngineRepo,
+      secUserAgent: cfg.secUserAgent,
+      finnhubApiKey: cfg.finnhubApiKey,
+      disableLiveNetwork: options.disableLiveNetwork,
+      onFeedHealthChange: (circuits) => {
+        realtime.broadcast({
+          type: 'feed_health',
+          timestamp: new Date().toISOString(),
+          data: circuits,
+        });
+      },
+    });
+    verificationPoller.seedSources();
+  }
+
+  const getFeedCircuits = () =>
+    verificationPoller ? verificationPoller.getCircuits() : [];
+
   const getServerHealth = () =>
     collectServerHealthMetrics({
       config: cfg,
@@ -366,6 +400,7 @@ export async function wireServices(
       ownerState,
       quotaGovernor,
       getFeedFreshness: () => feedTracker.snapshot(),
+      getFeedCircuits,
     });
 
   const services: AppServices = {
@@ -389,5 +424,8 @@ export async function wireServices(
     feedTracker,
     hostHealth,
     getServerHealth,
+    newsEngineRepo,
+    verificationPoller,
+    getFeedCircuits,
   };
 }

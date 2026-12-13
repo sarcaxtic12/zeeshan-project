@@ -27,10 +27,19 @@ import { createSearchRouter } from '../routes/search.js';
 import { createServerRouter } from '../routes/server.js';
 import { createSmartMoneyRouter } from '../routes/smartMoney.js';
 import { createTriageRouter } from '../routes/triage.js';
+import { createVerifyRouter } from '../routes/verify.js';
 import type { WiredServices } from './serviceWiring.js';
 
 export function mountRoutes(app: Express, wired: WiredServices): void {
-  const { services, realtime, feedTracker, hostHealth, getServerHealth } = wired;
+  const {
+    services,
+    realtime,
+    feedTracker,
+    hostHealth,
+    getServerHealth,
+    newsEngineRepo,
+    getFeedCircuits,
+  } = wired;
   const {
     config: cfg,
     storage,
@@ -117,8 +126,21 @@ export function mountRoutes(app: Express, wired: WiredServices): void {
       ownerState,
       quotaGovernor,
       getFeedFreshness: () => feedTracker.snapshot(),
+      getFeedCircuits,
     }),
   );
+  if (newsEngineRepo) {
+    app.use(
+      '/api',
+      createVerifyRouter({
+        repo: newsEngineRepo,
+        storage,
+        getFeedCircuits,
+        embedModel: cfg.embedModel,
+        disableLiveNetwork: cfg.nodeEnv === 'test',
+      }),
+    );
+  }
   app.use('/api/market', createMarketRouter(market));
   app.use('/api/macro', createMacroRouter(market));
   app.use('/api/calendar', createCalendarRouter(calendar));

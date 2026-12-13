@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_APP_SETTINGS,
@@ -46,7 +48,7 @@ import {
   export function runMigrations(ctx: SqliteDbContext): void {
   const db = ctx.getDb();
   const schemaVersion = getUserVersion(db);
-    if (schemaVersion >= 3) {
+    if (schemaVersion >= 4) {
       seedInitialDefaults(ctx);
     return;
     }
@@ -593,6 +595,211 @@ import {
         );
       }
       db.exec('PRAGMA user_version = 3;');
+    }
+
+    if (schemaVersion < 4) {
+      if (ctx.sqlitePath !== ':memory:' && schemaVersion > 0) {
+        const backupDir = path.join(path.dirname(ctx.sqlitePath), 'backups');
+        fs.mkdirSync(backupDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const backupFile = path
+          .join(backupDir, `meridian-pre-v4-${stamp}.db`)
+          .replace(/'/g, "''");
+        db.exec(`VACUUM INTO '${backupFile}'`);
+      }
+
+      ctx.withTransaction((txDb) => {
+        txDb.exec(`
+          CREATE TABLE IF NOT EXISTS feed_sources (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            url TEXT NOT NULL UNIQUE,
+            tier TEXT NOT NULL CHECK (tier IN (
+              'PRIMARY_REGULATORY','ISSUER_WIRE','EDITORIAL_T1',
+              'EDITORIAL_T2','SECONDARY_TRADE','UNVERIFIED_SOCIAL'
+            )),
+            domain TEXT NOT NULL,
+            poll_interval_sec INTEGER NOT NULL DEFAULT 120,
+            etag TEXT,
+            last_modified TEXT,
+            last_polled_at INTEGER,
+            last_success_at INTEGER,
+            circuit_state TEXT NOT NULL DEFAULT 'CLOSED' CHECK (circuit_state IN ('CLOSED','HALF_OPEN','OPEN')),
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            circuit_open_until INTEGER,
+            enabled INTEGER NOT NULL DEFAULT 1
+          );
+
+          CREATE TABLE IF NOT EXISTS robots_cache (
+            origin TEXT PRIMARY KEY,
+            robots_txt TEXT NOT NULL,
+            crawl_delay_ms INTEGER NOT NULL DEFAULT 2000,
+            fetched_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS event_clusters (
+            id TEXT PRIMARY KEY,
+            partition_key TEXT,
+            canonical_title TEXT NOT NULL,
+            first_seen_at INTEGER NOT NULL,
+            last_seen_at INTEGER NOT NULL,
+            wire_anchor_at INTEGER,
+            anchor_embedding BLOB,
+            verification_score REAL NOT NULL DEFAULT 1.0,
+            verification_tier TEXT NOT NULL DEFAULT 'unverified_disputed'
+              CHECK (verification_tier IN ('confirmed','corroborated','single_source','unverified_disputed')),
+            verification_audit_json TEXT NOT NULL,
+            paywall_limited INTEGER NOT NULL DEFAULT 0,
+            synthesis_json TEXT,
+            synthesis_model TEXT,
+            synthesis_generated_at INTEGER,
+            article_count INTEGER NOT NULL DEFAULT 1,
+            independent_source_count INTEGER NOT NULL DEFAULT 1,
+            updated_at INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_event_clusters_recent ON event_clusters(last_seen_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_event_clusters_tier ON event_clusters(verification_tier, last_seen_at DESC);
+
+          CREATE TABLE IF NOT EXISTS articles (
+            id TEXT PRIMARY KEY,
+            canonical_url TEXT NOT NULL UNIQUE,
+            raw_url TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            source_id TEXT REFERENCES feed_sources(id) ON DELETE SET NULL,
+            source_name TEXT NOT NULL,
+            source_tier TEXT NOT NULL CHECK (source_tier IN (
+              'PRIMARY_REGULATORY','ISSUER_WIRE','EDITORIAL_T1',
+              'EDITORIAL_T2','SECONDARY_TRADE','UNVERIFIED_SOCIAL'
+            )),
+            extraction_status TEXT NOT NULL CHECK (extraction_status IN (
+              'FULL_TEXT','PAYWALL_STUB','RSS_ONLY','BLOCKED_ROBOTS','FETCH_ERROR'
+            )),
+            title TEXT NOT NULL,
+            normalized_title TEXT NOT NULL,
+            wire_origin_tag TEXT,
+            excerpt TEXT NOT NULL,
+            verbatim_passage TEXT,
+            content_sha256 TEXT,
+            word_count INTEGER NOT NULL DEFAULT 0,
+            minhash_sig BLOB,
+            embedding BLOB,
+            outbound_links_json TEXT NOT NULL DEFAULT '[]',
+            flags_json TEXT NOT NULL DEFAULT '{}',
+            entities_json TEXT NOT NULL DEFAULT '[]',
+            tickers_json TEXT NOT NULL DEFAULT '[]',
+            cluster_id TEXT REFERENCES event_clusters(id) ON DELETE SET NULL,
+            collapsed_into_article_id TEXT REFERENCES articles(id) ON DELETE SET NULL,
+            published_at INTEGER NOT NULL,
+            ingested_at INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_articles_cluster ON articles(cluster_id, published_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_articles_ingested ON articles(ingested_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_articles_sha256 ON articles(content_sha256);
+
+          CREATE TABLE IF NOT EXISTS provenance_edges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cluster_id TEXT NOT NULL REFERENCES event_clusters(id) ON DELETE CASCADE,
+            from_article_id TEXT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+            to_article_id TEXT REFERENCES articles(id) ON DELETE CASCADE,
+            to_domain TEXT,
+            edge_type TEXT NOT NULL CHECK (edge_type IN (
+              'HYPERLINK_CITE','LEXICAL_ATTRIBUTION','WIRE_SYNDICATION','SOCIAL_ECHO'
+            )),
+            created_at INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_provenance_cluster ON provenance_edges(cluster_id);
+
+          CREATE TABLE IF NOT EXISTS macro_factors (
+            id TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            description TEXT NOT NULL,
+            embedding BLOB,
+            updated_at INTEGER NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS ticker_profiles (
+            symbol TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            exchange TEXT NOT NULL,
+            currency TEXT NOT NULL CHECK (currency IN ('USD','CAD')),
+            asset_type TEXT NOT NULL CHECK (asset_type IN ('EQUITY','ETF','INDEX')),
+            sector TEXT,
+            cik TEXT,
+            is_fx_hedged INTEGER NOT NULL DEFAULT 0,
+            us_weight REAL DEFAULT 0,
+            ca_weight REAL DEFAULT 0,
+            intl_weight REAL DEFAULT 0,
+            em_weight REAL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS exposure_edges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_key TEXT NOT NULL,
+            target_symbol TEXT NOT NULL REFERENCES ticker_profiles(symbol) ON DELETE CASCADE,
+            edge_kind TEXT NOT NULL CHECK (edge_kind IN (
+              'FACTOR_DIRECT','SUPPLY_CHAIN','ETF_LOOKTHROUGH','FX_UNHEDGED'
+            )),
+            weight REAL NOT NULL,
+            direction TEXT NOT NULL DEFAULT 'MIXED' CHECK (direction IN ('POSITIVE','NEGATIVE','MIXED')),
+            rationale TEXT NOT NULL,
+            UNIQUE(source_key, target_symbol, edge_kind)
+          );
+          CREATE INDEX IF NOT EXISTS idx_exposure_target ON exposure_edges(target_symbol);
+          CREATE INDEX IF NOT EXISTS idx_exposure_source ON exposure_edges(source_key);
+
+          CREATE TABLE IF NOT EXISTS cluster_market_impacts (
+            cluster_id TEXT NOT NULL REFERENCES event_clusters(id) ON DELETE CASCADE,
+            symbol TEXT NOT NULL,
+            hop_count INTEGER NOT NULL CHECK (hop_count IN (0, 1, 2)),
+            exposure_score REAL NOT NULL,
+            exposure_path_json TEXT NOT NULL,
+            market_session TEXT NOT NULL,
+            timing_state TEXT NOT NULL,
+            quote_price REAL,
+            quote_currency TEXT,
+            delta_since_wire_pct REAL,
+            intraday_z_score REAL,
+            relative_volume REAL,
+            quote_lag_sec INTEGER,
+            quote_delay_warning INTEGER NOT NULL DEFAULT 0,
+            pead_watch INTEGER NOT NULL DEFAULT 0,
+            evaluated_at INTEGER NOT NULL,
+            PRIMARY KEY (cluster_id, symbol)
+          );
+          CREATE INDEX IF NOT EXISTS idx_cluster_impacts_symbol ON cluster_market_impacts(symbol, evaluated_at DESC);
+
+          CREATE TABLE IF NOT EXISTS active_halts (
+            symbol TEXT PRIMARY KEY,
+            exchange TEXT NOT NULL,
+            reason_code TEXT NOT NULL,
+            halted_at INTEGER NOT NULL,
+            resumed_at INTEGER,
+            source_url TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS api_quota_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider TEXT NOT NULL,
+            window_key TEXT NOT NULL,
+            request_count INTEGER NOT NULL DEFAULT 0,
+            error_429_count INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(provider, window_key)
+          );
+
+          PRAGMA user_version = 4;
+        `);
+      });
+
+      const fkCheck = db.prepare('PRAGMA foreign_keys').get() as
+        | { foreign_keys?: unknown }
+        | undefined;
+      if (asNumber(fkCheck?.foreign_keys, 0) !== 1) {
+        throw new Error('FATAL: PRAGMA foreign_keys disabled after Migration v4');
+      }
     }
 
     // 7. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar

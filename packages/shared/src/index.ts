@@ -38,6 +38,7 @@ export * from './types/ws.js';
 export * from './types/uiProps.js';
 export * from './types/calendar.js';
 export * from './types/release.js';
+export * from './types/verification.js';
 
 export * from './math/financial.js';
 export * from './math/marketHours.js';
