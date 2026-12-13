@@ -1,8 +1,11 @@
 import React from 'react';
 import { LineChart } from 'lucide-react';
 import type { ChartRange } from '@meridian/shared';
-import { GlassSegmentedPill, GlassVessel } from '../../components/glass';
-import { AppPillSwitch } from '../../design-system';
+import {
+  AppPillSegmentedControl,
+  AppPillSwitch,
+  FlatDataCard,
+} from '../../design-system';
 import { useTheme } from '../../hooks/useTheme';
 
 const CHART_RANGES: ChartRange[] = [
@@ -28,7 +31,7 @@ export const SettingsMarketSection: React.FC = () => {
   } = useTheme();
 
   return (
-    <GlassVessel
+    <FlatDataCard
       padding="md"
       header={
         <div className="flex items-center gap-2">
@@ -44,9 +47,8 @@ export const SettingsMarketSection: React.FC = () => {
           <div className="mb-1.5 text-xs font-medium text-primary">
             Primary Currency Display
           </div>
-          <GlassSegmentedPill
+          <AppPillSegmentedControl
             size="sm"
-            mode="segmented"
             ariaLabel="Primary currency display"
             options={[
               { value: 'CAD', label: 'CAD Primary' },
@@ -114,6 +116,6 @@ export const SettingsMarketSection: React.FC = () => {
           label="Show Event Markers"
         />
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

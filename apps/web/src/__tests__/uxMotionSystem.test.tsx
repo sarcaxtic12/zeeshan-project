@@ -2,19 +2,13 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
 import {
-  AppCustomizationSheet,
+  MotionProvider,
   PresenceSurface,
   RouteFocusManager,
-  SlidingPillTrack,
   SurfaceTile,
   resolveDocumentTitle,
   useReducedMotion,
@@ -23,16 +17,30 @@ import {
   uxRadius,
   uxSurface,
 } from '../design-system';
-import { GlassPillDock, type GlassDockItem } from '../components/glass';
+import { AppShell } from '../components/layout/AppShell';
+import { queryClient } from '../lib/queryClient';
 
 function ReducedMotionProbe() {
   const reduced = useReducedMotion();
   return <span data-testid="reduced-probe">{reduced ? 'reduced' : 'normal'}</span>;
 }
 
-describe('UX System, Motion Layer & Customization Sheet', () => {
+describe('UX System & Motion Layer', () => {
   beforeEach(() => {
     document.documentElement.classList.remove('reduced-motion');
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
   });
 
   afterEach(() => {
@@ -143,143 +151,58 @@ describe('UX System, Motion Layer & Customization Sheet', () => {
     });
   });
 
-  it('RouteFocusManager updates document.title on route navigation using Homepage terminology', () => {
-    expect(resolveDocumentTitle('/')).toBe('Meridian — Homepage');
-    expect(resolveDocumentTitle('/stock/nvda')).toBe('Meridian — NVDA');
+  it('RouteFocusManager updates document.title on calm 4-tab routes', () => {
+    expect(resolveDocumentTitle('/')).toBe('Meridian — Verified Feed');
+    expect(resolveDocumentTitle('/stocks')).toBe('Meridian — Stocks');
+    expect(resolveDocumentTitle('/stocks/nvda')).toBe('Meridian — NVDA');
+    expect(resolveDocumentTitle('/verify')).toBe('Meridian — Verify Claim');
+    expect(resolveDocumentTitle('/settings')).toBe('Meridian — Settings');
 
     function NavHarness() {
       return (
         <MemoryRouter initialEntries={['/']}>
           <RouteFocusManager />
           <Routes>
-            <Route path="/" element={<main><h1 tabIndex={-1}>Homepage</h1></main>} />
-            <Route path="/news" element={<main><h1 tabIndex={-1}>News</h1></main>} />
+            <Route
+              path="/"
+              element={
+                <main>
+                  <h1 tabIndex={-1}>Verified Feed</h1>
+                </main>
+              }
+            />
           </Routes>
         </MemoryRouter>
       );
     }
 
     render(<NavHarness />);
-    expect(document.title).toBe('Meridian — Homepage');
+    expect(document.title).toBe('Meridian — Verified Feed');
   });
 
-  it('SlidingPillTrack and mobile GlassPillDock expand only the active tab label while keeping inactive tabs icon-only', () => {
-    const dockItems: GlassDockItem[] = [
-      { id: 'home', label: 'Home', shortLabel: 'Home', icon: <span>H</span> },
-      { id: 'news', label: 'News', shortLabel: 'News', icon: <span>N</span> },
-      { id: 'portfolio', label: 'Portfolio', shortLabel: 'Portfolio', icon: <span>P</span> },
-    ];
-
-    const onSelect = vi.fn();
-    const { rerender } = render(
-      <GlassPillDock
-        items={dockItems}
-        activeId="home"
-        onSelect={onSelect}
-        placement="bottom"
-      />,
+  it('renders mobile AppShell bottom navigation with semantic <nav aria-label="Primary">, <a aria-current="page">, and SlidingPillTrack', () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/verify']}>
+          <MotionProvider>
+            <AppShell>
+              <h1 tabIndex={-1}>Verify</h1>
+            </AppShell>
+          </MotionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    const mobileTrack = screen.getByTestId('glass-dock-track-bottom');
-    const indicator = mobileTrack.querySelector('[data-testid="sliding-pill-indicator"]');
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(nav.getAttribute('role')).not.toBe('tablist');
+    const links = nav.querySelectorAll('a');
+    expect(links.length).toBe(4);
+
+    const activeLink = screen.getByRole('link', { name: 'Verify' });
+    expect(activeLink).toHaveAttribute('aria-current', 'page');
+
+    const track = screen.getByTestId('mobile-nav-track');
+    const indicator = track.querySelector('[data-testid="sliding-pill-indicator"]');
     expect(indicator).not.toBeNull();
-    expect(indicator?.className).toContain('sliding-pill-indicator');
-
-    const getLabelWrap = (id: string) =>
-      mobileTrack
-        .querySelector(`[data-pill-id="${id}"]`)
-        ?.querySelector('.pill-tab-label-wrap');
-
-    expect(getLabelWrap('home')).toHaveAttribute('data-expanded', 'true');
-    expect(getLabelWrap('home')).toHaveAttribute('aria-hidden', 'false');
-    expect(getLabelWrap('news')).toHaveAttribute('data-expanded', 'false');
-    expect(getLabelWrap('news')).toHaveAttribute('aria-hidden', 'true');
-    expect(getLabelWrap('portfolio')).toHaveAttribute('data-expanded', 'false');
-
-    rerender(
-      <GlassPillDock
-        items={dockItems}
-        activeId="news"
-        onSelect={onSelect}
-        placement="bottom"
-      />,
-    );
-
-    expect(getLabelWrap('home')).toHaveAttribute('data-expanded', 'false');
-    expect(getLabelWrap('news')).toHaveAttribute('data-expanded', 'true');
-    expect(getLabelWrap('news')).toHaveAttribute('aria-hidden', 'false');
-  });
-
-  it('AppCustomizationSheet supports toggle visibility, section reorder, stepper clamping, and Reset Defaults', () => {
-    const onToggleMarkets = vi.fn();
-    const onCountChange = vi.fn();
-    const onMoveSection = vi.fn();
-    const onResetDefaults = vi.fn();
-    const onClose = vi.fn();
-
-    render(
-      <AppCustomizationSheet
-        isOpen
-        onClose={onClose}
-        title="Customize Homepage"
-        onMoveSection={onMoveSection}
-        onResetDefaults={onResetDefaults}
-        data-testid="test-custom-sheet"
-        sections={[
-          {
-            id: 'markets',
-            label: 'Markets',
-            description: 'Macro benchmark cards',
-            visible: true,
-            onToggleVisible: onToggleMarkets,
-            stepper: {
-              label: 'Tiles shown',
-              value: 3,
-              min: 3,
-              max: 10,
-              onChange: onCountChange,
-            },
-          },
-          {
-            id: 'news',
-            label: 'Live News',
-            visible: false,
-            onToggleVisible: vi.fn(),
-          },
-        ]}
-      />,
-    );
-
-    expect(screen.getByText('Customize Homepage')).toBeInTheDocument();
-
-    const decreaseBtn = screen.getByRole('button', { name: 'Decrease Markets' });
-    expect(decreaseBtn).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Increase Markets' }));
-    expect(onCountChange).toHaveBeenCalledWith(4);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Move Markets down' }));
-    expect(onMoveSection).toHaveBeenCalledWith('markets', 'down');
-
-    fireEvent.click(screen.getByTestId('customizer-toggle-markets'));
-    expect(onToggleMarkets).toHaveBeenCalledWith(false);
-
-    fireEvent.click(screen.getByTestId('test-custom-sheet-reset'));
-    expect(onResetDefaults).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByTestId('test-custom-sheet-done'));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('SlidingPillTrack renders indicator with smooth clip-path transition class', () => {
-    render(
-      <SlidingPillTrack activeId="b" data-testid="track">
-        <button type="button" data-pill-id="a">A</button>
-        <button type="button" data-pill-id="b">B</button>
-      </SlidingPillTrack>,
-    );
-
-    const track = screen.getByTestId('track');
-    expect(track.querySelector('[data-testid="sliding-pill-indicator"]')).not.toBeNull();
   });
 });

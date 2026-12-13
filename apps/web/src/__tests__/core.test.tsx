@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DualPrice } from '../components/common/DualPrice';
@@ -18,6 +19,7 @@ import { PositionCalculator } from '../components/common/PositionCalculator';
 import { Sparkline } from '../components/common/Sparkline';
 import { AppShell } from '../components/layout/AppShell';
 import { CommandPalette } from '../components/layout/CommandPalette';
+import { MotionProvider } from '../design-system';
 import {
   resetPreferencesForTests,
   syncPreferencesFromServer,
@@ -27,6 +29,7 @@ import {
   seedLiveQuotesForTests,
 } from '../hooks/useLiveQuotes';
 import { apiGet, clearApiCache } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 import {
   formatBytes,
   formatCountdown,
@@ -37,11 +40,10 @@ import {
   formatSignedPercent,
   formatVolume,
 } from '../lib/format';
-import { NewsPage } from '../features/news';
-import { PortfolioPage } from '../features/portfolio';
+import { FeedPage } from '../features/feed';
 import { SettingsPage } from '../features/settings';
 import { StockDetailPage } from '../features/stock-detail';
-import { WatchlistAlertsPage } from '../features/watchlist';
+import { StocksPage } from '../features/stocks';
 
 function installMatchMedia(prefersDark = false, isStandalone = false) {
   Object.defineProperty(window, 'matchMedia', {
@@ -71,6 +73,7 @@ describe('Meridian V2 Frontend Core', () => {
       // ignore
     }
     clearApiCache();
+    queryClient.clear();
     installMatchMedia(false);
     let meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) {
@@ -107,7 +110,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(secondary).toHaveTextContent('CA$140.00');
     expect(secondary).toHaveTextContent('CAD');
     expect(screen.getByText('▲')).toBeInTheDocument();
-    expect(screen.getByText(/\+2\.50%/)).toBeInTheDocument();
+    expect(screen.getAllByText(/\+2\.50%/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Delayed')).toBeInTheDocument();
 
     rerender(
@@ -128,7 +131,7 @@ describe('Meridian V2 Frontend Core', () => {
       '$100.00',
     );
     expect(screen.getByText('▼')).toBeInTheDocument();
-    expect(screen.getByText(/-1\.25%/)).toBeInTheDocument();
+    expect(screen.getAllByText(/-1\.25%/).length).toBeGreaterThanOrEqual(1);
   });
 
   it('calculates dual-currency share totals and amount-to-shares in PositionCalculator', () => {
@@ -272,7 +275,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(lightMeta.getAttribute('content')).toBe('#000000');
     expect(darkMeta.getAttribute('content')).toBe('#000000');
     expect(colorSchemeMeta.getAttribute('content')).toBe('dark');
-    expect(appleMeta.getAttribute('content')).toBe('black-translucent');
+    expect(appleMeta.getAttribute('content')).toBe('default');
     expect(document.documentElement.style.backgroundColor).toBe('rgb(18, 16, 14)');
 
     fireEvent.click(screen.getByRole('radio', { name: /^Light$/i }));
@@ -283,7 +286,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(document.documentElement.style.backgroundColor).toBe('rgb(247, 248, 250)');
   });
 
-  it('filters tickers, 13F funds, and C-suite executives (Jensen Huang -> NVDA) in CommandPalette and displays V2 telemetry orbs in AppShell', () => {
+  it('filters tickers and C-suite executives (Jensen Huang -> NVDA) in CommandPalette and renders calm 4-tab Primary nav in AppShell', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({}), { status: 200 }),
     );
@@ -323,24 +326,32 @@ describe('Meridian V2 Frontend Core', () => {
     );
 
     render(
-      <MemoryRouter initialEntries={['/']}>
-        <AppShell>
-          <div>Dashboard Content</div>
-        </AppShell>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MotionProvider>
+          <MemoryRouter initialEntries={['/']}>
+            <AppShell>
+              <div>Feed Content</div>
+            </AppShell>
+          </MemoryRouter>
+        </MotionProvider>
+      </QueryClientProvider>,
     );
 
-    expect(screen.getByTestId('market-status-badge')).toBeInTheDocument();
-    expect(screen.getByTestId('fx-rate-badge')).toHaveTextContent(
-      '1.3842 CAD',
-    );
-    expect(screen.getByTestId('gemini-quota-orb')).toBeInTheDocument();
-    expect(screen.queryByTestId('server-pulse-orb')).toBeNull();
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(primaryNav).toBeInTheDocument();
+    const navLinks = within(primaryNav).getAllByRole('link');
+    expect(navLinks.map((a) => a.textContent?.trim())).toEqual([
+      'Feed',
+      'Stocks',
+      'Verify',
+      'Settings',
+    ]);
+    expect(navLinks[0]).toHaveAttribute('aria-current', 'page');
 
     // Open CommandPalette with Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const searchInput = screen.getByLabelText(
-      'Search tickers, executives, macro, or 13F funds',
+      /Search tickers, executives, or macro/i,
     );
     expect(searchInput).toBeInTheDocument();
 
@@ -349,14 +360,10 @@ describe('Meridian V2 Frontend Core', () => {
     const listbox = screen.getByRole('listbox');
     expect(within(listbox).getByText(/Jensen Huang → NVDA/)).toBeInTheDocument();
 
-    // Filter to Berkshire Hathaway 13F fund
-    fireEvent.change(searchInput, { target: { value: 'Berkshire' } });
-    expect(within(listbox).getByText('Berkshire Hathaway')).toBeInTheDocument();
-
     // Filter to NVDA
     fireEvent.change(searchInput, { target: { value: 'NVDA' } });
     expect(within(listbox).getByText('NVDA')).toBeInTheDocument();
-    expect(within(listbox).getAllByText('$142.50').length).toBeGreaterThanOrEqual(
+    expect(within(listbox).getAllByText('CA$197.25').length).toBeGreaterThanOrEqual(
       1,
     );
 
@@ -374,7 +381,7 @@ describe('Meridian V2 Frontend Core', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to localStorage cache when network fails during apiGet', async () => {
+  it('fetches JSON cleanly via apiGet without writing meridian:cache:* into localStorage', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ priceUsd: 199.5, symbol: 'AAPL' }), {
@@ -387,16 +394,10 @@ describe('Meridian V2 Frontend Core', () => {
       '/api/market/tickers/AAPL',
     );
     expect(first.priceUsd).toBe(199.5);
-
-    fetchMock.mockRejectedValueOnce(new Error('Network offline'));
-
-    const cached = await apiGet<{ priceUsd: number; symbol: string }>(
-      '/api/market/tickers/AAPL',
-    );
-    expect(cached).toEqual({ priceUsd: 199.5, symbol: 'AAPL' });
+    expect(localStorage.getItem('meridian:cache:/api/market/tickers/AAPL')).toBeNull();
   });
 
-  it('renders V2 WatchlistAlertsPage and creates a new single-owner alert rule via /api/alerts', async () => {
+  it('renders StocksPage Alerts tab and creates a new alert rule via /api/alerts', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.includes('/api/alerts') && init?.method === 'POST') {
@@ -408,35 +409,42 @@ describe('Meridian V2 Frontend Core', () => {
               type: 'price_above',
               threshold: 165,
               enabled: true,
-              notifyDiscord: true,
               createdAt: new Date().toISOString(),
             },
           }),
           { status: 201, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      return new Response(JSON.stringify({}), { status: 200 });
+      if (url.includes('/api/portfolio')) {
+        return new Response(JSON.stringify({ positions: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ rules: [], events: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     });
 
     render(
-      <MemoryRouter initialEntries={['/watchlist']}>
-        <WatchlistAlertsPage />
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stocks?tab=alerts']}>
+          <StocksPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    expect(
-      screen.getByRole('heading', { name: /Watchlist & Alerts/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Reorder NVDA')).toBeInTheDocument();
-
-    const thresholdInput = screen.getByLabelText('Target Price (USD)');
+    const symbolInput = await screen.findByLabelText(/Ticker Symbol/i);
+    fireEvent.change(symbolInput, { target: { value: 'NVDA' } });
+    const thresholdInput = screen.getByLabelText(/Target Price \(USD\)/i);
     fireEvent.change(thresholdInput, { target: { value: '165' } });
     fireEvent.click(
-      screen.getByRole('button', { name: /Create Alert Rule/i }),
+      screen.getByRole('button', { name: /Save Alert Rule/i }),
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Alert created for NVDA/i)).toBeInTheDocument();
+      expect(screen.getByText(/Active Rules \(1\)/i)).toBeInTheDocument();
     });
   });
 
@@ -592,6 +600,8 @@ describe('Meridian V2 Frontend Core', () => {
   });
 
   it('expands StockDetailPage 52W bounds to include live spot price and displays Entity Watch', async () => {
+    localStorage.setItem('meridian:primaryCurrency', 'USD');
+    resetPreferencesForTests();
     seedLiveQuotesForTests(
       [
         {
@@ -702,11 +712,13 @@ describe('Meridian V2 Frontend Core', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/stock/NVDA']}>
-        <Routes>
-          <Route path="/stock/:symbol" element={<StockDetailPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stock/NVDA']}>
+          <Routes>
+            <Route path="/stock/:symbol" element={<StockDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     await waitFor(() => {
@@ -739,7 +751,7 @@ describe('Meridian V2 Frontend Core', () => {
     fireEvent.click(screen.getByTestId('settings-menu-system'));
 
     expect(
-      screen.getByRole('heading', { name: /Install App \(Home Screen\)/i }),
+      screen.getByRole('heading', { name: /^Install App$/i }),
     ).toBeInTheDocument();
 
     fireEvent(window, installEvent);
@@ -754,147 +766,121 @@ describe('Meridian V2 Frontend Core', () => {
     });
   });
 
-  it('displays honest — on Gemini Quota orb before quota_update and morphs live triage_pending -> triage_complete on NewsPage', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          items: [],
-          clusters: [],
-          provenance: 'live',
-          asOf: new Date().toISOString(),
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
+  it('renders verified story feed on FeedPage and buffers live cluster_verified updates without layout shift', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/feed/verified')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                clusterId: 'story-1',
+                headline: 'NVIDIA expands rack-scale Blackwell shipments',
+                calmActionFraming: 'Monitor supply chain guidance.',
+                aiDisclosure: 'ai_synthesized',
+                verificationTier: 'confirmed',
+                verificationScore: 9.2,
+                roundedScore: 9,
+                paywallLimited: false,
+                firstSeenAt: new Date().toISOString(),
+                lastSeenAt: new Date().toISOString(),
+                wireAnchorAt: new Date().toISOString(),
+                confirmedFacts: [
+                  {
+                    statement: 'Multiple filings confirm higher Q4 shipment cadence.',
+                    sourceIds: ['src-reuters'],
+                  },
+                ],
+                unverifiedOrSpeculativeClaims: [],
+                impacts: [
+                  {
+                    symbol: 'NVDA',
+                    hopCount: 0,
+                    exposureScore: 0.95,
+                    pathLabels: ['Direct issuer'],
+                    mechanismSummary: 'Direct revenue impact',
+                    marketSession: 'RTH',
+                    timingState: 'ACTIVELY_REACTING',
+                    priceNative: 142.5,
+                    priceCurrency: 'USD',
+                    priceCad: 197.25,
+                    deltaSinceWirePct: 2.3,
+                    intradayZScore: 1.5,
+                    relativeVolume: 1.4,
+                    quoteLagSec: 5,
+                    quoteDelayWarning: false,
+                    peadWatch: false,
+                  },
+                ],
+                sources: [
+                  {
+                    sourceId: 'src-reuters',
+                    articleId: 'art-1',
+                    sourceName: 'Reuters',
+                    domain: 'reuters.com',
+                    tier: 'EDITORIAL_T1',
+                    url: 'https://reuters.com/nvda-blackwell',
+                    publishedAt: new Date().toISOString(),
+                    extractionStatus: 'FULL_TEXT',
+                    verbatimPassage: 'Shipments accelerated in Q4.',
+                  },
+                ],
+                audit: {
+                  rawScore: 9.2,
+                  finalScore: 9.2,
+                  roundedScore: 9,
+                  tier: 'confirmed',
+                  basePoints: 1.0,
+                  regulatoryPoints: 4.0,
+                  wirePoints: 2.2,
+                  independentEditorialPoints: 2.0,
+                  secondaryPoints: 0,
+                  penalties: {
+                    circularLoop: 0,
+                    anonymousOnly: 0,
+                    promoOrLawfirmWire: 0,
+                  },
+                  appliedCaps: [],
+                  paywallLimited: false,
+                  independentCount: 2,
+                  syndicationCollapsedCount: 0,
+                  contributions: [],
+                },
+              },
+            ],
+            total: 1,
+            circuits: [],
+            asOf: new Date().toISOString(),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
 
     render(
-      <MemoryRouter initialEntries={['/news']}>
-        <AppShell>
-          <NewsPage />
-        </AppShell>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MotionProvider>
+          <MemoryRouter initialEntries={['/']}>
+            <AppShell>
+              <FeedPage />
+            </AppShell>
+          </MemoryRouter>
+        </MotionProvider>
+      </QueryClientProvider>,
     );
 
-    // Before quota_update arrives, orb shows honest — (not fake 94%)
-    const quotaOrb = screen.getByTestId('gemini-quota-orb');
-    expect(quotaOrb).toHaveTextContent('—');
-    expect(quotaOrb).not.toHaveTextContent('94%');
-
-    // Live quota_update updates orb immediately
-    act(() => {
-      dispatchWsFrameForTests({
-        type: 'quota_update',
-        timestamp: new Date().toISOString(),
-        data: {
-          datePt: '2026-11-21',
-          resetsAtIso: '2026-11-22T08:00:00.000Z',
-          resetCountdownSec: 18000,
-          triageModel: 'gemini-2.5-flash-lite',
-          triageUsedToday: 28,
-          triageCapDaily: 100,
-          totalUsedToday: 28,
-          totalCapDaily: 100,
-          rpmUsedLastMinute: 2,
-          maxRpm: 15,
-          triageRemainingPct: 72,
-          rateLimitErrorsToday: 0,
-          updatedAt: new Date().toISOString(),
-        },
-      });
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('gemini-quota-orb')).toHaveTextContent('72%');
-    });
-
-    // Live triage_pending shows orbital spinner immediately on NewsPage
-    act(() => {
-      dispatchWsFrameForTests({
-        type: 'triage_pending',
-        timestamp: new Date().toISOString(),
-        data: {
-          id: 'tr-live-pulse-1',
-          clusterKey: 'tsmc-cowos-nvda',
-          articleId: 'art-live-pulse-1',
-          headline: 'TSMC announces emergency CoWoS expansion for NVIDIA Blackwell',
-          url: 'https://example.com/tsmc-cowos',
-          source: 'Reuters',
-          analysisStatus: 'pending',
-          stageReached: 1,
-          localScore: 86,
-          severity: 'HIGH',
-          catalystType: 'supply_chain',
-          relevancyScore: 0,
-          impactDirection: 'uncertain',
-          surpriseFactor: 'unknown',
-          timeHorizon: 'unknown',
-          sourceCount: 1,
-          affectedTickers: ['NVDA'],
-          matchedEntities: ['TSMC (Foundry -> NVDA)'],
-          whyItMatters: null,
-          marketImpactHypothesis: null,
-          priceContext: null,
-          modelUsed: null,
-          confidence: 0,
-          dispatchedToDiscord: false,
-          userFeedback: null,
-          createdAt: new Date().toISOString(),
-        },
-      });
-    });
-
     expect(
-      await screen.findByTestId('triage-pending-spinner-tr-live-pulse-1'),
+      await screen.findByText('NVIDIA expands rack-scale Blackwell shipments'),
     ).toBeInTheDocument();
-
-    // Live triage_complete morphs the exact same card into scored pills
-    act(() => {
-      dispatchWsFrameForTests({
-        type: 'triage_complete',
-        timestamp: new Date().toISOString(),
-        data: {
-          id: 'tr-live-pulse-1',
-          clusterKey: 'tsmc-cowos-nvda',
-          articleId: 'art-live-pulse-1',
-          headline: 'TSMC announces emergency CoWoS expansion for NVIDIA Blackwell',
-          url: 'https://example.com/tsmc-cowos',
-          source: 'Reuters',
-          analysisStatus: 'complete',
-          stageReached: 2,
-          localScore: 86,
-          severity: 'CRITICAL',
-          catalystType: 'supply_chain',
-          relevancyScore: 95,
-          impactDirection: 'bullish',
-          surpriseFactor: 'genuine_surprise',
-          timeHorizon: 'multi_day',
-          sourceCount: 3,
-          affectedTickers: ['NVDA'],
-          matchedEntities: ['TSMC (Foundry -> NVDA)'],
-          whyItMatters: 'Removes primary packaging bottleneck for NVDA datacenter GPUs.',
-          marketImpactHypothesis: 'Positive gross margin & shipment upside',
-          priceContext: null,
-          modelUsed: 'gemini-2.5-flash-lite',
-          confidence: 0.93,
-          dispatchedToDiscord: true,
-          userFeedback: null,
-          createdAt: new Date().toISOString(),
-        },
-      });
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId('triage-pending-spinner-tr-live-pulse-1'),
-      ).not.toBeInTheDocument();
-      expect(screen.getByText(/95% Match/i)).toBeInTheDocument();
-      expect(
-        screen.getByText(/Removes primary packaging bottleneck/i),
-      ).toBeInTheDocument();
-    });
+    expect(screen.getByText(/Confirmed · 9\/10/)).toBeInTheDocument();
+    expect(screen.getByText(/AI Summary/i)).toBeInTheDocument();
   });
 
-  it('refreshes PortfolioPage, WatchlistAlertsPage, and SettingsPage live on WebSocket state_sync frames', async () => {
+  it('refreshes StocksPage and SettingsPage live on WebSocket state_sync frames', async () => {
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
@@ -939,24 +925,24 @@ describe('Meridian V2 Frontend Core', () => {
         );
       }
       return new Response(
-        JSON.stringify({ topics: [], events: [], items: [] }),
+        JSON.stringify({ topics: [], events: [], items: [], rules: [] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     });
 
     render(
-      <MemoryRouter initialEntries={['/portfolio']}>
-        <PortfolioPage />
-        <WatchlistAlertsPage />
-        <SettingsPage />
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stocks']}>
+          <StocksPage />
+          <SettingsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     fireEvent.click(screen.getByTestId('settings-menu-alerts'));
 
     await waitFor(() => {
       expect(requestedUrls.some((u) => u.includes('/api/portfolio'))).toBe(true);
-      expect(requestedUrls.some((u) => u.includes('/api/topics'))).toBe(true);
       expect(requestedUrls.some((u) => u.includes('/api/noise-blocklist'))).toBe(
         true,
       );
@@ -965,7 +951,6 @@ describe('Meridian V2 Frontend Core', () => {
 
     const countBefore = {
       portfolio: requestedUrls.filter((u) => u.includes('/api/portfolio')).length,
-      topics: requestedUrls.filter((u) => u.includes('/api/topics')).length,
       blocklist: requestedUrls.filter((u) => u.includes('/api/noise-blocklist'))
         .length,
     };
@@ -974,11 +959,6 @@ describe('Meridian V2 Frontend Core', () => {
       dispatchWsFrameForTests({
         type: 'state_sync',
         domain: 'portfolio',
-        timestamp: new Date().toISOString(),
-      });
-      dispatchWsFrameForTests({
-        type: 'state_sync',
-        domain: 'topics',
         timestamp: new Date().toISOString(),
       });
       dispatchWsFrameForTests({
@@ -992,9 +972,6 @@ describe('Meridian V2 Frontend Core', () => {
       expect(
         requestedUrls.filter((u) => u.includes('/api/portfolio')).length,
       ).toBeGreaterThan(countBefore.portfolio);
-      expect(
-        requestedUrls.filter((u) => u.includes('/api/topics')).length,
-      ).toBeGreaterThan(countBefore.topics);
       expect(
         requestedUrls.filter((u) => u.includes('/api/noise-blocklist')).length,
       ).toBeGreaterThan(countBefore.blocklist);

@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
-import { AppPillButton, SurfaceTile } from '../../design-system';
-import { GlassBadge, GlassButton, GlassVessel } from '../../components/glass';
+import {
+  AppPillButton,
+  AppStatusBadge,
+  FlatDataCard,
+  SurfaceTile,
+} from '../../design-system';
 import { useAuth } from '../../hooks/useAuth';
 
 export const UnlockPage: React.FC = () => {
@@ -25,7 +29,7 @@ export const UnlockPage: React.FC = () => {
       className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-10 text-[var(--text-primary)]"
     >
       <div className="w-full max-w-md">
-        <GlassVessel padding="lg">
+        <FlatDataCard padding="lg">
           <div className="mb-6 flex flex-col items-center text-center">
             <img
               src="/favicon.svg"
@@ -40,13 +44,13 @@ export const UnlockPage: React.FC = () => {
               Enter your shared passphrase to unlock Meridian on this device.
             </p>
             <div className="mt-3">
-              <GlassBadge
+              <AppStatusBadge
                 size="sm"
                 tone="accent"
                 icon={<Lock className="h-3 w-3" aria-hidden="true" />}
               >
                 Passphrase Protected
-              </GlassBadge>
+              </AppStatusBadge>
             </div>
           </div>
 
@@ -112,7 +116,7 @@ export const UnlockPage: React.FC = () => {
               </SurfaceTile>
             )}
 
-            <GlassButton
+            <AppPillButton
               type="submit"
               variant="primary"
               size="lg"
@@ -121,13 +125,13 @@ export const UnlockPage: React.FC = () => {
               className="w-full"
             >
               Unlock Workspace
-            </GlassButton>
+            </AppPillButton>
           </form>
 
           <p className="mt-4 text-center text-xs text-[var(--text-muted)]">
             This device stays unlocked for 30 days.
           </p>
-        </GlassVessel>
+        </FlatDataCard>
       </div>
     </div>
   );

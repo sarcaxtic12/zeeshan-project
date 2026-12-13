@@ -3,6 +3,7 @@ import {
   TOP_12_BELLWETHERS,
   getTickerProfile,
   normalizeTickerSymbol,
+  type AnalystConsensusSummary,
   type CustomWatchTopic,
   type ImpactTag,
   type NewsArticle,
@@ -21,6 +22,7 @@ import {
   type NewsSourceAggregator,
   type RawNewsItem,
 } from '../../adapters/news/index.js';
+import { fetchFmpAnalystConsensus } from '../../adapters/market/fmpAnalyst.js';
 import { LiveSocialSentimentAdapter } from '../../adapters/news/social.js';
 import type { SocialSentimentAdapter } from '../../adapters/news/types.js';
 import { clusterArticles } from './dedup.js';
@@ -89,7 +91,7 @@ export interface NewsServiceDeps {
   storage: NewsStorageLike;
   cache: NewsCacheLike;
   realtime: NewsRealtimeLike;
-  config: NewsAdapterConfigLike & TaggerConfigLike;
+  config: NewsAdapterConfigLike & TaggerConfigLike & { fmpApiKey?: string };
   quotaGovernor?: Pick<
     GeminiQuotaGovernor,
     'checkAndConsume' | 'recordRateLimitError'
@@ -117,6 +119,7 @@ export interface NewsServiceExtended {
   ): Promise<{ clusters: NewsCluster[]; updatedAt: string }>;
   getInvestorNews(symbol?: string, limit?: number): Promise<NewsArticle[]>;
   getSentiment(symbol: string): Promise<SentimentResponse>;
+  getAnalystConsensus(symbol: string): Promise<AnalystConsensusSummary | null>;
   pollNewsSources(options?: {
     tier?: 'tier1_tracked' | 'tier2_broad' | 'all';
   }): Promise<{
@@ -585,11 +588,18 @@ export function createNewsService(deps: NewsServiceDeps): NewsServiceExtended {
     return response;
   }
 
+  async function getAnalystConsensus(
+    symbol: string,
+  ): Promise<AnalystConsensusSummary | null> {
+    return fetchFmpAnalystConsensus(symbol, deps.config.fmpApiKey);
+  }
+
   return {
     getGlobalFeed,
     getTickerNews,
     getInvestorNews,
     getSentiment,
+    getAnalystConsensus,
     pollNewsSources,
     getNewCount,
     getArticleById,

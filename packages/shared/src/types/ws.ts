@@ -12,9 +12,11 @@ import type {
 } from './news.js';
 import type {
   AlertEvent,
+  FeedCircuitStatus,
   GeminiQuotaStatus,
   ServerHealthMetrics,
 } from './user.js';
+import type { VerifiedStoryCluster } from './verification.js';
 
 export type StateSyncDomain =
   | 'watchlist'
@@ -90,10 +92,24 @@ export type WsServerMessage =
         ServerHealthMetrics,
         | 'ok'
         | 'memoryRssBytes'
-        | 'discordConnected'
         | 'uptimeSec'
         | 'checkedAt'
       >;
+    }
+  | {
+      type: 'cluster_verified';
+      timestamp: string;
+      data: VerifiedStoryCluster;
+    }
+  | {
+      type: 'feed_health';
+      timestamp: string;
+      data: FeedCircuitStatus[];
+    }
+  | {
+      type: 'session_revoked';
+      timestamp: string;
+      reason: string;
     }
   | {
       type: 'heartbeat';

@@ -5,7 +5,7 @@
 # Root-owned wrapper replacing passwordless wildcard `install -m 0644 *` sudoers.
 # Strictly validates source path (repo ops/meridian.service), renders deploy
 # parameters safely, enforces non-root User=/Group=, NoNewPrivileges=true, and
-# labserver coexistence resource caps (MemoryMax=350M, CPUQuota=40%, Nice=10)
+# labserver coexistence resource caps (MemoryMax=2G, CPUQuota=40%, Nice=10)
 # before installing /etc/systemd/system/meridian.service.
 # ==============================================================================
 
@@ -163,7 +163,7 @@ validate_unit_contents() {
   grep -Eq '^[[:space:]]*NoNewPrivileges=true[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing NoNewPrivileges=true."
   grep -Eq '^[[:space:]]*PrivateTmp=true[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing PrivateTmp=true."
   grep -Eq '^[[:space:]]*ProtectSystem=full[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing ProtectSystem=full."
-  grep -Eq '^[[:space:]]*MemoryMax=350M[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing coexistence cap MemoryMax=350M."
+  grep -Eq '^[[:space:]]*MemoryMax=2G[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing coexistence cap MemoryMax=2G."
   grep -Eq '^[[:space:]]*CPUQuota=40%[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing coexistence cap CPUQuota=40%."
   grep -Eq '^[[:space:]]*Nice=10[[:space:]]*$' "${unit_file}" || die "Unit rejected: missing coexistence cap Nice=10."
 }

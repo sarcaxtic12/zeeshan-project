@@ -7,10 +7,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../App';
+import { createTestRouter } from '../App';
 import { resetAlertsForLogout } from '../hooks/useAlerts';
 import {
   resetAuthForTests,
@@ -211,9 +213,9 @@ function buildAuthFetchMock(
 
 function renderApp(initialEntries: string[] = ['/']) {
   return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <App />
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createTestRouter(initialEntries)} />
+    </QueryClientProvider>,
   );
 }
 
@@ -368,8 +370,8 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     fireEvent.click(screen.getByRole('button', { name: /Check Status/i }));
 
     expect(
-      await screen.findByTestId('header-username-pill'),
-    ).toHaveTextContent('@Alex');
+      await screen.findByRole('navigation', { name: 'Primary' }),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
   });
 
@@ -484,14 +486,15 @@ describe('Meridian Unlock Gate, Waitlist Approval & Auth Flows', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
 
-    expect(
-      await screen.findByTestId('header-username-pill'),
-    ).toHaveTextContent('@owner_admin');
+    const primaryNav = await screen.findByRole('navigation', {
+      name: 'Primary',
+    });
+    expect(primaryNav).toBeInTheDocument();
     expect(capturedSecret).toBe('top-secret-admin-key');
     expect(screen.queryByTestId('header-logout-btn')).not.toBeInTheDocument();
 
     // Navigate to Settings -> Account to click Log Out
-    fireEvent.click(screen.getAllByRole('button', { name: /Settings/i })[0]);
+    fireEvent.click(within(primaryNav).getByRole('link', { name: /Settings/i }));
     const logoutBtn = await screen.findByRole('button', { name: 'Log Out' });
 
     localStorage.setItem('meridian:cache:/api/market/tickers', '{"data":{}}');

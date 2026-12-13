@@ -9,13 +9,14 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Quote } from '@meridian/shared';
-import App from '../App';
+import { createTestRouter } from '../App';
 import { DualPrice } from '../components/common/DualPrice';
 import { AppSheet } from '../design-system';
-import { PortfolioPage } from '../features/portfolio';
+import { StocksPage } from '../features/stocks';
 import { useAlerts, resetAlertsForLogout } from '../hooks/useAlerts';
 import {
   resetAuthForTests,
@@ -140,6 +141,8 @@ describe('Architecture Hardening Regression Suite (ARCH-07..ARCH-25)', () => {
     expect(NO_LOCAL_CACHE_PREFIXES).toContain('/api/portfolio');
     expect(NO_LOCAL_CACHE_PREFIXES).toContain('/api/settings');
     expect(NO_LOCAL_CACHE_PREFIXES).toContain('/api/admin');
+    expect(NO_LOCAL_CACHE_PREFIXES).toContain('/api/account');
+    expect(NO_LOCAL_CACHE_PREFIXES).toContain('/api/sessions');
 
     await apiGet('/api/portfolio');
     await apiGet('/api/settings');
@@ -147,7 +150,7 @@ describe('Architecture Hardening Regression Suite (ARCH-07..ARCH-25)', () => {
 
     expect(localStorage.getItem('meridian:cache:/api/portfolio')).toBeNull();
     expect(localStorage.getItem('meridian:cache:/api/settings')).toBeNull();
-    expect(localStorage.getItem('meridian:cache:/api/market/overview')).not.toBeNull();
+    expect(localStorage.getItem('meridian:cache:/api/market/overview')).toBeNull();
   });
 
   it('ARCH-07: clears singleton queryClient on login, logout, and 401 AUTH_REQUIRED transitions', async () => {
@@ -364,9 +367,9 @@ describe('Architecture Hardening Regression Suite (ARCH-07..ARCH-25)', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/']}>
-        <App />
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={createTestRouter(['/'])} />
+      </QueryClientProvider>,
     );
 
     await waitFor(() => {
@@ -478,7 +481,7 @@ describe('Architecture Hardening Regression Suite (ARCH-07..ARCH-25)', () => {
     });
   });
 
-  it('ARCH-23: PortfolioPage rejects failed PUT honestly without claiming local save, and useWatchlist handles empty list', async () => {
+  it('ARCH-23: StocksPage rejects failed PUT honestly without claiming local save, and useWatchlist handles empty list', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.includes('/api/portfolio') && init?.method === 'PUT') {
@@ -511,9 +514,11 @@ describe('Architecture Hardening Regression Suite (ARCH-07..ARCH-25)', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/portfolio']}>
-        <PortfolioPage />
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stocks']}>
+          <StocksPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     const addBtn = await screen.findByRole('button', { name: /^Add Position$/i });

@@ -38,7 +38,19 @@
       "chartSeries4": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.830, 0.145, 115.0], "hex": "#BEF264" } },
       "chartHeld": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.740, 0.025, 260.0], "hex": "#A5B0C2" } },
       "chartHeldSoft": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.255, 0.016, 262.0], "hex": "#1F2530" } },
-      "chartHeldText": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.870, 0.014, 260.0], "hex": "#D2D8E3" } }
+      "chartHeldText": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.870, 0.014, 260.0], "hex": "#D2D8E3" } },
+      "epistemicConfirmedFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.810, 0.095, 245.0], "hex": "#8EC5F2" } },
+      "epistemicConfirmedBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.245, 0.042, 245.0], "hex": "#162637" } },
+      "epistemicConfirmedBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.480, 0.085, 245.0], "hex": "#3B6691" } },
+      "epistemicCorroboratedFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.820, 0.095, 205.0], "hex": "#7ED3DF" } },
+      "epistemicCorroboratedBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.245, 0.040, 205.0], "hex": "#122A2F" } },
+      "epistemicCorroboratedBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.480, 0.080, 205.0], "hex": "#2F6E79" } },
+      "epistemicSingleFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.810, 0.015, 260.0], "hex": "#BCC2CC" } },
+      "epistemicSingleBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.250, 0.014, 260.0], "hex": "#1F232A" } },
+      "epistemicSingleBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.460, 0.020, 260.0], "hex": "#565D6A" } },
+      "epistemicUnverifiedFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.850, 0.125, 82.0], "hex": "#F0C562" } },
+      "epistemicUnverifiedBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.260, 0.048, 78.0], "hex": "#302410" } },
+      "epistemicUnverifiedBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.520, 0.105, 78.0], "hex": "#886018" } }
     },
     "oled": {
       "surfaceLowest": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.000, 0.000, "none"], "hex": "#000000" } },
@@ -85,7 +97,19 @@
       "chartSeries4": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.495, 0.130, 125.0], "hex": "#4D7C0F" } },
       "chartHeld": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.450, 0.026, 260.0], "hex": "#4F5A6B" } },
       "chartHeldSoft": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.945, 0.008, 258.0], "hex": "#EAEEF4" } },
-      "chartHeldText": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.330, 0.022, 260.0], "hex": "#2E3746" } }
+      "chartHeldText": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.330, 0.022, 260.0], "hex": "#2E3746" } },
+      "epistemicConfirmedFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.400, 0.110, 245.0], "hex": "#1B4A78" } },
+      "epistemicConfirmedBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.945, 0.022, 245.0], "hex": "#EAF1FA" } },
+      "epistemicConfirmedBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.750, 0.065, 245.0], "hex": "#98B7DD" } },
+      "epistemicCorroboratedFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.390, 0.095, 205.0], "hex": "#12505E" } },
+      "epistemicCorroboratedBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.945, 0.024, 205.0], "hex": "#E5F3F5" } },
+      "epistemicCorroboratedBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.740, 0.065, 205.0], "hex": "#85BAC2" } },
+      "epistemicSingleFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.380, 0.018, 260.0], "hex": "#3E444F" } },
+      "epistemicSingleBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.942, 0.008, 260.0], "hex": "#EAECEF" } },
+      "epistemicSingleBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.740, 0.015, 260.0], "hex": "#A9B0BA" } },
+      "epistemicUnverifiedFg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.430, 0.115, 68.0], "hex": "#76470A" } },
+      "epistemicUnverifiedBg": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.958, 0.032, 82.0], "hex": "#FAF1D8" } },
+      "epistemicUnverifiedBorder": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.780, 0.100, 78.0], "hex": "#DDB152" } }
     },
     "midnight": {
       "surfaceLowest": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [0.140, 0.025, 264.7], "hex": "#050913" } },

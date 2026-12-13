@@ -2,20 +2,23 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
 import {
   AppPillSegmentedControl,
   AppPillSwitch,
   AppPillTabs,
   AppSheet,
   FlatDataCard,
+  MetricRing,
   MotionProvider,
   SlidingPillTrack,
   SurfaceTile,
   uxDensityRow,
   uxDensityStack,
 } from '../design-system';
-import { GlassOrb } from '../components/glass/GlassOrb';
-import { GlassPillDock } from '../components/glass/GlassPillDock';
+import { AppShell } from '../components/layout/AppShell';
+import { queryClient } from '../lib/queryClient';
 import { useScrollNavVisibility } from '../hooks/useScrollNavVisibility';
 
 function mockRect(left: number, top: number, width: number, height: number): DOMRect {
@@ -98,7 +101,7 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
           onChange={vi.fn()}
           options={[
             { value: 'general', label: 'General' },
-            { value: 'alerts', label: 'Discord Alerts' },
+            { value: 'alerts', label: 'In-App Alerts' },
             { value: 'privacy', label: 'Noise Blocklist' },
             { value: 'admin', label: 'Admin Portal' },
           ]}
@@ -399,9 +402,9 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
     cleanup();
   });
 
-  it('renders GlassOrb with concentric single-origin SVG rings and truncated centered sublabel containment', () => {
+  it('renders MetricRing with concentric single-origin SVG rings and truncated centered sublabel containment', () => {
     render(
-      <GlassOrb
+      <MetricRing
         size="lg"
         progress={68}
         tone="accent"
@@ -508,39 +511,37 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
     }
   });
 
-  it('pixel-locks SlidingPillTrack indicator vertically with inset-y-0 and gives GlassPillDock mobile labels leading-snug descender headroom', () => {
+  it('pixel-locks SlidingPillTrack indicator vertically with inset-y-0 and gives mobile nav labels leading-snug descender headroom', () => {
     render(
-      <MotionProvider>
-        <GlassPillDock
-          placement="bottom"
-          activeId="settings"
-          onSelect={vi.fn()}
-          items={[
-            { id: 'home', label: 'Home' },
-            { id: 'settings', label: 'Settings' },
-          ]}
-        />
-      </MotionProvider>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <MotionProvider>
+            <AppShell>
+              <h1 tabIndex={-1}>Settings</h1>
+            </AppShell>
+          </MotionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     const indicator = screen.getByTestId('sliding-pill-indicator');
     expect(indicator.className).toContain('inset-y-0');
     expect(indicator.className).toContain('shadow-[var(--shadow-pill)]');
 
-    const settingsLabel = screen.getByText('Settings');
-    expect(settingsLabel.className).toContain('leading-snug');
-    expect(settingsLabel.className).not.toContain('leading-none');
+    const settingsLabel = screen.getByRole('link', { name: 'Settings' }).querySelector('span:last-child');
+    expect(settingsLabel?.className).toContain('leading-snug');
+    expect(settingsLabel?.className).not.toContain('leading-none');
 
     cleanup();
   });
 
-  it('applies semantic --shadow-* elevation depth tokens on FlatDataCard, SurfaceTile, GlassOrb, and AppPillSwitch', () => {
+  it('applies semantic --shadow-* elevation depth tokens on FlatDataCard, SurfaceTile, and AppPillSwitch', () => {
     render(
       <div>
         <FlatDataCard data-testid="depth-card">
           <SurfaceTile data-testid="depth-tile">Tile</SurfaceTile>
         </FlatDataCard>
-        <GlassOrb data-testid="depth-orb" label="99%" />
+        <MetricRing data-testid="depth-orb" label="99%" />
         <AppPillSwitch
           checked={true}
           onChange={vi.fn()}
@@ -738,26 +739,23 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
     cleanup();
   });
 
-  it('renders mobile GlassPillDock with zero clip-path on .control-toolbar-surface and all its ancestors (Firefox Android Backdrop Root guard)', () => {
+  it('renders mobile nav dock with zero clip-path on .control-toolbar-surface and all its ancestors (Firefox Android Backdrop Root guard)', () => {
     render(
-      <MotionProvider>
-        <GlassPillDock
-          placement="bottom"
-          activeId="home"
-          onSelect={vi.fn()}
-          items={[
-            { id: 'home', label: 'Home' },
-            { id: 'news', label: 'News' },
-            { id: 'settings', label: 'Settings' },
-          ]}
-        />
-      </MotionProvider>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <MotionProvider>
+            <AppShell>
+              <h1 tabIndex={-1}>Feed</h1>
+            </AppShell>
+          </MotionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    const mobileShell = screen.getByTestId('glass-pill-dock-mobile');
+    const mobileShell = screen.getByTestId('mobile-nav-dock');
     const toolbar = mobileShell.querySelector<HTMLElement>('.control-toolbar-surface');
     expect(toolbar).not.toBeNull();
-    expect(toolbar?.getAttribute('data-testid')).toBe('glass-pill-dock-mobile-motion');
+    expect(toolbar?.getAttribute('data-testid')).toBe('mobile-nav-dock-motion');
     expect(toolbar?.getAttribute('data-layer')).toBe('control');
     expect(toolbar?.style.clipPath ?? '').toBe('');
 

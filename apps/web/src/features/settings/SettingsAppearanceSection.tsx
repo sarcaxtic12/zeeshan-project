@@ -1,13 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { Monitor, Moon, Palette, Sparkles, Sun } from 'lucide-react';
-import { GlassButton, GlassVessel } from '../../components/glass';
 import {
+  AppPillButton,
   AppPillSegmentedControl,
   AppPillSwitch,
+  FlatDataCard,
   SurfaceTile,
 } from '../../design-system';
 import { useTheme, type LocalThemeMode, type ResolvedTheme } from '../../hooks/useTheme';
 import { isDarkHex } from '../../lib/customTheme';
+import {
+  isShortcutsDisabled,
+  setShortcutsDisabled,
+  subscribeShortcutsPreference,
+} from '../../shortcuts';
 import { ThemeCustomizerSheet } from './ThemeCustomizerSheet';
 
 type QuickThemeMode = 'light' | 'dark' | 'system' | 'custom';
@@ -32,7 +38,6 @@ function toQuickThemeMode(theme: LocalThemeMode): QuickThemeMode {
 
 export const SettingsAppearanceSection: React.FC = () => {
   const {
-    settings,
     theme,
     resolvedTheme,
     setTheme,
@@ -48,6 +53,11 @@ export const SettingsAppearanceSection: React.FC = () => {
     reducedMotionOverride,
     updateSettings,
   } = useTheme();
+  const shortcutsDisabled = useSyncExternalStore(
+    subscribeShortcutsPreference,
+    isShortcutsDisabled,
+    isShortcutsDisabled,
+  );
 
   const [customizerOpen, setCustomizerOpen] = useState(false);
 
@@ -75,7 +85,7 @@ export const SettingsAppearanceSection: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <GlassVessel
+      <FlatDataCard
         padding="md"
         header={
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -85,7 +95,7 @@ export const SettingsAppearanceSection: React.FC = () => {
                 Theme &amp; Colors
               </h2>
             </div>
-            <GlassButton
+            <AppPillButton
               size="sm"
               variant="primary"
               data-testid="open-theme-customizer-btn"
@@ -93,7 +103,7 @@ export const SettingsAppearanceSection: React.FC = () => {
               onClick={() => setCustomizerOpen(true)}
             >
               Customize Colors
-            </GlassButton>
+            </AppPillButton>
           </div>
         }
       >
@@ -111,10 +121,8 @@ export const SettingsAppearanceSection: React.FC = () => {
               <div className="text-xs text-muted">{statusCaption}</div>
             </div>
 
-            <div
-              className="flex items-center gap-3"
-              aria-label="Active theme color swatches"
-            >
+            <div className="flex items-center gap-3">
+              <span className="sr-only">Active theme color swatches</span>
               <div className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
@@ -175,9 +183,9 @@ export const SettingsAppearanceSection: React.FC = () => {
             />
           </div>
         </div>
-      </GlassVessel>
+      </FlatDataCard>
 
-      <GlassVessel
+      <FlatDataCard
         padding="md"
         header={
           <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
@@ -186,15 +194,6 @@ export const SettingsAppearanceSection: React.FC = () => {
         }
       >
         <div className="space-y-2.5">
-          <AppPillSwitch
-            checked={Boolean(settings.alwaysBlackSystemBars)}
-            onChange={(checked) => {
-              updateSettings({ alwaysBlackSystemBars: checked });
-            }}
-            label="Always Black System Bars"
-            description="Keep mobile top status bar and bottom gesture bar black even on light themes"
-          />
-
           <SurfaceTile
             tier="nested"
             padding="none"
@@ -250,8 +249,18 @@ export const SettingsAppearanceSection: React.FC = () => {
             label="Reduce motion animations"
             description="Turns off transitions and motion effects across the app"
           />
+
+          <AppPillSwitch
+            checked={!shortcutsDisabled}
+            onChange={(enabled) => {
+              setShortcutsDisabled(!enabled);
+            }}
+            data-testid="keyboard-shortcuts-switch"
+            label="Keyboard shortcuts"
+            description="Enable single-key navigation (g+f, g+s, g+v, p for Privacy, / for Search) outside text fields"
+          />
         </div>
-      </GlassVessel>
+      </FlatDataCard>
 
       <ThemeCustomizerSheet
         isOpen={customizerOpen}

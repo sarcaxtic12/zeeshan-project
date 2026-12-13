@@ -127,6 +127,69 @@ const NEGATIVE_PHRASE_EXCLUSIONS: Array<{ symbol: string; pattern: RegExp }> = [
   { symbol: 'ORCL', pattern: /\boracle\s+of\s+omaha\b/i },
 ];
 
+function isWordChar(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 // _
+  );
+}
+
+function isAlphaNumChar(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122)
+  );
+}
+
+function containsTokenBoundary(
+  text: string,
+  term: string,
+  caseSensitive = false,
+  strictAlphaNum = false,
+): boolean {
+  const needle = term.trim();
+  if (!needle) return false;
+  const hay = caseSensitive ? text : text.toLowerCase();
+  const target = caseSensitive ? needle : needle.toLowerCase();
+  const boundaryCheck = strictAlphaNum ? isAlphaNumChar : isWordChar;
+
+  let pos = hay.indexOf(target);
+  while (pos !== -1) {
+    const before = pos > 0 ? text[pos - 1] : undefined;
+    const after = pos + target.length < text.length ? text[pos + target.length] : undefined;
+    if (!boundaryCheck(before) && !boundaryCheck(after)) {
+      return true;
+    }
+    pos = hay.indexOf(target, pos + 1);
+  }
+  return false;
+}
+
+function containsCashtag(text: string, symbol: string): boolean {
+  const target = `$${symbol}`;
+  let pos = text.indexOf(target);
+  while (pos !== -1) {
+    const after = pos + target.length < text.length ? text[pos + target.length] : undefined;
+    if (!isWordChar(after)) {
+      return true;
+    }
+    pos = text.indexOf(target, pos + 1);
+  }
+  return false;
+}
+
+const INVESTOR_FUND_TERMS: string[] = FUNDS.flatMap((fund) => [
+  fund.name,
+  fund.manager,
+]).filter((t) => t.trim().length > 0);
+
 const INVESTOR_NEWS_PATTERNS: RegExp[] = [
   /\b(?:form\s*)?13f(?:-hr)?\b/i,
   /\b(?:schedule\s*)?13[dg]\b/i,
@@ -136,15 +199,7 @@ const INVESTOR_NEWS_PATTERNS: RegExp[] = [
   /\bproxy\s+(?:fight|battle|contest)\b/i,
   /\bboard\s+seat\b/i,
   /\b(?:elliott\s+management|starboard\s+value|third\s+point|dan\s+loeb|carl\s+icahn|trian\s+partners|nelson\s+peltz|david\s+tepper|stanley\s+druckenmiller|michael\s+burry|david\s+einhorn)\b/i,
-  ...FUNDS.flatMap((fund) => [
-    new RegExp(`\\b${escapeRegex(fund.name)}\\b`, 'i'),
-    new RegExp(`\\b${escapeRegex(fund.manager)}\\b`, 'i'),
-  ]),
 ];
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function normalizeSymbol(symbol: string): string {
   const upper = normalizeTickerSymbol(symbol);
@@ -159,19 +214,26 @@ function isAllUppercaseText(text: string): boolean {
   return letters.length >= 12 && letters === letters.toUpperCase();
 }
 
+interface TermMatcher {
+  term: string;
+  caseSensitive: boolean;
+}
+
 interface AliasRule {
   symbol: string;
   alias: string;
   upperAlias: string;
-  regex: RegExp;
+  matcher: TermMatcher;
   caseSensitive: boolean;
   requiresContext: boolean;
 }
 
-function buildBoundaryRegex(term: string, caseSensitive = false): RegExp {
-  const escaped = escapeRegex(term.trim());
-  const flags = caseSensitive ? 'g' : 'gi';
-  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, flags);
+function buildBoundaryMatcher(term: string, caseSensitive = false): TermMatcher {
+  return { term: term.trim(), caseSensitive };
+}
+
+function matchesTerm(text: string, matcher: TermMatcher): boolean {
+  return containsTokenBoundary(text, matcher.term, matcher.caseSensitive, true);
 }
 
 function buildAliasRules(profiles: readonly CompanyProfile[]): AliasRule[] {
@@ -210,14 +272,14 @@ function buildAliasRules(profiles: readonly CompanyProfile[]): AliasRule[] {
         upperAlias === 'ORACLE' ||
         upperAlias === 'BOOKING';
 
-      const regex = buildBoundaryRegex(alias, caseSensitive);
+      const matcher = buildBoundaryMatcher(alias, caseSensitive);
       const requiresContext = CONTEXT_SENSITIVE_ALIASES.has(upperAlias);
 
       rules.push({
         symbol: canonicalSym,
         alias,
         upperAlias,
-        regex,
+        matcher,
         caseSensitive,
         requiresContext,
       });
@@ -234,7 +296,7 @@ interface CompiledExecutiveRule {
   role: string;
   tickers: string[];
   sensitivity: number;
-  patterns: RegExp[];
+  patterns: TermMatcher[];
 }
 
 interface CompiledSupplyChainRule {
@@ -242,14 +304,14 @@ interface CompiledSupplyChainRule {
   category: string;
   tickers: string[];
   sensitivity: number;
-  patterns: RegExp[];
+  patterns: TermMatcher[];
 }
 
 interface CompiledProductRule {
   name: string;
   tickers: string[];
   sensitivity: number;
-  patterns: RegExp[];
+  patterns: TermMatcher[];
 }
 
 interface CompiledRegulatoryRule {
@@ -257,7 +319,7 @@ interface CompiledRegulatoryRule {
   category: string;
   tickers: string[];
   sensitivity: number;
-  patterns: RegExp[];
+  patterns: TermMatcher[];
 }
 
 const EXECUTIVE_RULES: CompiledExecutiveRule[] = ENTITY_GRAPH.executives.map(
@@ -268,7 +330,7 @@ const EXECUTIVE_RULES: CompiledExecutiveRule[] = ENTITY_GRAPH.executives.map(
     sensitivity: exec.sensitivity,
     patterns: [exec.name, ...(exec.aliases ?? [])]
       .filter((term) => term && term.trim().length >= 3)
-      .map((term) => buildBoundaryRegex(term, false)),
+      .map((term) => buildBoundaryMatcher(term, false)),
   }),
 );
 
@@ -280,7 +342,7 @@ const SUPPLY_CHAIN_RULES: CompiledSupplyChainRule[] =
     sensitivity: sc.sensitivity,
     patterns: [sc.entity, ...(sc.aliases ?? [])]
       .filter((term) => term && term.trim().length >= 3)
-      .map((term) => buildBoundaryRegex(term, term.length <= 3)),
+      .map((term) => buildBoundaryMatcher(term, term.length <= 3)),
   }));
 
 const PRODUCT_RULES: CompiledProductRule[] = ENTITY_GRAPH.products.map(
@@ -291,7 +353,7 @@ const PRODUCT_RULES: CompiledProductRule[] = ENTITY_GRAPH.products.map(
     patterns: [prod.name, ...(prod.aliases ?? [])]
       .filter((term) => term && term.trim().length >= 3)
       .map((term) =>
-        buildBoundaryRegex(
+        buildBoundaryMatcher(
           term,
           term.length <= 3 && term === term.toUpperCase(),
         ),
@@ -308,7 +370,7 @@ const REGULATORY_RULES: CompiledRegulatoryRule[] =
     patterns: [reg.phrase, ...(reg.aliases ?? [])]
       .filter((term) => term && term.trim().length >= 3)
       .map((term) =>
-        buildBoundaryRegex(
+        buildBoundaryMatcher(
           term,
           term.length <= 3 && term === term.toUpperCase(),
         ),
@@ -465,7 +527,12 @@ export type GeminiDisambiguator = (input: {
 }) => Promise<string[]>;
 
 export function detectInvestorNews(text: string): boolean {
-  return INVESTOR_NEWS_PATTERNS.some((pattern) => pattern.test(text));
+  return (
+    INVESTOR_NEWS_PATTERNS.some((pattern) => pattern.test(text)) ||
+    INVESTOR_FUND_TERMS.some((term) =>
+      containsTokenBoundary(text, term, false, false),
+    )
+  );
 }
 
 export function tagArticleDeterministic(
@@ -492,8 +559,7 @@ export function tagArticleDeterministic(
 
   // Match company names and aliases
   for (const rule of ALIAS_RULES) {
-    rule.regex.lastIndex = 0;
-    if (!rule.regex.test(combinedText)) continue;
+    if (!matchesTerm(combinedText, rule.matcher)) continue;
     if (rule.requiresContext) {
       const ctxPattern = CONTEXT_SENSITIVE_ALIASES.get(rule.upperAlias);
       if (ctxPattern && !ctxPattern.test(combinedText)) {
@@ -520,10 +586,7 @@ export function tagArticleDeterministic(
 
   // 1. Match C-Suite Executives from ENTITY_GRAPH (e.g., "Jensen Huang" -> NVDA)
   for (const exec of EXECUTIVE_RULES) {
-    const hit = exec.patterns.some((re) => {
-      re.lastIndex = 0;
-      return re.test(combinedText);
-    });
+    const hit = exec.patterns.some((m) => matchesTerm(combinedText, m));
     if (hit) {
       matchedExecutives.push(exec.name);
       maxEntitySensitivity = Math.max(maxEntitySensitivity, exec.sensitivity);
@@ -538,10 +601,7 @@ export function tagArticleDeterministic(
 
   // 2. Match Supply-Chain Nodes from ENTITY_GRAPH (e.g., "TSMC", "CoWoS", "ASML", "SK Hynix")
   for (const sc of SUPPLY_CHAIN_RULES) {
-    const hit = sc.patterns.some((re) => {
-      re.lastIndex = 0;
-      return re.test(combinedText);
-    });
+    const hit = sc.patterns.some((m) => matchesTerm(combinedText, m));
     if (hit) {
       matchedSupplyChain.push(sc.entity);
       maxEntitySensitivity = Math.max(maxEntitySensitivity, sc.sensitivity);
@@ -556,10 +616,7 @@ export function tagArticleDeterministic(
 
   // 3. Match Flagship Products from ENTITY_GRAPH (e.g., "Blackwell", "Ozempic", "Full Self-Driving")
   for (const prod of PRODUCT_RULES) {
-    const hit = prod.patterns.some((re) => {
-      re.lastIndex = 0;
-      return re.test(combinedText);
-    });
+    const hit = prod.patterns.some((m) => matchesTerm(combinedText, m));
     if (hit) {
       matchedProducts.push(prod.name);
       maxEntitySensitivity = Math.max(maxEntitySensitivity, prod.sensitivity);
@@ -574,10 +631,7 @@ export function tagArticleDeterministic(
 
   // 4. Match Regulatory & Macro Entities from ENTITY_GRAPH
   for (const reg of REGULATORY_RULES) {
-    const hit = reg.patterns.some((re) => {
-      re.lastIndex = 0;
-      return re.test(combinedText);
-    });
+    const hit = reg.patterns.some((m) => matchesTerm(combinedText, m));
     if (hit) {
       matchedRegulatoryMacro.push(reg.phrase);
       maxEntitySensitivity = Math.max(maxEntitySensitivity, reg.sensitivity);
@@ -600,8 +654,7 @@ export function tagArticleDeterministic(
   if (options.customTopics) {
     for (const topic of options.customTopics) {
       if (!topic.enabled || !topic.query.trim()) continue;
-      const re = buildBoundaryRegex(topic.query.trim(), false);
-      if (re.test(combinedText)) {
+      if (containsTokenBoundary(combinedText, topic.query.trim(), false, true)) {
         matchedCustomTopics.push(topic.query.trim());
         maxEntitySensitivity = Math.max(
           maxEntitySensitivity,
@@ -633,9 +686,7 @@ export function tagArticleDeterministic(
 
   const finalTickers = Array.from(matched).filter((sym) => {
     if (entityMappedTickers.has(sym)) return true;
-    const hasCashtag = new RegExp(`\\$${escapeRegex(sym)}\\b`).test(
-      combinedText,
-    );
+    const hasCashtag = containsCashtag(combinedText, sym);
     if (hasCashtag) return true;
     if (hasNegativeExclusion(sym, combinedText)) {
       const profile = ALL_SYMBOLS.find(
@@ -645,8 +696,7 @@ export function tagArticleDeterministic(
       const coreName = profile.name
         .replace(/,?\s+(?:Inc\.?|Corporation|Corp\.?|Company|plc).*$/i, '')
         .trim();
-      const namePattern = new RegExp(`\\b${escapeRegex(coreName)}\\b`, 'i');
-      return namePattern.test(combinedText);
+      return containsTokenBoundary(combinedText, coreName, false, false);
     }
     return true;
   });
@@ -762,7 +812,6 @@ export function createGeminiTickerDisambiguator(
             contents: prompt,
             config: {
               responseMimeType: 'application/json',
-              temperature: 0,
               maxOutputTokens: 120,
               abortSignal,
             },

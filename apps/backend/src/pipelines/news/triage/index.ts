@@ -100,14 +100,6 @@ export interface TriageStorageLike {
   getQuote?: (symbol: string) => Promise<Quote | null> | Quote | null;
 }
 
-export interface TriageDiscordDispatcherLike {
-  dispatchTriageAlert?: (
-    record: NewsTriageRecord,
-    decision: Stage3DispatchDecision,
-  ) => Promise<{ messageId?: string; channelId?: string } | void>;
-  sendTestAlert?: () => Promise<{ ok: boolean; messageId?: string; error?: string }>;
-}
-
 export interface CriticalNewsTriagePipelineOptions {
   apiKey?: string;
   triageModel?: string;
@@ -121,7 +113,6 @@ export interface CriticalNewsTriagePipelineOptions {
   realtime?: {
     broadcast: (message: WsServerMessage) => void;
   };
-  discordDispatcher?: TriageDiscordDispatcherLike;
   rssAdapter?: Pick<RssNewsAdapter, 'fetchSingleFeed'>;
   createGeminiClient?: (apiKey: string) => GeminiTriageClientLike;
 }
@@ -144,7 +135,7 @@ export interface TriageIngestionSummary {
   droppedStage0: number;
   storedLowStage1: number;
   triagedStage2: number;
-  dispatchedDiscord: number;
+  dispatchedAlerts: number;
   records: NewsTriageRecord[];
 }
 
@@ -164,7 +155,6 @@ export class CriticalNewsTriagePipeline {
   private readonly realtime?: {
     broadcast: (message: WsServerMessage) => void;
   };
-  private discordDispatcher?: TriageDiscordDispatcherLike;
   private readonly rssAdapter?: Pick<RssNewsAdapter, 'fetchSingleFeed'>;
   private readonly createGeminiClient?: (
     apiKey: string,
@@ -180,7 +170,6 @@ export class CriticalNewsTriagePipeline {
     this.storage = options.storage;
     this.quotaGovernor = options.quotaGovernor;
     this.realtime = options.realtime;
-    this.discordDispatcher = options.discordDispatcher;
     this.rssAdapter = options.rssAdapter;
     this.createGeminiClient = options.createGeminiClient;
 
@@ -209,10 +198,6 @@ export class CriticalNewsTriagePipeline {
         await this.persistRecord(completedRecord);
       },
     });
-  }
-
-  setDiscordDispatcher(dispatcher: TriageDiscordDispatcherLike): void {
-    this.discordDispatcher = dispatcher;
   }
 
   private setMemoryRecord(record: NewsTriageRecord): void {
@@ -346,7 +331,7 @@ export class CriticalNewsTriagePipeline {
     let droppedStage0 = 0;
     let storedLowStage1 = 0;
     let triagedStage2 = 0;
-    let dispatchedDiscord = 0;
+    let dispatchedAlerts = 0;
 
     const stage2Promises: Array<Promise<NewsTriageRecord>> = [];
     const lowRecords: NewsTriageRecord[] = [];
@@ -458,7 +443,6 @@ export class CriticalNewsTriagePipeline {
           marketImpactHypothesis: null,
           priceContext: null,
           modelUsed: 'local_scorer',
-          dispatchedToDiscord: false,
           userFeedback: null,
           createdAt: nowIso,
         };
@@ -500,11 +484,11 @@ export class CriticalNewsTriagePipeline {
     const stage2Records = await Promise.all(stage2Promises);
     triagedStage2 = stage2Records.length;
 
-    // STAGE 3 — Cooldown, Escalation & Discord Dispatch
+    // STAGE 3 — Cooldown, Escalation & In-App Alert Dispatch
     for (const record of stage2Records) {
       const dispatched = await this.runStage3Dispatch(record, ownerCtx, now);
       if (dispatched) {
-        dispatchedDiscord += 1;
+        dispatchedAlerts += 1;
       }
     }
 
@@ -513,7 +497,7 @@ export class CriticalNewsTriagePipeline {
       droppedStage0,
       storedLowStage1,
       triagedStage2,
-      dispatchedDiscord,
+      dispatchedAlerts,
       records: [...stage2Records, ...lowRecords],
     };
   }
@@ -695,7 +679,6 @@ export class CriticalNewsTriagePipeline {
       marketImpactHypothesis: `Intraday ${anomaly.triggeredBy.replace(/_/g, ' ')} breakout`,
       priceContext,
       modelUsed,
-      dispatchedToDiscord: false,
       userFeedback: null,
       createdAt: nowIso,
     };
@@ -727,22 +710,6 @@ export class CriticalNewsTriagePipeline {
       return false;
     }
 
-    let discordResult: { messageId?: string; channelId?: string } | void =
-      undefined;
-    if (this.discordDispatcher?.dispatchTriageAlert) {
-      try {
-        discordResult = await this.discordDispatcher.dispatchTriageAlert(
-          record,
-          decision,
-        );
-      } catch {
-        // Discord outage should never break local alerting
-      }
-    }
-
-    record.dispatchedToDiscord = true;
-    await this.persistRecord(record);
-
     const primarySymbol = record.affectedTickers[0] ?? 'MARKET';
     const alertEvent: AlertEvent = {
       id: `alt_${crypto.randomBytes(6).toString('hex')}`,
@@ -757,8 +724,6 @@ export class CriticalNewsTriagePipeline {
             : 'MEDIUM',
       title: record.headline,
       body: record.whyItMatters ?? record.headline,
-      discordMessageId: discordResult?.messageId ?? null,
-      discordChannelId: discordResult?.channelId ?? null,
       isRead: false,
       triggeredAt: now.toISOString(),
     };
@@ -899,8 +864,7 @@ export class CriticalNewsTriagePipeline {
   }
 
   /**
-   * Handle user feedback from either the Web UI (`POST /api/triage/:id/feedback`) or
-   * Discord buttons (`[🔕 Mute Story 6h]` / `[🚫 False Alarm (Train Filter)]`).
+   * Handle user feedback from the Web UI (`POST /api/triage/:id/feedback`).
    */
   async submitFeedback(
     triageIdOrClusterKey: string,
@@ -913,7 +877,7 @@ export class CriticalNewsTriagePipeline {
   }> {
     let record = await this.getTriageById(triageIdOrClusterKey);
     if (!record) {
-      // Also allow looking up by clusterKey (for Discord `triage:mute:<clusterKey>`)
+      // Also allow looking up by clusterKey
       for (const r of this.memoryRecords.values()) {
         if (r.clusterKey === triageIdOrClusterKey) {
           record = r;

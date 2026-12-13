@@ -16,6 +16,10 @@ import {
 import { config as defaultConfig, type AppConfig } from '../config.js';
 import type { StorageAdapter } from '../types/container.js';
 import {
+  canonicalizeUsername,
+  validateAndCanonicalizeUsername,
+} from '../utils/precis.js';
+import {
   classifyRequestOrigin,
   constantTimeSecretDummyCheck,
   getRateLimitClientKey,
@@ -121,12 +125,86 @@ function setSessionCookie(
   );
 }
 
-function clearSessionCookie(req: Request, res: Response): void {
+export function clearSessionCookie(req: Request, res: Response): void {
   const secureAttr = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
     `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureAttr}`,
   );
+}
+
+export function extractIpPrefix(req: Request): string | null {
+  const raw = getRequestClientIp(req)?.trim() ?? '';
+  if (!raw) return null;
+  const cleaned = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  const ipv4Parts = cleaned.split('.');
+  if (ipv4Parts.length === 4 && ipv4Parts.every((p) => /^\d{1,3}$/.test(p))) {
+    if (cleaned === '127.0.0.1') return '127.0.0.1';
+    return `${ipv4Parts[0]}.${ipv4Parts[1]}.${ipv4Parts[2]}.0/24`;
+  }
+  if (cleaned.includes(':')) {
+    if (cleaned === '::1') return '::1';
+    const groups = cleaned.split(':').filter(Boolean);
+    return `${groups.slice(0, 3).join(':')}::/48`;
+  }
+  return null;
+}
+
+function unquoteClientHint(raw: string | undefined): string {
+  if (!raw) return '';
+  return raw.trim().replace(/^"+|"+$/g, '').trim();
+}
+
+export function extractSessionClientMetadata(req: Request): {
+  deviceLabel: string;
+  browserLabel: string;
+  ipPrefix: string | null;
+} {
+  const chPlatform = unquoteClientHint(req.header('sec-ch-ua-platform'));
+  const chMobile = req.header('sec-ch-ua-mobile')?.trim() === '?1';
+  const chModel = unquoteClientHint(req.header('sec-ch-ua-model'));
+  const chUa = req.header('sec-ch-ua') ?? '';
+  const ua = req.header('user-agent') ?? '';
+
+  let browserLabel = 'Unknown browser';
+  if (chUa) {
+    const brandMatches = Array.from(
+      chUa.matchAll(/"([^"]+)"\s*;\s*v="([^"]+)"/g),
+    );
+    const preferred = brandMatches.find(
+      (m) => !/not.?a.?brand|chromium/i.test(m[1] ?? ''),
+    ) ?? brandMatches[0];
+    if (preferred?.[1]) {
+      browserLabel = preferred[2]
+        ? `${preferred[1]} ${preferred[2]}`
+        : preferred[1];
+    }
+  } else if (ua) {
+    if (/Edg\//i.test(ua)) browserLabel = 'Edge';
+    else if (/Firefox\//i.test(ua)) browserLabel = 'Firefox';
+    else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browserLabel = 'Chrome';
+    else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browserLabel = 'Safari';
+  }
+
+  let deviceLabel = 'Unknown device';
+  if (chModel) {
+    deviceLabel = chPlatform ? `${chModel} (${chPlatform})` : chModel;
+  } else if (chPlatform) {
+    deviceLabel = chMobile ? `${chPlatform} Mobile` : `${chPlatform} Desktop`;
+  } else if (ua) {
+    if (/iPhone/i.test(ua)) deviceLabel = 'iPhone';
+    else if (/iPad/i.test(ua)) deviceLabel = 'iPad';
+    else if (/Android/i.test(ua)) deviceLabel = 'Android Mobile';
+    else if (/Windows/i.test(ua)) deviceLabel = 'Windows Desktop';
+    else if (/Macintosh|Mac OS X/i.test(ua)) deviceLabel = 'macOS Desktop';
+    else if (/Linux/i.test(ua)) deviceLabel = 'Linux Desktop';
+  }
+
+  return {
+    deviceLabel: deviceLabel.slice(0, 80),
+    browserLabel: browserLabel.slice(0, 80),
+    ipPrefix: extractIpPrefix(req),
+  };
 }
 
 function asyncHandler(
@@ -292,7 +370,10 @@ export function createApprovalGateMiddleware(
 export interface AuthRouterDeps {
   storage: StorageAdapter;
   config?: AppConfig;
-  realtimeHub?: { disconnectUser(userId: string): number };
+  realtimeHub?: {
+    disconnectUser(userId: string): number;
+    disconnectSession?(tokenHash: string): number;
+  };
 }
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
@@ -338,52 +419,14 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     res.json(payload);
   });
 
-  router.delete(
-    '/me',
-    asyncHandler(async (req, res) => {
-      if (!req.user) {
-        res.status(401).json({
-          error: 'Authentication required.',
-          code: 'AUTH_REQUIRED',
-        });
-        return;
-      }
-
-      if (
-        req.user.role === 'admin' ||
-        isConfiguredAdminUsername(req.user.username, config)
-      ) {
-        res.status(403).json({
-          error: 'Admin accounts cannot be self-deleted.',
-          code: 'ADMIN_DELETE_FORBIDDEN',
-        });
-        return;
-      }
-
-      const deletedUser = req.user;
-      await storage.deleteUserAndData(deletedUser.id);
-      realtimeHub?.disconnectUser(deletedUser.id);
-      clearSessionCookie(req, res);
-
-      await storage
-        .recordActivityLog({
-          eventType: 'account_deleted',
-          userId: deletedUser.id,
-          username: deletedUser.username,
-          ip: getRequestClientIp(req),
-          route: '/api/auth/me',
-          statusCode: 200,
-        })
-        .catch(() => {
-          // Never fail account deletion on activity log write failure
-        });
-
-      res.status(200).json({
-        ok: true,
-        deletedUserId: deletedUser.id,
-      });
-    }),
-  );
+  router.delete('/me', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(410).json({
+      error: 'endpoint_retired',
+      code: 'ENDPOINT_RETIRED',
+      message: 'Self-service account deletion has moved to DELETE /api/account.',
+    });
+  });
 
   router.post(
     '/register',
@@ -391,9 +434,20 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     asyncHandler(async (req, res) => {
       const rawUsername =
         typeof req.body?.username === 'string' ? req.body.username : '';
-      const username = normalizeUsername(rawUsername);
+      const validated = validateAndCanonicalizeUsername(rawUsername);
 
-      if (!isValidUsername(username)) {
+      if (!validated.ok) {
+        if (validated.code === 'RESERVED_USERNAME') {
+          recordAuthActivitySafe(storage, req, 'register_rejected', 400, {
+            username: rawUsername.trim(),
+            metadata: { reason: 'reserved_username' },
+          });
+          res.status(400).json({
+            error: validated.message,
+            code: 'RESERVED_USERNAME',
+          });
+          return;
+        }
         res.status(400).json({
           error:
             'Username must be 2–32 characters (letters, numbers, ".", "_", or "-").',
@@ -402,6 +456,8 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         return;
       }
 
+      const username = validated.display;
+
       if (isConfiguredAdminUsername(username, config)) {
         recordAuthActivitySafe(storage, req, 'register_rejected', 409, {
           username,
@@ -409,6 +465,20 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         });
         res.status(409).json({
           error: 'That username is already taken.',
+          code: 'USERNAME_TAKEN',
+        });
+        return;
+      }
+
+      const reservedCheck =
+        await storage.isUsernameReservedOrQuarantined?.(validated.canonical);
+      if (reservedCheck?.blocked) {
+        recordAuthActivitySafe(storage, req, 'register_rejected', 409, {
+          username,
+          metadata: { reason: reservedCheck.reason ?? 'reserved_username' },
+        });
+        res.status(409).json({
+          error: 'That username is reserved or currently unavailable.',
           code: 'USERNAME_TAKEN',
         });
         return;
@@ -472,10 +542,12 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       const expiresAt = new Date(
         Date.now() + SESSION_TTL_SECONDS * 1000,
       ).toISOString();
+      const clientMeta = extractSessionClientMetadata(req);
       await storage.createSession({
         tokenHash,
         userId: user.id,
         expiresAt,
+        ...clientMeta,
       });
 
       setSessionCookie(req, res, rawToken);
@@ -547,10 +619,12 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         const expiresAt = new Date(
           Date.now() + SESSION_TTL_SECONDS * 1000,
         ).toISOString();
+        const clientMeta = extractSessionClientMetadata(req);
         await storage.createSession({
           tokenHash,
           userId: user.id,
           expiresAt,
+          ...clientMeta,
         });
 
         setSessionCookie(req, res, rawToken);
@@ -589,10 +663,12 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       const expiresAt = new Date(
         Date.now() + SESSION_TTL_SECONDS * 1000,
       ).toISOString();
+      const clientMeta = extractSessionClientMetadata(req);
       await storage.createSession({
         tokenHash,
         userId: user.id,
         expiresAt,
+        ...clientMeta,
       });
 
       setSessionCookie(req, res, rawToken);
@@ -609,35 +685,100 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     }),
   );
 
+  // Step-up re-authentication for sensitive account/session operations (AC-05 / AC-08)
+  router.post(
+    '/reauth',
+    authRateLimiter,
+    asyncHandler(async (req, res) => {
+      if (!req.user || !req.sessionTokenHash) {
+        res.status(401).json({
+          error: 'Authentication required.',
+          code: 'AUTH_REQUIRED',
+        });
+        return;
+      }
+
+      const rawUsername =
+        typeof req.body?.username === 'string' ? req.body.username : '';
+      const rawAdminSecret =
+        typeof req.body?.adminSecret === 'string' ? req.body.adminSecret : '';
+
+      const providedCanonical = canonicalizeUsername(rawUsername);
+      const actualCanonical = canonicalizeUsername(req.user.username);
+      const usernameMatches =
+        providedCanonical !== null &&
+        actualCanonical !== null &&
+        providedCanonical === actualCanonical;
+
+      const isAdmin =
+        req.user.role === 'admin' ||
+        isConfiguredAdminUsername(req.user.username, config);
+
+      let secretOk = true;
+      if (isAdmin && config.adminSecret.trim().length > 0) {
+        secretOk = timingSafeSecretEquals(rawAdminSecret, config.adminSecret);
+      } else {
+        constantTimeSecretDummyCheck(rawAdminSecret);
+      }
+
+      if (!usernameMatches || !secretOk) {
+        recordAuthActivitySafe(storage, req, 'login_rejected', 401, {
+          userId: req.user.id,
+          username: req.user.username,
+          metadata: { reason: 'reauth_failed' },
+        });
+        res.status(401).json({
+          error: 'Re-authentication failed. Please verify your credentials.',
+          code: 'INVALID_CREDENTIALS',
+        });
+        return;
+      }
+
+      const reauthenticatedAt =
+        (await storage.touchSessionReauth?.(req.sessionTokenHash)) ??
+        new Date().toISOString();
+      recordAuthActivitySafe(storage, req, 'reauth_success', 200, {
+        userId: req.user.id,
+        username: req.user.username,
+      });
+      res.status(200).json({
+        ok: true,
+        reauthenticatedAt,
+      });
+    }),
+  );
+
   router.post(
     '/logout',
     asyncHandler(async (req, res) => {
       const priorUser = req.user ?? null;
-      if (req.sessionTokenHash) {
-        await storage.deleteSession(req.sessionTokenHash);
-      } else {
+      let tokenHashToRevoke = req.sessionTokenHash ?? null;
+      if (!tokenHashToRevoke) {
         const cookies = parseCookies(req.headers.cookie);
         const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
         const headerToken = req.header('x-meridian-session')?.trim();
         const rawToken = cookieToken || headerToken || '';
         if (rawToken) {
-          await storage.deleteSession(hashSessionToken(rawToken));
+          tokenHashToRevoke = hashSessionToken(rawToken);
         }
       }
 
-      if (priorUser?.id) {
-        realtimeHub?.disconnectUser(priorUser.id);
+      if (tokenHashToRevoke) {
+        await storage.deleteSession(tokenHashToRevoke);
+        if (realtimeHub?.disconnectSession) {
+          realtimeHub.disconnectSession(tokenHashToRevoke);
+        } else if (priorUser?.id) {
+          realtimeHub?.disconnectUser(priorUser.id);
+        }
       }
+
       clearSessionCookie(req, res);
-      recordAuthActivitySafe(storage, req, 'logout', 200, {
+      res.setHeader('Clear-Site-Data', '"cache", "cookies"');
+      recordAuthActivitySafe(storage, req, 'logout', 204, {
         userId: priorUser?.id ?? null,
         username: priorUser?.username ?? null,
       });
-      const payload: AuthSessionResponse = {
-        authenticated: false,
-        user: null,
-      };
-      res.status(200).json(payload);
+      res.status(204).end();
     }),
   );
 

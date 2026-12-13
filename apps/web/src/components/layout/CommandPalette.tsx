@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Building2,
   Globe,
   Search,
   Sparkles,
@@ -12,17 +11,21 @@ import {
 import {
   ALL_SYMBOLS,
   ENTITY_GRAPH,
-  FUNDS,
   MACRO_SYMBOLS,
+  tryConvertUsdToCad,
   type Quote,
 } from '@meridian/shared';
-import { GlassBadge, GlassSheet } from '../glass';
-import { uxMotion, uxRadius } from '../../design-system';
-import { useTheme } from '../../hooks/useTheme';
+import {
+  AppSheet,
+  AppStatusBadge,
+  uxMotion,
+  uxRadius,
+} from '../../design-system';
 import { useLiveQuotes } from '../../hooks/useLiveQuotes';
+import { useTheme } from '../../hooks/useTheme';
 import { search as apiSearch, type SearchResponse } from '../../lib/api';
-import { tryConvertUsdToCad } from '@meridian/shared';
 import { formatCurrency, formatSignedPercent } from '../../lib/format';
+import { ROUTES, stockDetailPath } from '../../routes';
 
 export interface CommandPaletteProps {
   isOpen: boolean;
@@ -32,7 +35,7 @@ export interface CommandPaletteProps {
 
 interface SearchHit {
   id: string;
-  kind: 'ticker' | 'macro' | 'fund' | 'executive' | 'topic';
+  kind: 'ticker' | 'macro' | 'executive' | 'topic';
   title: string;
   subtitle: string;
   badge: string;
@@ -41,16 +44,12 @@ interface SearchHit {
   priceUsd?: number;
 }
 
-/**
- * Floating flat 2D search palette (`Cmd/Ctrl+K`) rendered inside a `<GlassSheet />`.
- * Searches tickers (Top 12 + Top 100 + custom US/TSX), macro symbols (`^GSPC`, `^VIX`, etc.),
- * 13F institutional funds, C-suite executives (`"Jensen Huang"` -> jumps to `NVDA`!),
- * and custom watch topics. Zero politicians!
- */
+const EMPTY_QUOTES: Record<string, Quote> = {};
+
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
-  quotesBySymbol = {},
+  quotesBySymbol = EMPTY_QUOTES,
 }) => {
   const navigate = useNavigate();
   const { primaryCurrency } = useTheme();
@@ -73,7 +72,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (!isOpen) return;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      setRemoteHits([]);
+      setRemoteHits((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
@@ -94,7 +93,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               title: `${exec.name} → ${exec.tickers.join(', ')}`,
               subtitle: `${exec.role} · Executive Match`,
               badge: 'EXECUTIVE',
-              route: `/stock/${encodeURIComponent(primaryTicker)}`,
+              route: stockDetailPath(primaryTicker),
             });
           }
         }
@@ -107,7 +106,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               title: topic.query,
               subtitle: `Watch Topic · Linked: ${topic.linkedTickers.join(', ') || 'Broad'}`,
               badge: 'WATCH TOPIC',
-              route: '/watchlist',
+              route: ROUTES.STOCKS,
             });
           }
         }
@@ -121,7 +120,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               title: tk.symbol,
               subtitle: `${tk.name}${tk.sector ? ` · ${tk.sector}` : ''}`,
               badge: tk.symbol.endsWith('.TO') ? 'TSX' : 'EQUITY',
-              route: `/stock/${encodeURIComponent(tk.symbol)}`,
+              route: stockDetailPath(tk.symbol),
               priceUsd:
                 quote?.priceUsd && Number.isFinite(quote.priceUsd) && quote.priceUsd > 0
                   ? quote.priceUsd
@@ -141,12 +140,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [isOpen, query]);
+  }, [isOpen, query, quotesBySymbol]);
 
   const combinedHits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
 
-    // 1. C-suite Executive matches from ENTITY_GRAPH ("Jensen Huang" -> NVDA)
     const executiveMatches: SearchHit[] = q
       ? ENTITY_GRAPH.executives
           .filter(
@@ -166,14 +164,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               title: `${exec.name} → ${exec.tickers.join(', ')}`,
               subtitle: `${exec.role} · Jumps to ${primaryTicker}`,
               badge: 'EXECUTIVE',
-              route: `/stock/${encodeURIComponent(primaryTicker)}`,
+              route: stockDetailPath(primaryTicker),
               priceUsd: quote?.priceUsd,
               changePct: quote?.changePct,
             };
           })
       : [];
 
-    // 2. Ticker matches
     const tickerMatches = ALL_SYMBOLS.filter((item) => {
       if (!q) return true;
       return (
@@ -211,7 +208,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           title: item.symbol,
           subtitle: `${item.name} · ${item.sector}`,
           badge: item.isBenchmark ? 'INDEX' : item.isTop12 ? 'BELLWETHER' : 'EQUITY',
-          route: `/stock/${encodeURIComponent(item.symbol)}`,
+          route: stockDetailPath(item.symbol),
           changePct: quote?.changePct,
           priceUsd:
             quote?.priceUsd && Number.isFinite(quote.priceUsd) && quote.priceUsd > 0
@@ -220,7 +217,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         };
       });
 
-    // 3. Macro Symbols
     const macroMatches: SearchHit[] = q
       ? MACRO_SYMBOLS.filter(
           (m) =>
@@ -236,28 +232,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             title: `${m.shortLabel} (${m.symbol})`,
             subtitle: `${m.label} · ${m.description}`,
             badge: 'MACRO',
-            route: '/',
+            route: stockDetailPath(m.symbol),
           }))
       : [];
-
-    // 4. 13F Funds
-    const fundMatches = FUNDS.filter((f) => {
-      if (!q) return false;
-      return (
-        f.name.toLowerCase().includes(q) ||
-        f.manager.toLowerCase().includes(q) ||
-        f.strategy.toLowerCase().includes(q)
-      );
-    })
-      .slice(0, 5)
-      .map((f): SearchHit => ({
-        id: `fund:${f.id}`,
-        kind: 'fund',
-        title: f.name,
-        subtitle: `${f.manager} · ${f.strategy}`,
-        badge: '13F FUND',
-        route: `/funds/${encodeURIComponent(f.id)}`,
-      }));
 
     if (!q) {
       return [
@@ -268,27 +245,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           title: `${exec.name} → ${exec.tickers.join(', ')}`,
           subtitle: `${exec.role}`,
           badge: 'EXECUTIVE',
-          route: `/stock/${encodeURIComponent(exec.tickers[0] ?? 'NVDA')}`,
-        })),
-        ...FUNDS.slice(0, 2).map((f): SearchHit => ({
-          id: `fund:${f.id}`,
-          kind: 'fund',
-          title: f.name,
-          subtitle: `${f.manager} · 13F Portfolio`,
-          badge: '13F FUND',
-          route: `/funds/${encodeURIComponent(f.id)}`,
+          route: stockDetailPath(exec.tickers[0] ?? 'NVDA'),
         })),
       ];
     }
 
-    // Deduplicate by kind + normalized key (preferring earlier local priced items over remote hits)
     const seen = new Set<string>();
     const list: SearchHit[] = [];
     for (const hit of [
       ...executiveMatches,
       ...tickerMatches,
       ...macroMatches,
-      ...fundMatches,
       ...remoteHits,
     ]) {
       const normalizedTitle =
@@ -344,7 +311,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   return (
-    <GlassSheet
+    <AppSheet
       isOpen={isOpen}
       onClose={onClose}
       placement="center"
@@ -379,8 +346,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search stocks, CEOs, market indexes, or funds…"
-            aria-label="Search tickers, executives, macro, or 13F funds"
+            placeholder="Search US/TSX stocks, CEOs, or market indexes…"
+            aria-label="Search tickers, executives, or macro indexes"
             className="h-9 flex-1 bg-transparent text-base md:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
@@ -389,7 +356,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             aria-label="Close search palette"
             className={`coarse-hit-target inline-flex h-8 w-8 items-center justify-center ${uxRadius('pill')} text-[var(--text-secondary)] pill-hover-surface hover:text-[var(--text-primary)] ${uxMotion('micro')}`}
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -400,8 +367,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         >
           {combinedHits.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-[var(--text-muted)]">
-              No matching companies, executives, indexes, or funds for
-              &ldquo;{query}&rdquo;.
+              No matching stocks, executives, or indexes for &ldquo;{query}&rdquo;.
             </div>
           ) : (
             combinedHits.map((hit, idx) => {
@@ -425,8 +391,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <span className="lg-surface lg-surface-subtle flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--accent)]">
                       {hit.kind === 'ticker' ? (
                         <TrendingUp className="h-4 w-4" aria-hidden="true" />
-                      ) : hit.kind === 'fund' ? (
-                        <Building2 className="h-4 w-4" aria-hidden="true" />
                       ) : hit.kind === 'executive' ? (
                         <UserCheck className="h-4 w-4" aria-hidden="true" />
                       ) : hit.kind === 'macro' ? (
@@ -440,18 +404,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         <span className="font-mono text-sm font-semibold">
                           {hit.title}
                         </span>
-                        <GlassBadge
+                        <AppStatusBadge
                           size="xs"
-                          tone={
-                            hit.kind === 'executive'
-                              ? 'accent'
-                              : hit.kind === 'fund'
-                                ? 'warn'
-                                : 'neutral'
-                          }
+                          tone={hit.kind === 'executive' ? 'accent' : 'neutral'}
                         >
                           {hit.badge}
-                        </GlassBadge>
+                        </AppStatusBadge>
                       </div>
                       <div className="truncate text-xs text-[var(--text-secondary)]">
                         {hit.subtitle}
@@ -460,7 +418,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   </div>
 
                   {hit.priceUsd !== undefined && hit.priceUsd > 0 ? (
-                    <div className="shrink-0 text-right font-mono tabular-nums">
+                    <div
+                      className="shrink-0 text-right font-mono tabular-nums"
+                      aria-live="off"
+                    >
                       <div className="text-xs font-semibold text-[var(--text-primary)]">
                         {formatCurrency(
                           primaryCurrency === 'CAD'
@@ -486,11 +447,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       )}
                     </div>
                   ) : hit.kind === 'ticker' ? (
-                    <span
-                      className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]"
-                      aria-label="Live price unavailable"
-                    >
-                      —
+                    <span className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">Live price unavailable</span>
                     </span>
                   ) : null}
                 </button>
@@ -499,6 +458,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
       </div>
-    </GlassSheet>
+    </AppSheet>
   );
 };

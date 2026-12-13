@@ -38,6 +38,8 @@ export * from './types/ws.js';
 export * from './types/uiProps.js';
 export * from './types/calendar.js';
 export * from './types/release.js';
+export * from './types/verification.js';
+export * from './types/account.js';
 
 export * from './math/financial.js';
 export * from './math/marketHours.js';
@@ -281,6 +283,9 @@ export function normalizeHomepageLayout(raw?: unknown): HomepageLayoutConfig {
   };
 }
 
+export const SEC_13F_LAG_NOTICE =
+  'SEC Form 13F filings are delayed up to 45 days after quarter-end.';
+
 export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   theme: 'daylight',
   customTheme: null,
@@ -298,16 +303,7 @@ export const DEFAULT_APP_SETTINGS: Omit<AppSettings, 'updatedAt'> = {
   showMovingAverages: true,
   showDrawdowns: false,
   showCatalystMarkers: true,
-  discordAlertProfile: 'high_signal',
-  discordCategories: {
-    executive: true,
-    sec_8k: true,
-    anomaly: true,
-    supply_chain: true,
-    macro: true,
-    insiders: true,
-    earnings: true,
-  },
+  alertMinTier: 'corroborated',
   quietHoursEnabled: false,
   quietHoursStartEt: '23:00',
   quietHoursEndEt: '07:00',

@@ -1,5 +1,7 @@
 import {
   normalizeTickerSymbol,
+  type AccountExportV1,
+  type AccountImportSummary,
   type ActivityEventType,
   type AdminActivityLogsResponse,
   type AdminHostHealthResponse,
@@ -12,26 +14,33 @@ import {
   type CompanyProfile,
   type CustomWatchTopic,
   type FanSpeedLevel,
+  type FeedCircuitStatus,
   type GeminiQuotaStatus,
   type HostServiceControlAction,
   type NoiseBlocklistEntry,
   type Quote,
+  type SessionInfo,
   type UnlockStatus,
   type UserAccount,
+  type VerificationTier,
+  type VerifiedStoryCluster,
+  type VerifyCheckRequest,
+  type VerifyCheckResponse,
   type WatchlistAlertSensitivity,
   type WatchlistItem,
 } from '@meridian/shared';
+import { notifyServiceWorkerLogout } from './sessionBroadcast';
 
 const LEGACY_SERVER_TOKEN_KEY = 'meridian:serverUnlockToken';
 const API_BASE_OVERRIDE_KEY = 'meridian:apiBaseUrl';
 const CACHE_PREFIX = 'meridian:cache:';
-const CACHE_MAX_ENTRIES = 120;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
-export const SW_API_CACHE_NAME = 'meridian-v2-api-cache';
+export const SW_API_CACHE_NAME = 'meridian-public-api-v2';
+const LEGACY_SW_API_CACHE_NAME = 'meridian-v2-api-cache';
 
 /**
- * Private/user-scoped API path prefixes that MUST NEVER be read from or
- * persisted to browser localStorage, matching vite.config.ts Workbox NetworkOnly.
+ * Private/user-scoped API path prefixes that MUST NEVER be cached locally,
+ * matching src/sw.ts Workbox NetworkOnly rules.
  */
 export const NO_LOCAL_CACHE_PREFIXES: readonly string[] = [
   '/api/portfolio',
@@ -41,8 +50,11 @@ export const NO_LOCAL_CACHE_PREFIXES: readonly string[] = [
   '/api/topics',
   '/api/noise-blocklist',
   '/api/auth',
+  '/api/account',
+  '/api/sessions',
   '/api/admin',
   '/api/unlock',
+  '/api/verify',
 ];
 
 export function isNoLocalCachePath(path: string): boolean {
@@ -300,87 +312,10 @@ function getClientHeaders(
   return headers;
 }
 
-function cacheKeyFor(path: string): string {
-  return `${CACHE_PREFIX}${path}`;
-}
-
-export function getCachedResponse<T>(path: string): CachedApiPayload<T> | null {
-  if (isNoLocalCachePath(path)) return null;
-  const raw = safeStorageGet(cacheKeyFor(path));
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as CachedApiPayload<T>;
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      'data' in parsed &&
-      typeof parsed.cachedAt === 'number'
-    ) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function evictOldestCacheEntries(countToRemove = 20): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const entries: Array<{ key: string; cachedAt: number }> = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith(CACHE_PREFIX)) {
-        let cachedAt = 0;
-        try {
-          const parsed = JSON.parse(localStorage.getItem(key) ?? '{}') as {
-            cachedAt?: number;
-          };
-          cachedAt = typeof parsed.cachedAt === 'number' ? parsed.cachedAt : 0;
-        } catch {
-          cachedAt = 0;
-        }
-        entries.push({ key, cachedAt });
-      }
-    }
-    entries.sort((a, b) => a.cachedAt - b.cachedAt);
-    for (const item of entries.slice(0, countToRemove)) {
-      localStorage.removeItem(item.key);
-    }
-  } catch {
-    // ignore
-  }
-}
-
-function writeCacheResponse<T>(path: string, data: T): void {
-  if (isNoLocalCachePath(path)) return;
-  try {
-    if (typeof localStorage === 'undefined') return;
-    let cacheCount = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      if (localStorage.key(i)?.startsWith(CACHE_PREFIX)) {
-        cacheCount += 1;
-      }
-    }
-    if (cacheCount >= CACHE_MAX_ENTRIES) {
-      evictOldestCacheEntries(24);
-    }
-    const payload: CachedApiPayload<T> = {
-      data,
-      cachedAt: Date.now(),
-    };
-    localStorage.setItem(cacheKeyFor(path), JSON.stringify(payload));
-  } catch {
-    evictOldestCacheEntries(32);
-    try {
-      localStorage.setItem(
-        cacheKeyFor(path),
-        JSON.stringify({ data, cachedAt: Date.now() }),
-      );
-    } catch {
-      // ignore if payload too large for localStorage
-    }
-  }
+export function getCachedResponse<T>(_path: string): CachedApiPayload<T> | null {
+  // Legacy meridian:cache:* localStorage caching retired in Phase 4 (AC-15/AC-21);
+  // TanStack Query offlineFirst + Workbox StaleWhileRevalidate manage read caching.
+  return null;
 }
 
 export function clearApiCache(): number {
@@ -399,7 +334,7 @@ export function clearApiCache(): number {
       removed += 1;
     }
   } catch {
-    // ignore
+    // ignore storage errors
   }
   return removed;
 }
@@ -407,9 +342,13 @@ export function clearApiCache(): number {
 export async function purgeClientCaches(): Promise<number> {
   const removed = clearApiCache();
   safeStorageRemove(LEGACY_SERVER_TOKEN_KEY);
+  notifyServiceWorkerLogout();
   try {
     if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
-      await caches.delete(SW_API_CACHE_NAME);
+      await Promise.allSettled([
+        caches.delete(SW_API_CACHE_NAME),
+        caches.delete(LEGACY_SW_API_CACHE_NAME),
+      ]);
     }
   } catch {
     // ignore Cache Storage errors (e.g. jsdom or restricted contexts)
@@ -465,10 +404,8 @@ export async function apiGet<T>(
 ): Promise<T> {
   const {
     signal,
-    skipCache = false,
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   } = options;
-  const effectiveSkipCache = skipCache || isNoLocalCachePath(path);
   const url = buildApiUrl(path);
 
   const controller = new AbortController();
@@ -499,25 +436,18 @@ export async function apiGet<T>(
     if (!res.ok) {
       const apiErr = await parseErrorResponse(res);
       maybeNotifyAuthError(path, apiErr);
-      if (res.status >= 500 && !effectiveSkipCache) {
-        const cached = getCachedResponse<T>(path);
-        if (cached) {
-          apiStatusState = {
-            ...apiStatusState,
-            isDegraded: true,
-            lastFallbackAt: cached.cachedAt,
-          };
-          notifyStatusListeners();
-          return cached.data;
-        }
+      if (res.status >= 500) {
+        apiStatusState = {
+          ...apiStatusState,
+          isDegraded: true,
+          lastFallbackAt: Date.now(),
+        };
+        notifyStatusListeners();
       }
       throw apiErr;
     }
 
     const data = (await res.json()) as T;
-    if (!effectiveSkipCache) {
-      writeCacheResponse(path, data);
-    }
     apiStatusState = {
       isDegraded: false,
       lastFallbackAt: apiStatusState.lastFallbackAt,
@@ -532,18 +462,12 @@ export async function apiGet<T>(
     if (err instanceof ApiError && err.status < 500) {
       throw err;
     }
-    if (!effectiveSkipCache) {
-      const cached = getCachedResponse<T>(path);
-      if (cached) {
-        apiStatusState = {
-          ...apiStatusState,
-          isDegraded: true,
-          lastFallbackAt: cached.cachedAt,
-        };
-        notifyStatusListeners();
-        return cached.data;
-      }
-    }
+    apiStatusState = {
+      ...apiStatusState,
+      isDegraded: true,
+      lastFallbackAt: Date.now(),
+    };
+    notifyStatusListeners();
     throw err;
   } finally {
     clearTimeout(timer);
@@ -554,7 +478,7 @@ export async function apiGet<T>(
 }
 
 async function apiMutate<T>(
-  method: 'POST' | 'PUT' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   options: ApiMutateOptions = {},
@@ -625,11 +549,20 @@ export function apiPut<T>(
   return apiMutate<T>('PUT', path, body, options);
 }
 
+export function apiPatch<T>(
+  path: string,
+  body?: unknown,
+  options?: ApiMutateOptions,
+): Promise<T> {
+  return apiMutate<T>('PATCH', path, body, options);
+}
+
 export function apiDelete<T = void>(
   path: string,
   options?: ApiMutateOptions,
+  body?: unknown,
 ): Promise<T> {
-  return apiMutate<T>('DELETE', path, undefined, options);
+  return apiMutate<T>('DELETE', path, body, options);
 }
 
 /* ============================================================================
@@ -770,14 +703,12 @@ export async function createAlertRule(input: {
   type: AlertRuleType;
   threshold?: number | null;
   enabled?: boolean;
-  notifyDiscord?: boolean;
 }): Promise<AlertRule> {
   const res = await apiPost<AlertRule | { rule: AlertRule }>('/api/alerts', {
     symbol: normalizeTickerSymbol(input.symbol),
     type: input.type,
     threshold: input.threshold ?? null,
     enabled: input.enabled ?? true,
-    notifyDiscord: input.notifyDiscord ?? true,
   });
   return res && typeof res === 'object' && 'rule' in res ? res.rule : res;
 }
@@ -844,11 +775,139 @@ export function logoutSession(): Promise<AuthSessionResponse | void> {
   return apiPost<AuthSessionResponse | void>('/api/auth/logout');
 }
 
-export function deleteMyAccount(): Promise<{
+export function reauthSession(
+  username: string,
+  adminSecret?: string,
+): Promise<{ ok: boolean; reauthenticatedAt: string }> {
+  const trimmedSecret = adminSecret?.trim();
+  return apiPost<{ ok: boolean; reauthenticatedAt: string }>(
+    '/api/auth/reauth',
+    trimmedSecret ? { username, adminSecret: trimmedSecret } : { username },
+  );
+}
+
+export function deleteMyAccount(confirmUsername: string): Promise<{
   ok: boolean;
   deletedUserId: string;
 }> {
-  return apiDelete<{ ok: boolean; deletedUserId: string }>('/api/auth/me');
+  return apiDelete<{ ok: boolean; deletedUserId: string }>(
+    '/api/account',
+    undefined,
+    { confirmUsername },
+  );
+}
+
+export function changeUsername(username: string): Promise<{ user: UserAccount }> {
+  return apiPatch<{ user: UserAccount }>('/api/account/username', { username });
+}
+
+export function getSessions(
+  options?: ApiGetOptions,
+): Promise<{ sessions: SessionInfo[] }> {
+  return apiGet<{ sessions: SessionInfo[] }>('/api/sessions', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export function revokeSession(
+  publicId: string,
+): Promise<{ ok: boolean; revokedPublicId: string }> {
+  return apiDelete<{ ok: boolean; revokedPublicId: string }>(
+    `/api/sessions/${encodeURIComponent(publicId)}`,
+  );
+}
+
+export function revokeOtherSessions(): Promise<{
+  ok: boolean;
+  revokedCount: number;
+}> {
+  return apiPost<{ ok: boolean; revokedCount: number }>(
+    '/api/sessions/revoke-others',
+  );
+}
+
+export function exportAccountJson(
+  options?: ApiGetOptions,
+): Promise<AccountExportV1> {
+  return apiGet<AccountExportV1>('/api/account/export.json', {
+    skipCache: true,
+    ...options,
+  });
+}
+
+export async function exportAccountCsv(): Promise<string> {
+  const res = await fetch(buildApiUrl('/api/account/export.csv'), {
+    method: 'GET',
+    credentials: 'include',
+    headers: getClientHeaders({ Accept: 'text/csv' }),
+  });
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+  return res.text();
+}
+
+export function importAccountData(
+  payload: AccountExportV1,
+  dryRun: boolean,
+): Promise<{ summary: AccountImportSummary }> {
+  return apiPost<{ summary: AccountImportSummary }>('/api/account/import', {
+    dryRun,
+    payload,
+  });
+}
+
+export function verifyCheck(
+  req: VerifyCheckRequest,
+  options?: ApiMutateOptions,
+): Promise<VerifyCheckResponse> {
+  return apiPost<VerifyCheckResponse>('/api/verify/check', req, options);
+}
+
+export interface VerifiedFeedResponse {
+  items: VerifiedStoryCluster[];
+  total: number;
+  circuits: FeedCircuitStatus[];
+  asOf: string;
+}
+
+export function getVerifiedFeed(
+  params: {
+    tier?: VerificationTier;
+    symbol?: string;
+    limit?: number;
+  } = {},
+  options?: ApiGetOptions,
+): Promise<VerifiedFeedResponse> {
+  const qs = new URLSearchParams();
+  if (params.tier) qs.set('tier', params.tier);
+  if (params.symbol) qs.set('symbol', normalizeTickerSymbol(params.symbol));
+  if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiGet<VerifiedFeedResponse>(
+    `/api/feed/verified${query ? `?${query}` : ''}`,
+    options,
+  );
+}
+
+export function getVerifiedCluster(
+  clusterId: string,
+  options?: ApiGetOptions,
+): Promise<{ cluster: VerifiedStoryCluster }> {
+  return apiGet<{ cluster: VerifiedStoryCluster }>(
+    `/api/feed/verified/${encodeURIComponent(clusterId)}`,
+    options,
+  );
+}
+
+export function getFeedCircuits(
+  options?: ApiGetOptions,
+): Promise<{ circuits: FeedCircuitStatus[]; checkedAt: string }> {
+  return apiGet<{ circuits: FeedCircuitStatus[]; checkedAt: string }>(
+    '/api/feed/circuits',
+    options,
+  );
 }
 
 export interface GetAdminActivityLogsParams {

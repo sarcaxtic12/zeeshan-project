@@ -97,7 +97,6 @@ export interface NewsTriageRecord {
   marketImpactHypothesis?: string | null;
   priceContext: TriagePriceContext | null;
   modelUsed: string | null;
-  dispatchedToDiscord: boolean;
   userFeedback: TriageUserFeedback | null;
   createdAt: string;
 }

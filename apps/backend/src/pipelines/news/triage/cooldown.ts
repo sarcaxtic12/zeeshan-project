@@ -90,35 +90,11 @@ export function isWithinQuietHoursEt(
   return currentMins >= startMins || currentMins < endMins;
 }
 
-function isCategoryEnabled(
-  catalystType: CatalystType,
-  categories: AppSettings['discordCategories'],
-): boolean {
-  switch (catalystType) {
-    case 'executive_conduct':
-      return categories.executive;
-    case 'sec_8k_material':
-      return categories.sec_8k;
-    case 'price_anomaly':
-      return categories.anomaly;
-    case 'supply_chain':
-      return categories.supply_chain;
-    case 'macro_shock':
-      return categories.macro;
-    case 'insider_activity':
-      return categories.insiders;
-    case 'earnings_shock':
-      return categories.earnings;
-    default:
-      return true;
-  }
-}
-
 const DEFAULT_COOLDOWN_WINDOW_MS = 4 * 60 * 60 * 1000; // 4 hours
 const MAX_MEMORY_COOLDOWNS = 500;
 
 /**
- * Stage 3 — Anti-Spam Cooldown, Severity Escalation, Quiet Hours & Customizable Discord Router.
+ * Stage 3 — Anti-Spam Cooldown, Severity Escalation & Quiet Hours Alert Router.
  */
 export class Stage3CooldownManager {
   private readonly storage?: CooldownStorageLike;
@@ -181,8 +157,7 @@ export class Stage3CooldownManager {
   }
 
   /**
-   * Mute a story cluster for `durationHours` (default 6h — triggered by Discord `[🔕 Mute Story 6h]`
-   * or Web UI `[Mute Story 6h]`).
+   * Mute a story cluster for `durationHours` (default 6h — triggered by Web UI `[Mute Story 6h]`).
    */
   async muteCluster(
     clusterKey: string,
@@ -234,14 +209,10 @@ export class Stage3CooldownManager {
     const settings: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       ...(context.settings ?? {}),
-      discordCategories: {
-        ...DEFAULT_APP_SETTINGS.discordCategories,
-        ...(context.settings?.discordCategories ?? {}),
-      },
       updatedAt: context.settings?.updatedAt ?? now.toISOString(),
     };
 
-    // 1. Noise / Low never dispatches to Discord
+    // 1. Noise / Low never dispatches alerts
     if (record.severity === 'NOISE' || record.severity === 'LOW') {
       return {
         shouldDispatch: false,
@@ -267,18 +238,7 @@ export class Stage3CooldownManager {
       }
     }
 
-    // 3. Category Toggle Check
-    if (!isCategoryEnabled(record.catalystType, settings.discordCategories)) {
-      return {
-        shouldDispatch: false,
-        channelKind: null,
-        mentionOwner: false,
-        isEscalation: false,
-        suppressionReason: 'category_disabled',
-      };
-    }
-
-    // 4. Per-Stock Sensitivity & Portfolio Check
+    // 3. Per-Stock Sensitivity & Portfolio Check
     const watchlistBySymbol = new Map<string, WatchlistAlertSensitivity>();
     for (const item of context.watchlist ?? []) {
       watchlistBySymbol.set(
@@ -298,7 +258,7 @@ export class Stage3CooldownManager {
       .map((t) => watchlistBySymbol.get(t))
       .filter((s): s is WatchlistAlertSensitivity => Boolean(s));
 
-    // If every matched watchlist ticker is explicitly set to 'silent' (and not in portfolio), suppress Discord
+    // If every matched watchlist ticker is explicitly set to 'silent' (and not in portfolio), suppress alert
     if (
       tickers.length > 0 &&
       sensitivities.length > 0 &&
@@ -317,30 +277,11 @@ export class Stage3CooldownManager {
     const hasSirenTicker =
       hasPortfolioMatch || sensitivities.some((s) => s === 'siren');
 
-    // 5. Alert Profile Severity Gate
-    let profileAllows = false;
-    switch (settings.discordAlertProfile) {
-      case 'critical_only':
-        profileAllows =
-          record.severity === 'CRITICAL' ||
-          (record.severity === 'HIGH' && hasSirenTicker);
-        break;
-      case 'high_signal':
-      case 'custom':
-        profileAllows =
-          record.severity === 'CRITICAL' || record.severity === 'HIGH';
-        break;
-      case 'broad_pulse':
-        profileAllows =
-          record.severity === 'CRITICAL' ||
-          record.severity === 'HIGH' ||
-          record.severity === 'MEDIUM';
-        break;
-      default:
-        profileAllows =
-          record.severity === 'CRITICAL' || record.severity === 'HIGH';
-        break;
-    }
+    // 4. Severity Gate (default: CRITICAL or HIGH, plus MEDIUM on siren/portfolio tickers)
+    const profileAllows =
+      record.severity === 'CRITICAL' ||
+      record.severity === 'HIGH' ||
+      (record.severity === 'MEDIUM' && hasSirenTicker);
 
     if (!profileAllows) {
       return {

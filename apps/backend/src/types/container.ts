@@ -1,10 +1,13 @@
 import type {
+  AccountExportV1,
+  AccountImportSummary,
   ActivityEventType,
   ActivityLogEntry,
   AdminUserSummary,
   AlertEvent,
   AlertRule,
   AnalysisStatus,
+  AnalystConsensusSummary,
   AppSettings,
   CalendarEvent,
   CalendarResponse,
@@ -44,6 +47,7 @@ import type {
   Sec8kFilingEvent,
   SentimentLabel,
   SentimentResponse,
+  SessionInfo,
   SmartMoneyTickerResponse,
   TickerEntityMatches,
   TriageFeedbackAction,
@@ -297,8 +301,63 @@ export interface StorageAdapter {
     tokenHash: string;
     userId: string;
     expiresAt: string;
+    deviceLabel?: string;
+    browserLabel?: string;
+    ipPrefix?: string | null;
   }): Promise<void>;
   getSessionUser(tokenHash: string): Promise<UserAccount | null>;
+  getSessionMeta?(tokenHash: string): Promise<{
+    publicId: string;
+    userId: string;
+    lastReauthAt: string;
+    lastActiveAt: string;
+    expiresAt: string;
+  } | null>;
+  touchSessionReauth?(tokenHash: string): Promise<string | null>;
+  listUserSessions?(
+    userId: string,
+    currentTokenHash: string | null,
+  ): Promise<SessionInfo[]>;
+  revokeSessionByPublicId?(
+    userId: string,
+    publicId: string,
+  ): Promise<{ revoked: boolean; tokenHash: string | null }>;
+  revokeOtherSessions?(
+    userId: string,
+    keepTokenHash: string,
+  ): Promise<{ count: number; revokedTokenHashes: string[] }>;
+  isUsernameReservedOrQuarantined?(
+    canonical: string,
+    nowIso?: string,
+  ): Promise<{ blocked: boolean; reason?: string }>;
+  changeUsername?(input: {
+    userId: string;
+    newDisplay: string;
+    newCanonical: string;
+    ipPrefix: string | null;
+    now?: Date;
+  }): Promise<
+    | { ok: true; user: UserAccount; previousUsername: string }
+    | {
+        ok: false;
+        code:
+          | 'USER_NOT_FOUND'
+          | 'USERNAME_TAKEN'
+          | 'RESERVED_USERNAME'
+          | 'RENAME_COOLDOWN';
+        message: string;
+        nextAllowedAt?: string;
+      }
+  >;
+  deleteUserSelfService?(
+    userId: string,
+    ipPrefix: string | null,
+  ): Promise<{ deleted: boolean; username: string | null }>;
+  importAccountData?(
+    userId: string,
+    payload: AccountExportV1,
+    dryRun: boolean,
+  ): Promise<AccountImportSummary>;
   deleteSession(tokenHash: string): Promise<void>;
   deleteExpiredSessions(): Promise<number>;
   recordActivityLog(entry: RecordActivityLogInput): Promise<void>;
@@ -504,6 +563,9 @@ export interface NewsService {
   }>;
   getInvestorNews(symbol?: string, limit?: number): Promise<NewsArticle[]>;
   getSentiment(symbol: string): Promise<SentimentResponse>;
+  getAnalystConsensus?(
+    symbol: string,
+  ): Promise<AnalystConsensusSummary | null>;
   pollNewsSources(): Promise<{
     fetched: number;
     inserted: number;
@@ -579,37 +641,6 @@ export interface QuotaGovernor {
   }): Promise<GeminiQuotaStatus>;
 }
 
-export interface DiscordBotService {
-  start(): Promise<void>;
-  stop(): Promise<void>;
-  isConnected(): boolean;
-  getLatencyMs(): number | null;
-  dispatchTriageAlert(record: NewsTriageRecord): Promise<{
-    sent: boolean;
-    messageId?: string;
-    channelId?: string;
-  }>;
-  dispatchSec8kAlert?(event: Sec8kFilingEvent): Promise<{
-    sent: boolean;
-    messageId?: string;
-    channelId?: string;
-  }>;
-  dispatchAnomalyAlert?(
-    anomaly: PriceAnomalyEvent,
-    triage?: NewsTriageRecord | null,
-  ): Promise<{
-    sent: boolean;
-    messageId?: string;
-    channelId?: string;
-  }>;
-  sendTestAlert(): Promise<{
-    ok: boolean;
-    channelId?: string;
-    messageId?: string;
-    error?: string;
-  }>;
-}
-
 export interface AppServices {
   config: AppConfig;
   storage: StorageAdapter;
@@ -622,7 +653,6 @@ export interface AppServices {
   triage?: TriageService;
   smartMoney: SmartMoneyService;
   quotaGovernor?: QuotaGovernor;
-  discord?: DiscordBotService;
 }
 
 export type ServiceContainer = AppServices;

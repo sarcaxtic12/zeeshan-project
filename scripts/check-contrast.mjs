@@ -119,6 +119,14 @@ const PAIRS = [
   { name: 'Warn text on card', fg: 'financial.warnText', bg: 'surface.default', minWcag: 4.5, minLc: 60 },
   { name: 'Warn text on warnSoft', fg: 'financial.warnText', bg: 'financial.warnSoft', minWcag: 4.5, minLc: 60 },
   { name: 'Held text on heldSoft', fg: 'chart.heldText', bg: 'chart.heldSoft', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Confirmed fg on bg', fg: 'epistemic.confirmedFg', bg: 'epistemic.confirmedBg', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Confirmed fg on card', fg: 'epistemic.confirmedFg', bg: 'surface.default', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Corroborated fg on bg', fg: 'epistemic.corroboratedFg', bg: 'epistemic.corroboratedBg', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Corroborated fg on card', fg: 'epistemic.corroboratedFg', bg: 'surface.default', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Single Source fg on bg', fg: 'epistemic.singleFg', bg: 'epistemic.singleBg', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Single Source fg on card', fg: 'epistemic.singleFg', bg: 'surface.default', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Unverified fg on bg', fg: 'epistemic.unverifiedFg', bg: 'epistemic.unverifiedBg', minWcag: 4.5, minLc: 60 },
+  { name: 'Epistemic Unverified fg on card', fg: 'epistemic.unverifiedFg', bg: 'surface.default', minWcag: 4.5, minLc: 60 },
   { name: 'Input outline (SC 1.4.11)', fg: 'border.outline', bg: 'surface.default', minWcag: 3.0, minLc: 0 },
 ];
 

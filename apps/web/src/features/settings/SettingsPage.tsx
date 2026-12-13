@@ -12,28 +12,23 @@ import {
   Bell,
   ChevronRight,
   LineChart,
-  LogOut,
   Palette,
   Settings as SettingsIcon,
   Shield,
   SlidersHorizontal,
-  Trash2,
   User,
 } from 'lucide-react';
 import {
   APP_BUILD_SHA,
   APP_VERSION,
-  type DiscordAlertProfile,
   type NoiseBlocklistEntry,
   type ServerHealthMetrics,
 } from '@meridian/shared';
 import {
-  GlassBadge,
-  GlassButton,
-  GlassSegmentedPill,
-  GlassVessel,
-} from '../../components/glass';
-import {
+  AppPillButton,
+  AppPillTabs,
+  AppStatusBadge,
+  FlatDataCard,
   SurfaceTile,
   cn,
   uxDensityStack,
@@ -47,6 +42,7 @@ import {
 } from '../../hooks/useLiveQuotes';
 import { useTheme, type ResolvedTheme } from '../../hooks/useTheme';
 import { apiGet, getNoiseBlocklist } from '../../lib/api';
+import { SettingsAccountSection } from './SettingsAccountSection';
 import { SettingsAlertsSection } from './SettingsAlertsSection';
 import { SettingsAppearanceSection } from './SettingsAppearanceSection';
 import { SettingsMarketSection } from './SettingsMarketSection';
@@ -81,13 +77,6 @@ const THEME_LABELS: Record<ResolvedTheme, string> = {
   obsidian: 'Warm Obsidian',
   oled: 'OLED Black',
   custom: 'Custom Studio',
-};
-
-const PROFILE_LABELS: Record<DiscordAlertProfile, string> = {
-  critical_only: 'Urgent Only',
-  high_signal: 'High-Signal',
-  broad_pulse: 'Broad Pulse',
-  custom: 'Custom',
 };
 
 function parseMenuSection(raw: string | null): SettingsMenuSection | null {
@@ -125,14 +114,7 @@ function useIsDesktopSettings(): boolean {
 }
 
 export const SettingsPage: React.FC = () => {
-  const {
-    user,
-    isAdmin,
-    isSubmitting: authSubmitting,
-    error: authError,
-    logout,
-    deleteAccount,
-  } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const isDesktop = useIsDesktopSettings();
 
@@ -140,8 +122,6 @@ export const SettingsPage: React.FC = () => {
     isAdmin && searchParams.get('tab') === 'admin' ? 'admin' : 'settings';
   const urlSection = parseMenuSection(searchParams.get('section'));
   const desktopActiveSection: SettingsMenuSection = urlSection ?? 'account';
-
-  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
   const {
     settings,
@@ -199,7 +179,7 @@ export const SettingsPage: React.FC = () => {
     void loadDiagnosticsAndSettings();
   }, [loadDiagnosticsAndSettings]);
 
-  // Live Discord-to-Web state_sync for noise_blocklist + live quota_update
+  // Live state_sync for noise_blocklist + live quota_update
   useEffect(() => {
     const unsubSync = onRealtimeStateSync((domain) => {
       if (domain === 'noise_blocklist') {
@@ -224,7 +204,7 @@ export const SettingsPage: React.FC = () => {
   }`;
 
   const versionBadge = (
-    <GlassBadge
+    <AppStatusBadge
       size="sm"
       tone="accent"
       data-testid="app-version-badge"
@@ -235,7 +215,7 @@ export const SettingsPage: React.FC = () => {
       }`}
     >
       {versionText}
-    </GlassBadge>
+    </AppStatusBadge>
   );
 
   const themeSummaryLabel =
@@ -243,9 +223,9 @@ export const SettingsPage: React.FC = () => {
       ? `System · ${THEME_LABELS[resolvedTheme]}`
       : THEME_LABELS[resolvedTheme];
 
-  const profileSummaryLabel =
-    PROFILE_LABELS[settings.discordAlertProfile] ??
-    settings.discordAlertProfile;
+  const profileSummaryLabel = settings.quietHoursEnabled
+    ? `Quiet ${settings.quietHoursStartEt}–${settings.quietHoursEndEt} ET`
+    : 'In-App Alerts Active';
 
   const menuItems = useMemo(
     () =>
@@ -305,101 +285,9 @@ export const SettingsPage: React.FC = () => {
   );
 
   const renderAccountCard = (showVersionBadge: boolean) => (
-    <GlassVessel
-      padding="md"
-      header={
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <User className="h-4 w-4 text-accent" aria-hidden="true" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Account
-            </h2>
-          </div>
-          {showVersionBadge && versionBadge}
-        </div>
-      }
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-primary">
-            {user ? `@${user.username}` : 'Not signed in'}
-          </div>
-          <div className="text-xs text-secondary">
-            {user
-              ? 'Your watchlist, portfolio, alerts, and display settings are saved to this account.'
-              : 'No active user session in this view.'}
-          </div>
-        </div>
-        {user && (
-          <div className="flex flex-wrap items-center gap-2">
-            <GlassButton
-              size="sm"
-              variant="subtle"
-              leftIcon={<LogOut className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => void logout()}
-            >
-              Log Out
-            </GlassButton>
-
-            {user.role !== 'admin' &&
-              (confirmDeleteAccount ? (
-                <div className="inline-flex items-center gap-1.5">
-                  <GlassButton
-                    size="sm"
-                    variant="loss"
-                    disabled={authSubmitting}
-                    data-testid="settings-confirm-delete-account-btn"
-                    leftIcon={
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    }
-                    onClick={async () => {
-                      const ok = await deleteAccount();
-                      if (ok) setConfirmDeleteAccount(false);
-                    }}
-                  >
-                    Confirm Delete
-                  </GlassButton>
-                  <GlassButton
-                    size="sm"
-                    variant="ghost"
-                    disabled={authSubmitting}
-                    onClick={() => setConfirmDeleteAccount(false)}
-                  >
-                    Cancel
-                  </GlassButton>
-                </div>
-              ) : (
-                <GlassButton
-                  size="sm"
-                  variant="loss"
-                  disabled={authSubmitting}
-                  data-testid="settings-delete-account-btn"
-                  leftIcon={
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  }
-                  onClick={() => setConfirmDeleteAccount(true)}
-                >
-                  Delete Account
-                </GlassButton>
-              ))}
-          </div>
-        )}
-      </div>
-      {confirmDeleteAccount && user && user.role !== 'admin' && (
-        <p className="mt-2.5 text-xs font-medium text-[var(--loss-text)]">
-          This permanently deletes @{user.username} and all saved watchlist,
-          portfolio, alert, and display data.
-        </p>
-      )}
-      {authError && (
-        <p
-          role="alert"
-          className="mt-2.5 text-xs font-medium text-[var(--loss-text)]"
-        >
-          {authError}
-        </p>
-      )}
-    </GlassVessel>
+    <SettingsAccountSection
+      versionBadge={showVersionBadge ? versionBadge : undefined}
+    />
   );
 
   const renderSectionPanel = (
@@ -436,7 +324,7 @@ export const SettingsPage: React.FC = () => {
           data-testid="settings-admin-switcher"
           className="flex flex-wrap items-center justify-between gap-3"
         >
-          <GlassSegmentedPill<SettingsTopTab>
+          <AppPillTabs<SettingsTopTab>
             ariaLabel="Settings menu"
             value={activeTopTab}
             onChange={handleTopTabChange}
@@ -472,7 +360,7 @@ export const SettingsPage: React.FC = () => {
       ) : isDesktop ? (
         /* Desktop Master-Detail Labeled Settings Menu */
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
-          <GlassVessel
+          <FlatDataCard
             padding="sm"
             className="lg:sticky lg:top-20"
             header={
@@ -539,7 +427,7 @@ export const SettingsPage: React.FC = () => {
                 );
               })}
             </nav>
-          </GlassVessel>
+          </FlatDataCard>
 
           <div className="min-w-0">
             {renderSectionPanel(desktopActiveSection, false)}
@@ -550,7 +438,7 @@ export const SettingsPage: React.FC = () => {
         <div className="space-y-4">
           {renderAccountCard(!isAdmin)}
 
-          <GlassVessel
+          <FlatDataCard
             padding="sm"
             header={
               <span className="text-xs font-semibold uppercase tracking-wider text-secondary">
@@ -609,13 +497,13 @@ export const SettingsPage: React.FC = () => {
                   </SurfaceTile>
                 ))}
             </nav>
-          </GlassVessel>
+          </FlatDataCard>
         </div>
       ) : (
         /* Mobile Focused Section View with Back Pill */
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <GlassButton
+            <AppPillButton
               size="sm"
               variant="subtle"
               data-testid="settings-back-btn"
@@ -623,7 +511,7 @@ export const SettingsPage: React.FC = () => {
               onClick={() => handleSelectMenuSection(null)}
             >
               All Settings
-            </GlassButton>
+            </AppPillButton>
             <span className="text-xs font-semibold text-secondary">
               {menuItems.find((m) => m.id === urlSection)?.label}
             </span>

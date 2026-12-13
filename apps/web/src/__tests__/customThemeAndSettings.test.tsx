@@ -100,14 +100,16 @@ describe('Custom 3-Tier Theme Engine & Labeled Settings Menu', () => {
       colorblindPalette: 'default',
     });
 
-    expect(Object.keys(darkStandard.vars)).toHaveLength(51);
+    expect(Object.keys(darkStandard.vars)).toHaveLength(
+      CUSTOM_THEME_CSS_VARS.length,
+    );
     for (const cssVar of CUSTOM_THEME_CSS_VARS) {
       expect(darkStandard.vars[cssVar]).toBeDefined();
       expect(darkStandard.vars[cssVar].length).toBeGreaterThan(0);
     }
     expect(darkStandard.isDark).toBe(true);
     expect(darkStandard.metaThemeColor).toBe('#0D1321');
-    expect(darkStandard.statusBarStyle).toBe('black-translucent');
+    expect(darkStandard.statusBarStyle).toBe('default');
 
     // Control toolbar stays translucent (< 0.6 alpha) in standard contrast
     const rgbaMatch = /rgba\(\s*\d+,\s*\d+,\s*\d+,\s*([0-9.]+)\s*\)/.exec(
@@ -299,7 +301,7 @@ describe('Custom 3-Tier Theme Engine & Labeled Settings Menu', () => {
 
     // Account is active by default
     expect(
-      screen.getByRole('heading', { name: /^Account$/i }),
+      screen.getByRole('heading', { name: /Profile & Username/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Log Out/i })).toBeInTheDocument();
 
@@ -327,13 +329,13 @@ describe('Custom 3-Tier Theme Engine & Labeled Settings Menu', () => {
       await screen.findByText('clickbait.example'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Send Test Discord Alert/i }),
+      screen.getByRole('heading', { name: /In-App Alerts & Quiet Hours/i }),
     ).toBeInTheDocument();
 
     // App & Connection
     fireEvent.click(screen.getByTestId('settings-menu-system'));
     expect(
-      screen.getByRole('heading', { name: /Install App \(Home Screen\)/i }),
+      screen.getByRole('heading', { name: /^Install App$/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByLabelText(/Custom backend API base URL/i),
@@ -352,7 +354,7 @@ describe('Custom 3-Tier Theme Engine & Labeled Settings Menu', () => {
     );
 
     expect(
-      screen.getByRole('heading', { name: /^Account$/i }),
+      screen.getByRole('heading', { name: /Profile & Username/i }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('settings-menu-market'));
     expect(

@@ -1,7 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Home, RotateCcw } from 'lucide-react';
-import { cn, uxSurface } from '../../design-system';
-import { GlassButton, GlassVessel } from '../glass';
+import { AppPillButton, FlatDataCard, cn, uxSurface } from '../../design-system';
 
 export interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -60,7 +59,7 @@ export class ErrorBoundary extends React.Component<
     }
 
     return (
-      <GlassVessel
+      <FlatDataCard
         role="alert"
         variant="elevated"
         padding="lg"
@@ -94,26 +93,26 @@ export class ErrorBoundary extends React.Component<
               </pre>
             )}
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <GlassButton
+              <AppPillButton
                 variant="primary"
                 size="sm"
                 onClick={this.handleRetry}
                 leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
               >
                 Retry View
-              </GlassButton>
-              <GlassButton
+              </AppPillButton>
+              <AppPillButton
                 variant="glass"
                 size="sm"
                 onClick={this.handleBackToMarkets}
                 leftIcon={<Home className="h-3.5 w-3.5" />}
               >
                 Back to Markets
-              </GlassButton>
+              </AppPillButton>
             </div>
           </div>
         </div>
-      </GlassVessel>
+      </FlatDataCard>
     );
   }
 }

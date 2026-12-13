@@ -194,7 +194,7 @@ export function computeStoryClusterKey(
 
 /**
  * Extract a reusable `noise_blocklist` rule when the user clicks `[False Alarm — Train Filter]`
- * in Discord or the Web UI.
+ * in the Web UI.
  */
 export function extractBlocklistPatternFromFalseAlarm(
   record: Pick<NewsTriageRecord, 'headline' | 'url' | 'source'>,

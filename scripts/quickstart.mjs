@@ -6,7 +6,7 @@
  *   - HOST=127.0.0.1, PORT=4100
  *   - Single-owner node:sqlite WAL database (./data/meridian.db)
  *   - Zero Postgres / Redis / VAPID / JWT checks
- *   - Checks GEMINI_API_KEY, DISCORD_BOT_TOKEN, SEC_EDGAR_USER_AGENT, and
+ *   - Checks GEMINI_API_KEY, SEC_EDGAR_USER_AGENT, and
  *     5-year real Yahoo OHLCV history (flagging any legacy synthetic rows)
  *
  * Supports `--check` dry-run mode for automated tests and CI verification.
@@ -88,7 +88,7 @@ Usage:
   npm run quickstart [-- --check] [-- --open] [-- --dev] [-- --force-backfill]
 
 Options:
-  --check            Dry-run readiness check (Node >=22, .env, Gemini/Discord/SEC keys, SQLite); exits 0
+  --check            Dry-run readiness check (Node >=22, .env, Gemini/SEC keys, SQLite); exits 0
   --prod             Launch single-process production server on http://127.0.0.1:4100 (default)
   --dev              Launch hot-reloading backend + Vite dev server (http://localhost:5173)
   --force-backfill   Run --force 5-year real Yahoo Finance OHLCV backfill before starting
@@ -214,16 +214,6 @@ function checkV2EnvReadiness(envMap) {
   const geminiKey = getConfigValue(envMap, 'GEMINI_API_KEY');
   const geminiTriageModel = getConfigValue(envMap, 'GEMINI_TRIAGE_MODEL', 'gemini-2.5-flash-lite');
 
-  const discordToken = getConfigValue(envMap, 'DISCORD_BOT_TOKEN');
-  const discordGuildId = getConfigValue(envMap, 'DISCORD_GUILD_ID');
-  const discordOwnerId = getConfigValue(envMap, 'DISCORD_OWNER_USER_ID');
-  const discordChannels = [
-    getConfigValue(envMap, 'DISCORD_CHANNEL_CRITICAL'),
-    getConfigValue(envMap, 'DISCORD_CHANNEL_WATCHLIST'),
-    getConfigValue(envMap, 'DISCORD_CHANNEL_FILINGS'),
-    getConfigValue(envMap, 'DISCORD_CHANNEL_HEALTH'),
-  ].filter(Boolean);
-
   const secUserAgent = getConfigValue(envMap, 'SEC_EDGAR_USER_AGENT');
   const secUserAgentValid =
     secUserAgent.length >= 12 &&
@@ -236,10 +226,6 @@ function checkV2EnvReadiness(envMap) {
   return {
     hasGeminiKey: geminiKey.length > 0,
     geminiTriageModel,
-    hasDiscordToken: discordToken.length > 0,
-    hasDiscordGuild: discordGuildId.length > 0,
-    hasDiscordOwner: discordOwnerId.length > 0,
-    discordChannelCount: discordChannels.length,
     secUserAgent: secUserAgent || '(unset)',
     secUserAgentValid,
     publicBaseUrl,
@@ -459,12 +445,6 @@ function printDiagnosticReport({
     ? `Configured (triage=${envReadiness.geminiTriageModel})`
     : 'Not set in .env (Stage-1 heuristic triage active; add free GEMINI_API_KEY from aistudio.google.com)';
 
-  const discordLine = envReadiness.hasDiscordToken
-    ? `Configured (guild=${envReadiness.hasDiscordGuild ? 'yes' : 'no'}, owner=${
-        envReadiness.hasDiscordOwner ? 'yes' : 'no'
-      }, channels=${envReadiness.discordChannelCount})`
-    : 'Not set in .env (Discord Bot will stay disabled; Web UI & Triage Radar remain 100% active)';
-
   const secLine = envReadiness.secUserAgentValid
     ? `Configured (${envReadiness.secUserAgent})`
     : `Needs contact email in .env SEC_EDGAR_USER_AGENT (currently: ${envReadiness.secUserAgent})`;
@@ -478,13 +458,12 @@ function printDiagnosticReport({
   console.log('  MERIDIAN V2 — WORKSPACE READINESS & CONFIGURATION SUMMARY');
   console.log(divider);
   console.log(`  Node Runtime:    ${nodeVersion} (built-in node:sqlite WAL)`);
-  console.log(`  Launch Mode:     ${mode === 'prod' ? 'Single-Process Prod (API + WS + PWA + Discord)' : 'Development (backend + Vite)'}`);
+  console.log(`  Launch Mode:     ${mode === 'prod' ? 'Single-Process Prod (API + WS + PWA)' : 'Development (backend + Vite)'}`);
   console.log(`  Server Bind:     http://${host}:${backendPort}`);
   console.log(`  Tailscale PWA:   ${envReadiness.publicBaseUrl || `tailscale serve --bg --https=8443 http://${host}:${backendPort}`}`);
   console.log(`  SQLite Storage:  ${sqliteLine}`);
   console.log(`  Builds Ready:    shared=${builds.sharedBuilt ? 'yes' : 'no'} | backend=${builds.backendBuilt ? 'yes' : 'no'} | web=${builds.webBuilt ? 'yes' : 'no'}`);
   console.log(`  Gemini Free AI:  ${geminiLine}`);
-  console.log(`  Discord Bot:     ${discordLine}`);
   console.log(`  SEC EDGAR UA:    ${secLine}`);
   console.log(divider);
   console.log('');

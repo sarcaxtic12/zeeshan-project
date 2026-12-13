@@ -8,16 +8,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'test-results', 'screenshots');
 
 const TAB_EXPECTATIONS = [
-  { id: 'home', expectedTitle: 'Meridian — Homepage' },
-  { id: 'news', expectedTitle: 'Meridian — News' },
-  { id: 'portfolio', expectedTitle: 'Meridian — Portfolio' },
-  { id: 'smart-money', expectedTitle: 'Meridian — Smart Money' },
-  { id: 'watchlist', expectedTitle: 'Meridian — Watchlist & Alerts' },
-  { id: 'settings', expectedTitle: 'Meridian — Settings' },
+  { id: 'feed', label: 'Feed', expectedTitle: 'Meridian — Verified Feed' },
+  { id: 'stocks', label: 'Stocks', expectedTitle: 'Meridian — Stocks' },
+  { id: 'verify', label: 'Verify', expectedTitle: 'Meridian — Verify Claim' },
+  { id: 'settings', label: 'Settings', expectedTitle: 'Meridian — Settings' },
 ] as const;
 
-test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customization', () => {
-  test('mobile bottom dock expands only active label without clipping across all 6 tabs & moves indicator', async ({
+test.describe('Pill Navigation Bar, Translucency, Motion & Backdrop-Root Guard', () => {
+  test('mobile bottom dock preserves Firefox Backdrop-Root guard & switches all 4 tabs cleanly', async ({
     page,
   }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('mobile'), 'Mobile bottom dock test');
@@ -27,30 +25,32 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
       localStorage.setItem('meridian:theme', 'obsidian');
     });
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('main');
-    await page.waitForSelector('[data-testid="glass-dock-track-bottom"]');
-    await page.waitForTimeout(250);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.locator('main')).toBeVisible();
+    await expect(page.getByTestId('mobile-nav-track')).toBeVisible();
+    await expect(page.getByTestId('story-card').first()).toBeVisible();
 
     mkdirSync(SCREENSHOTS_DIR, { recursive: true });
     await page.screenshot({
-      path: path.join(SCREENSHOTS_DIR, 'mobile-390-homepage-obsidian.png'),
+      path: path.join(SCREENSHOTS_DIR, 'mobile-390-feed-obsidian.png'),
       fullPage: false,
     });
 
-    // Check control toolbar blur(18px) & translucency (~0.50 alpha) vs opaque content layer
+    // Check control toolbar blur(18px) & translucency (<0.6 alpha), zero ancestor Backdrop-Roots,
+    // and opaque content layer (zero backdrop-filter).
     const elevationMetrics = await page.evaluate(() => {
       const dockNav = document.querySelector<HTMLElement>(
-        '[data-testid="glass-pill-dock-mobile"] .control-toolbar-surface',
+        '[data-testid="mobile-nav-dock"] .control-toolbar-surface, [data-testid="mobile-nav-dock"].control-toolbar-surface',
       );
       const card = document.querySelector<HTMLElement>('[data-layer="content"]');
       if (!dockNav || !card) return null;
       const dockStyle = window.getComputedStyle(dockNav);
       const cardStyle = window.getComputedStyle(card);
       const bg = dockStyle.backgroundColor;
-      const rgbaMatch = /rgba?\(\s*[\d.]+\s*[,\s]\s*[\d.]+\s*[,\s]\s*[\d.]+\s*(?:[,/]\s*([\d.]+))?\s*\)/i.exec(
-        bg,
-      );
+      const rgbaMatch =
+        /rgba?\(\s*[\d.]+\s*[,\s]\s*[\d.]+\s*[,\s]\s*[\d.]+\s*(?:[,/]\s*([\d.]+))?\s*\)/i.exec(
+          bg,
+        );
       const alpha = rgbaMatch?.[1] !== undefined ? Number(rgbaMatch[1]) : 1;
       const dockClipPath = dockStyle.clipPath || 'none';
       const ancestorBackdropRoots: Array<{
@@ -107,144 +107,90 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
     expect(elevationMetrics?.ancestorBackdropRoots).toEqual([]);
     expect(elevationMetrics?.cardBackdrop).toBe('none');
 
-    let previousClipPath = '';
-
     for (const tab of TAB_EXPECTATIONS) {
-      const btn = page.locator(
-        `[data-testid="glass-dock-track-bottom"] [data-pill-id="${tab.id}"]`,
+      const link = page.locator(
+        `[data-testid="mobile-nav-track"] [data-pill-id="${tab.id}"]`,
       );
-      await btn.click();
-      await page.waitForTimeout(360);
-
+      await link.click();
       await expect(page).toHaveTitle(tab.expectedTitle);
+      await expect(link).toHaveAttribute('aria-current', 'page');
 
-      const audit = await page.evaluate((activeId) => {
+      const audit = await page.evaluate(() => {
         const track = document.querySelector<HTMLElement>(
-          '[data-testid="glass-dock-track-bottom"]',
+          '[data-testid="mobile-nav-track"]',
         );
         if (!track) return null;
         const trackRect = track.getBoundingClientRect();
-        const indicator = track.querySelector<HTMLElement>(
-          '[data-testid="sliding-pill-indicator"]',
-        );
-        const clipPath = indicator?.style.clipPath ?? '';
-
         const items = Array.from(
           track.querySelectorAll<HTMLElement>('[data-pill-id]'),
         ).map((el) => {
-          const wrap = el.querySelector<HTMLElement>('.pill-tab-label-wrap');
-          const inner = el.querySelector<HTMLElement>('.pill-tab-label-inner > span');
           const elRect = el.getBoundingClientRect();
-          const wrapRect = wrap?.getBoundingClientRect();
           return {
             id: el.dataset.pillId,
-            expanded: wrap?.getAttribute('data-expanded'),
-            ariaHidden: wrap?.getAttribute('aria-hidden'),
-            wrapWidth: wrapRect?.width ?? 0,
-            textOverflow: inner ? inner.scrollWidth > inner.clientWidth + 2 : false,
+            ariaCurrent: el.getAttribute('aria-current'),
             outsideTrack:
               elRect.left < trackRect.left - 1 || elRect.right > trackRect.right + 1,
           };
         });
 
         return {
-          clipPath,
           viewportOverflow:
             document.documentElement.scrollWidth >
             document.documentElement.clientWidth + 1,
           items,
         };
-      }, tab.id);
+      });
 
       expect(audit).not.toBeNull();
       expect(audit?.viewportOverflow).toBe(false);
-      if (previousClipPath) {
-        expect(audit?.clipPath).not.toBe(previousClipPath);
-      }
-      previousClipPath = audit?.clipPath ?? '';
-
+      expect(audit?.items.length).toBe(4);
       for (const item of audit!.items) {
         expect(item.outsideTrack).toBe(false);
         if (item.id === tab.id) {
-          expect(item.expanded).toBe('true');
-          expect(item.ariaHidden).toBe('false');
-          expect(item.wrapWidth).toBeGreaterThan(10);
-          expect(item.textOverflow).toBe(false);
+          expect(item.ariaCurrent).toBe('page');
         } else {
-          expect(item.expanded).toBe('false');
-          expect(item.ariaHidden).toBe('true');
-          expect(item.wrapWidth).toBeLessThanOrEqual(1);
+          expect(item.ariaCurrent).toBeNull();
         }
       }
     }
   });
 
-  test('homepage AppCustomizationSheet toggles sections, persists across reload, and resets defaults', async ({
+  test('mobile cold load on Feed and Settings keeps window.scrollY === 0 (no scroll-yank)', async ({
     page,
   }, testInfo) => {
-    test.skip(!testInfo.project.name.startsWith('desktop-1440'), 'Run customization roundtrip on desktop-1440');
-
-    await installMockApi(page);
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-testid="overview-markets-strip"]');
-
-    const customizeBtn = page.getByRole('button', { name: /Customize/i });
-    await customizeBtn.click();
-
-    await expect(
-      page.getByTestId('homepage-customization-sheet'),
-    ).toBeVisible();
-
-    await page.getByTestId('customizer-toggle-markets').click();
-    await expect(page.getByTestId('overview-markets-strip')).toHaveCount(0);
-
-    await page.getByTestId('homepage-customization-sheet-done').click();
-    await page.waitForTimeout(250);
-
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('main');
-    await expect(page.getByTestId('overview-markets-strip')).toHaveCount(0);
-
-    await page.getByRole('button', { name: /Customize/i }).click();
-    await page.getByTestId('homepage-customization-sheet-reset').click();
-    await expect(page.getByTestId('overview-markets-strip')).toBeVisible();
-  });
-
-  test('mobile cold load on Homepage and Settings keeps window.scrollY === 0 (no scroll-yank)', async ({
-    page,
-  }, testInfo) => {
-    test.skip(!testInfo.project.name.startsWith('mobile'), 'Mobile 390x844 cold-load scroll check');
+    test.skip(
+      !testInfo.project.name.startsWith('mobile'),
+      'Mobile 390x844 cold-load scroll check',
+    );
 
     await installMockApi(page, { adminUser: true });
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-testid="overview-markets-strip"]');
-    await page.waitForTimeout(400);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('story-card').first()).toBeVisible();
+    const feedScrollY = await page.evaluate(() => window.scrollY);
+    expect(feedScrollY).toBe(0);
 
-    const homeScrollY = await page.evaluate(() => window.scrollY);
-    expect(homeScrollY).toBe(0);
-
-    await page.goto('/settings', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('main');
-    await page.waitForSelector('[data-scrollable-pill-shell]');
-    await page.waitForTimeout(400);
-
+    await page.goto('/settings', { waitUntil: 'networkidle' });
+    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('[data-scrollable-pill-shell]').first()).toBeVisible();
     const settingsScrollY = await page.evaluate(() => window.scrollY);
     expect(settingsScrollY).toBe(0);
   });
 
-  test('mobile News and Settings/Admin segmented & tab pill capsules have zero page-level horizontal overflow', async ({
+  test('mobile Feed, Stocks, and Settings/Admin segmented & tab pill capsules have zero horizontal overflow', async ({
     page,
   }, testInfo) => {
-    test.skip(!testInfo.project.name.startsWith('mobile'), 'Mobile 390x844 pill capsule overflow check');
+    test.skip(
+      !testInfo.project.name.startsWith('mobile'),
+      'Mobile 390x844 pill capsule overflow check',
+    );
 
     await installMockApi(page, { adminUser: true });
 
-    for (const route of ['/news', '/settings', '/settings?tab=admin']) {
-      await page.goto(route, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('main');
-      await page.waitForSelector('[data-scrollable-pill-shell]');
-      await page.waitForTimeout(300);
+    for (const route of ['/', '/stocks', '/settings', '/settings?tab=admin']) {
+      await page.goto(route, { waitUntil: 'networkidle' });
+      await expect(page.locator('main')).toBeVisible();
+      await expect(page.locator('[data-scrollable-pill-shell]').first()).toBeVisible();
 
       const layoutAudit = await page.evaluate(() => {
         const innerWidth = window.innerWidth;
@@ -265,10 +211,14 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
         return { innerWidth, scrollWidth, shells };
       });
 
-      expect(layoutAudit.scrollWidth, `Route ${route} horizontal overflow`).toBeLessThanOrEqual(
-        layoutAudit.innerWidth + 1,
-      );
-      expect(layoutAudit.shells.length, `Route ${route} has ScrollablePillShell`).toBeGreaterThan(0);
+      expect(
+        layoutAudit.scrollWidth,
+        `Route ${route} horizontal overflow`,
+      ).toBeLessThanOrEqual(layoutAudit.innerWidth + 1);
+      expect(
+        layoutAudit.shells.length,
+        `Route ${route} has ScrollablePillShell`,
+      ).toBeGreaterThan(0);
       for (const shell of layoutAudit.shells) {
         expect(shell.overflowX).toBe('hidden');
         expect(shell.left).toBeGreaterThanOrEqual(-1);
@@ -277,4 +227,3 @@ test.describe('Pill Navigation Bar, Translucency, Motion & Homepage Customizatio
     }
   });
 });
-

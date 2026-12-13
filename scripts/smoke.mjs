@@ -388,7 +388,6 @@ async function main() {
             SERVER_ACCESS_TOKEN: '',
             ADMIN_USERNAME: 'smoke_admin',
             ADMIN_SECRET: 'smoke-test-admin-secret',
-            DISCORD_BOT_TOKEN: '',
             NODE_ENV: 'production',
           },
         });
@@ -538,8 +537,8 @@ async function main() {
             headers: { Cookie: sessionCookie },
           });
           assert(
-            typeof approvedSettings?.discordAlertProfile === 'string',
-            'Approved smoke_tester /api/settings missing discordAlertProfile',
+            typeof approvedSettings?.primaryCurrency === 'string',
+            'Approved smoke_tester /api/settings missing primaryCurrency',
           );
 
           const adminLogs = await fetchJson(`${baseUrl}/api/admin/logs?limit=50`, {
@@ -555,14 +554,19 @@ async function main() {
             `GET /api/admin/logs missing expected events (got ${[...eventTypes].join(', ')})`,
           );
 
-          // 3) Logout smoke_tester & admin, verify session revocation
-          const logoutRes = await fetchJson(`${baseUrl}/api/auth/logout`, {
+          // 3) Logout smoke_tester & admin, verify 204 + Clear-Site-Data + session revocation
+          const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
             method: 'POST',
             headers: { Cookie: sessionCookie },
+            signal: AbortSignal.timeout(15_000),
           });
           assert(
-            logoutRes?.authenticated === false && logoutRes?.user === null,
-            'POST /api/auth/logout failed',
+            logoutRes.status === 204,
+            `POST /api/auth/logout expected HTTP 204, got ${logoutRes.status}`,
+          );
+          assert(
+            (logoutRes.headers.get('clear-site-data') ?? '').includes('cookies'),
+            'POST /api/auth/logout missing Clear-Site-Data header',
           );
 
           const meAfterLogout = await fetchJson(`${baseUrl}/api/auth/me`, {
@@ -573,16 +577,21 @@ async function main() {
             'GET /api/auth/me after logout should be unauthenticated',
           );
 
-          await fetchJson(`${baseUrl}/api/auth/logout`, {
+          const adminLogoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
             method: 'POST',
             headers: { Cookie: adminCookie },
+            signal: AbortSignal.timeout(15_000),
           });
+          assert(
+            adminLogoutRes.status === 204,
+            `Admin POST /api/auth/logout expected HTTP 204, got ${adminLogoutRes.status}`,
+          );
 
           // Single-owner settings, watchlist, portfolio, topics, blocklist
           const settings = await fetchJson(`${baseUrl}/api/settings`);
           assert(
-            typeof settings?.discordAlertProfile === 'string',
-            '/api/settings missing discordAlertProfile',
+            typeof settings?.primaryCurrency === 'string',
+            '/api/settings missing primaryCurrency',
           );
 
           const watchlist = await fetchJson(`${baseUrl}/api/watchlist`);

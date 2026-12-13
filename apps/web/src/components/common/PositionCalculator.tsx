@@ -8,10 +8,10 @@ import {
 import {
   AppPillButton,
   AppPillSegmentedControl,
+  FlatDataCard,
   cn,
   uxSurface,
 } from '../../design-system';
-import { GlassVessel } from '../glass';
 import { formatCurrency } from '../../lib/format';
 
 export interface PositionCalculatorProps {
@@ -92,7 +92,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
           : computed.shares.toFixed(4);
 
   return (
-    <GlassVessel
+    <FlatDataCard
       as="section"
       padding="md"
       className={className}
@@ -232,6 +232,6 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({
           </div>
         </div>
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

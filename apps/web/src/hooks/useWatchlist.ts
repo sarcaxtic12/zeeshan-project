@@ -73,33 +73,12 @@ function normalizeWatchlistItem(
 }
 
 function loadLocalWatchlist(): WatchlistItem[] {
-  try {
-    if (typeof localStorage === 'undefined') return DEFAULT_WATCHLIST;
-    const raw = localStorage.getItem(WATCHLIST_STORAGE_KEY);
-    if (!raw) return DEFAULT_WATCHLIST;
-    const parsed = JSON.parse(raw) as Array<
-      Partial<WatchlistItem> & { symbol: string }
-    >;
-    if (Array.isArray(parsed)) {
-      return parsed
-        .map((item, idx) => normalizeWatchlistItem(item, idx))
-        .filter((item) => item.symbol.length > 0)
-        .sort((a, b) => a.sortOrder - b.sortOrder);
-    }
-    return DEFAULT_WATCHLIST;
-  } catch {
-    return DEFAULT_WATCHLIST;
-  }
+  // AC-21: meridian:watchlist localStorage key is retired; server SQLite + TanStack Query own watchlist state.
+  return [];
 }
 
-function saveLocalWatchlist(items: WatchlistItem[]): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(items));
-    }
-  } catch {
-    // ignore
-  }
+function saveLocalWatchlist(_items: WatchlistItem[]): void {
+  // No-op: watchlist persists on server SQLite via PUT /api/watchlist.
 }
 
 let state: WatchlistStoreState = {
@@ -164,16 +143,9 @@ export async function reloadWatchlistForUser(): Promise<void> {
 }
 
 export function resetWatchlistForLogout(): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(WATCHLIST_STORAGE_KEY);
-    }
-  } catch {
-    // ignore
-  }
   fetchStarted = false;
   emit({
-    items: DEFAULT_WATCHLIST,
+    items: [],
     isLoading: false,
     error: null,
     loadedFromServer: false,

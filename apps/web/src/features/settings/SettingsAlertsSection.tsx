@@ -1,62 +1,22 @@
 import React, { useState } from 'react';
-import { Bell, Plus, Send, ShieldAlert, Trash2 } from 'lucide-react';
+import { Bell, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
-  DiscordAlertProfile,
-  DiscordCategoryToggles,
+  AlertMinTier,
   NoiseBlocklistEntry,
   NoiseBlocklistKind,
 } from '@meridian/shared';
 import {
-  GlassBadge,
-  GlassButton,
-  GlassSegmentedPill,
-  GlassVessel,
-} from '../../components/glass';
-import { AppPillSwitch, EmptyState, showSnackbar } from '../../design-system';
+  AppPillButton,
+  AppPillSegmentedControl,
+  AppPillSwitch,
+  AppStatusBadge,
+  EmptyState,
+  FlatDataCard,
+  SurfaceTile,
+  showSnackbar,
+} from '../../design-system';
 import { useTheme } from '../../hooks/useTheme';
 import { apiDelete, apiPost } from '../../lib/api';
-
-const CATEGORY_LABELS: Array<{
-  key: keyof DiscordCategoryToggles;
-  label: string;
-  desc: string;
-}> = [
-  {
-    key: 'executive',
-    label: 'Executive Conduct & Governance',
-    desc: 'CEO/CFO departures, scandals, probes, key-man risk',
-  },
-  {
-    key: 'sec_8k',
-    label: 'SEC Form 8-K Material Filings',
-    desc: 'Decoded Item 5.02, 4.02, 1.05, 2.02, 1.01 corporate events',
-  },
-  {
-    key: 'anomaly',
-    label: 'Intraday Price & Volume Anomalies',
-    desc: 'Sudden 15m moves or relative volume spikes triggering AI sweep',
-  },
-  {
-    key: 'supply_chain',
-    label: 'Supply-Chain & Foundry Nodes',
-    desc: 'TSMC, ASML, CoWoS, SK Hynix, Foxconn shocks',
-  },
-  {
-    key: 'macro',
-    label: 'Macro & Regulatory Shocks',
-    desc: 'FOMC, CPI, DOJ/FTC antitrust, export bans, tariffs',
-  },
-  {
-    key: 'insiders',
-    label: 'Form 4 Insider Cluster Buys',
-    desc: '>=2 insiders buying within 14 days or C-suite open-market buys',
-  },
-  {
-    key: 'earnings',
-    label: 'Earnings & Guidance Surprises',
-    desc: 'Material beats, misses, or guidance cuts',
-  },
-];
 
 export interface SettingsAlertsSectionProps {
   blocklist: NoiseBlocklistEntry[];
@@ -72,38 +32,6 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
     useState<NoiseBlocklistKind>('domain');
   const [newBlockPattern, setNewBlockPattern] = useState('');
   const [newBlockReason, setNewBlockReason] = useState('');
-  const [discordTestNotice, setDiscordTestNotice] = useState<string | null>(
-    null,
-  );
-
-  const handleToggleDiscordCategory = (key: keyof DiscordCategoryToggles) => {
-    const nextCategories: DiscordCategoryToggles = {
-      ...settings.discordCategories,
-      [key]: !settings.discordCategories[key],
-    };
-    updateSettings({
-      discordAlertProfile: 'custom',
-      discordCategories: nextCategories,
-    });
-  };
-
-  const handleSendTestDiscord = async () => {
-    setDiscordTestNotice('Dispatching sample embed to Discord #server-health…');
-    try {
-      const res = await apiPost<{ ok?: boolean; message?: string }>(
-        '/api/triage/test-discord',
-      );
-      setDiscordTestNotice(
-        res?.message ?? 'Test embed dispatched to Discord Sentinel.',
-      );
-    } catch (err) {
-      setDiscordTestNotice(
-        err instanceof Error
-          ? `Discord test notice: ${err.message}`
-          : 'Unable to send test alert — check that Discord alerts are set up on the server.',
-      );
-    }
-  };
 
   const handleAddBlocklistPattern = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,81 +126,48 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
   };
 
   return (
-    <GlassVessel
+    <FlatDataCard
       padding="md"
       header={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-accent" aria-hidden="true" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-              Discord Alerts &amp; Alert Sensitivity
+              In-App Alerts &amp; Quiet Hours
             </h2>
           </div>
-
-          <GlassButton
-            size="xs"
-            variant="primary"
-            leftIcon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
-            onClick={() => void handleSendTestDiscord()}
-          >
-            Send Test Discord Alert
-          </GlassButton>
         </div>
       }
     >
       <div className="space-y-4">
-        {/* Alert Sensitivity Profile */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Alert Minimum Verification Tier (AC-18) */}
+        <SurfaceTile tier="nested" padding="sm" className="space-y-2">
           <div>
-            <div className="text-xs font-semibold text-primary">
-              Discord Alert Sensitivity Profile
+            <div className="text-sm font-medium text-primary">
+              Alert Minimum Verification Tier
             </div>
-            <div className="text-xs text-secondary">
-              Controls which AI-analyzed severity levels &amp; categories ping
-              your phone
+            <div className="text-xs text-muted">
+              Only alert on stories reaching at least this verification level (defaults to Corroborated).
             </div>
           </div>
-
-          <GlassSegmentedPill
+          <AppPillSegmentedControl<AlertMinTier>
             size="sm"
-            ariaLabel="Discord Alert Profile"
-            options={
-              [
-                { value: 'critical_only', label: 'Urgent Only' },
-                { value: 'high_signal', label: 'High-Signal (Default)' },
-                { value: 'broad_pulse', label: 'Broad Pulse' },
-                { value: 'custom', label: 'Custom' },
-              ] satisfies Array<{
-                value: DiscordAlertProfile;
-                label: string;
-              }>
-            }
-            value={settings.discordAlertProfile}
-            onChange={(profile) => {
-              updateSettings({ discordAlertProfile: profile });
+            fullWidth
+            ariaLabel="Alert minimum verification tier"
+            value={settings.alertMinTier ?? 'corroborated'}
+            onChange={(alertMinTier) => {
+              updateSettings({ alertMinTier });
             }}
+            options={[
+              { value: 'confirmed', label: 'Confirmed' },
+              { value: 'corroborated', label: 'Corroborated' },
+              { value: 'single_source', label: 'Single Source' },
+              { value: 'off', label: 'Off' },
+            ]}
           />
-        </div>
-
-        {discordTestNotice && (
-          <p className="text-xs font-medium text-accent">{discordTestNotice}</p>
-        )}
-
-        {/* Category Toggles */}
-        <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
-          {CATEGORY_LABELS.map(({ key, label, desc }) => (
-            <AppPillSwitch
-              key={key}
-              checked={settings.discordCategories[key]}
-              onChange={() => handleToggleDiscordCategory(key)}
-              label={label}
-              description={desc}
-            />
-          ))}
-        </div>
-
+        </SurfaceTile>
         {/* Quiet Hours & Anomaly Thresholds */}
-        <div className="grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2.5">
             <AppPillSwitch
               checked={settings.quietHoursEnabled}
@@ -378,14 +273,14 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
               className="h-10 min-w-[200px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary"
             />
 
-            <GlassButton
+            <AppPillButton
               type="submit"
               size="sm"
               variant="subtle"
               leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
             >
               Add Block Rule
-            </GlassButton>
+            </AppPillButton>
           </form>
 
           {blocklist.length === 0 ? (
@@ -402,9 +297,9 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
                   key={entry.id}
                   className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 text-xs"
                 >
-                  <GlassBadge size="xs" tone="neutral">
+                  <AppStatusBadge size="xs" tone="neutral">
                     {entry.kind}
-                  </GlassBadge>
+                  </AppStatusBadge>
                   <span className="font-mono text-primary">
                     {entry.pattern}
                   </span>
@@ -427,6 +322,6 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
           )}
         </div>
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

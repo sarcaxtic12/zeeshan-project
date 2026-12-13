@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { Shield } from 'lucide-react';
-import { SurfaceTile, cn, uxMotion, uxSurface } from '../../design-system';
 import {
-  GlassButton,
-  GlassSegmentedPill,
-  GlassVessel,
-} from '../../components/glass';
+  AppPillButton,
+  AppPillTabs,
+  FlatDataCard,
+  SurfaceTile,
+  cn,
+  uxMotion,
+  uxSurface,
+} from '../../design-system';
 import { useAuth } from '../../hooks/useAuth';
 
 type AuthMode = 'login' | 'register';
@@ -64,7 +67,7 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-10 text-[var(--text-primary)]">
       <div className="w-full max-w-md">
-        <GlassVessel padding="lg">
+        <FlatDataCard padding="lg">
           <div className="mb-6 flex flex-col items-center text-center">
             <img
               src="/favicon.svg"
@@ -80,7 +83,7 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          <GlassSegmentedPill<AuthMode>
+          <AppPillTabs<AuthMode>
             fullWidth
             size="md"
             ariaLabel="Authentication mode"
@@ -222,7 +225,7 @@ export const LoginPage: React.FC = () => {
               </SurfaceTile>
             )}
 
-            <GlassButton
+            <AppPillButton
               type="submit"
               variant="primary"
               size="lg"
@@ -230,9 +233,9 @@ export const LoginPage: React.FC = () => {
               className="w-full"
             >
               {mode === 'login' ? 'Log In' : 'Create Account'}
-            </GlassButton>
+            </AppPillButton>
           </form>
-        </GlassVessel>
+        </FlatDataCard>
       </div>
     </div>
   );

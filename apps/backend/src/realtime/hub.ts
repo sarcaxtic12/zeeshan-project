@@ -2,13 +2,20 @@ import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Request, Response } from 'express';
 import { WebSocket, type WebSocketServer } from 'ws';
-import type { WsClientMessage, WsServerMessage } from '@meridian/shared';
+import type {
+  UserAccount,
+  WsClientMessage,
+  WsServerMessage,
+} from '@meridian/shared';
 import type { CacheAdapter, RealtimeHub } from '../types/container.js';
 
 import { DEFAULT_USER_ID } from '../storage/sqlite.js';
 
 const HEARTBEAT_INTERVAL_MS = 25_000;
+const DEFAULT_REVALIDATION_INTERVAL_MS = 30 * 60 * 1000;
 const REALTIME_PUBSUB_CHANNEL = 'meridian:realtime';
+const SSE_SESSION_REVOKED_FRAME =
+  'event: session_revoked\ndata: {"reason":"session_revoked"}\n\n';
 export const MAX_WS_CLIENTS = 64;
 export const MAX_SSE_CLIENTS = 64;
 export const MAX_SUBSCRIPTIONS_PER_CLIENT = 256;
@@ -17,6 +24,7 @@ export const MAX_WS_BUFFERED_BYTES = 1_048_576;
 interface WsClientMeta {
   ws: WebSocket;
   userId: string | null;
+  sessionTokenHash: string | null;
   subscriptions: Set<string>;
   isAlive: boolean;
 }
@@ -24,6 +32,7 @@ interface WsClientMeta {
 interface SseClientMeta {
   id: string;
   userId: string | null;
+  sessionTokenHash: string | null;
   res: Response;
   subscriptions: Set<string>;
 }
@@ -37,9 +46,18 @@ interface PubSubEnvelope {
   message: WsServerMessage;
 }
 
+export interface RealtimeHubOptions {
+  storage?: {
+    getSessionUser(tokenHash: string): Promise<UserAccount | null>;
+  };
+  revalidationIntervalMs?: number;
+}
+
 export interface RealtimeHubController extends RealtimeHub {
   handleSse(req: Request, res: Response): void;
   disconnectUser(userId: string): number;
+  disconnectSession(tokenHash: string): number;
+  revalidateActiveSessions(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -99,6 +117,7 @@ function filterMessageForSubscriptions(
 export function createRealtimeHub(
   wss: WebSocketServer,
   cache?: CacheAdapter,
+  options?: RealtimeHubOptions,
 ): RealtimeHubController {
   const instanceId = crypto.randomUUID();
   const wsClients = new Map<WebSocket, WsClientMeta>();
@@ -248,14 +267,19 @@ export function createRealtimeHub(
       }
     }
 
-    const userId = req
-      ? ((req as IncomingMessage & { meridianUserId?: string | null })
-          .meridianUserId ?? null)
-      : null;
+    const upgradedReq = req as
+      | (IncomingMessage & {
+          meridianUserId?: string | null;
+          meridianSessionHash?: string | null;
+        })
+      | undefined;
+    const userId = upgradedReq?.meridianUserId ?? null;
+    const sessionTokenHash = upgradedReq?.meridianSessionHash ?? null;
 
     const meta: WsClientMeta = {
       ws,
       userId,
+      sessionTokenHash,
       subscriptions: initialSymbols,
       isAlive: true,
     };
@@ -358,6 +382,81 @@ export function createRealtimeHub(
 
   heartbeatTimer.unref();
 
+  const disconnectSession = (tokenHash: string): number => {
+    if (!tokenHash) return 0;
+    let disconnected = 0;
+
+    for (const [ws, meta] of wsClients.entries()) {
+      if (meta.sessionTokenHash !== tokenHash) continue;
+      wsClients.delete(ws);
+      disconnected += 1;
+      try {
+        meta.ws.close(1008, 'Session expired');
+      } catch {
+        // Ignore close errors on already-closed sockets
+      }
+    }
+
+    for (const [id, sse] of sseClients.entries()) {
+      if (sse.sessionTokenHash !== tokenHash) continue;
+      sseClients.delete(id);
+      disconnected += 1;
+      try {
+        if (!sse.res.writableEnded) {
+          sse.res.write(SSE_SESSION_REVOKED_FRAME);
+          sse.res.end();
+        }
+      } catch {
+        // Ignore end errors on already-closed streams
+      }
+    }
+
+    return disconnected;
+  };
+
+  const revalidateActiveSessions = async (): Promise<number> => {
+    const storage = options?.storage;
+    if (!storage) return 0;
+
+    const activeHashes = new Set<string>();
+    for (const meta of wsClients.values()) {
+      if (meta.sessionTokenHash) {
+        activeHashes.add(meta.sessionTokenHash);
+      }
+    }
+    for (const sse of sseClients.values()) {
+      if (sse.sessionTokenHash) {
+        activeHashes.add(sse.sessionTokenHash);
+      }
+    }
+    if (activeHashes.size === 0) return 0;
+
+    let disconnected = 0;
+    for (const hash of activeHashes) {
+      try {
+        const user = await storage.getSessionUser(hash);
+        if (!user || user.status !== 'approved') {
+          disconnected += disconnectSession(hash);
+        }
+      } catch {
+        // Skip transient storage errors during periodic revalidation
+      }
+    }
+    return disconnected;
+  };
+
+  const revalidationIntervalMs =
+    options?.revalidationIntervalMs ?? DEFAULT_REVALIDATION_INTERVAL_MS;
+  const revalidationTimer =
+    options?.storage && revalidationIntervalMs > 0
+      ? setInterval(() => {
+          void revalidateActiveSessions().catch(() => {
+            // Periodic revalidation errors are non-fatal
+          });
+        }, revalidationIntervalMs)
+      : null;
+  revalidationTimer?.unref();
+
   const publishRemote = (envelope: PubSubEnvelope): void => {
     if (!cache) return;
     void cache.publish(REALTIME_PUBSUB_CHANNEL, envelope).catch(() => {
@@ -421,6 +520,7 @@ export function createRealtimeHub(
       const meta: SseClientMeta = {
         id,
         userId: req.user?.id ?? null,
+        sessionTokenHash: req.sessionTokenHash ?? null,
         res,
         subscriptions: parseSymbolsList(rawSymbols),
       };
@@ -458,6 +558,7 @@ export function createRealtimeHub(
         disconnected += 1;
         try {
           if (!sse.res.writableEnded) {
+            sse.res.write(SSE_SESSION_REVOKED_FRAME);
             sse.res.end();
           }
         } catch {
@@ -468,8 +569,15 @@ export function createRealtimeHub(
       return disconnected;
     },
 
+    disconnectSession,
+
+    revalidateActiveSessions,
+
     async close(): Promise<void> {
       clearInterval(heartbeatTimer);
+      if (revalidationTimer) {
+        clearInterval(revalidationTimer);
+      }
       if (unsubPubSub) {
         await unsubPubSub().catch(() => undefined);
         unsubPubSub = null;

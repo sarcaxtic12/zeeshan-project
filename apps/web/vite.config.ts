@@ -9,22 +9,35 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'prompt',
       injectRegister: false,
       includeAssets: ['favicon.svg', 'pwa-192.png', 'pwa-512.png'],
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+      },
       manifest: {
-        name: 'Meridian V2 — Personal Market Intelligence & News Sentinel',
+        name: 'Meridian — Verified Market Intelligence',
         short_name: 'Meridian',
         description:
-          'Single-owner live equities, dual USD/CAD pricing, real-time Gemini critical news triage, SEC EDGAR filings, and installable PWA.',
-        // Blacked-out PWA manifest chrome & splash surface; light-mode runtime <meta name="theme-color">
-        // overrides dynamically when Always Black System Bars is off.
+          'Calm financial news verification, dual USD/CAD holdings, SEC filings, and installable PWA.',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
         scope: '/',
+        share_target: {
+          action: '/verify',
+          method: 'GET',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+          },
+        },
         icons: [
           {
             src: '/pwa-192.png',
@@ -43,54 +56,6 @@ export default defineConfig({
             sizes: 'any',
             type: 'image/svg+xml',
             purpose: 'any',
-          },
-        ],
-      },
-      workbox: {
-        cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/ws\b/],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/auth/') ||
-              url.pathname === '/api/unlock' ||
-              url.pathname.startsWith('/api/unlock/') ||
-              url.pathname.startsWith('/api/admin/') ||
-              url.pathname === '/api/health' ||
-              url.pathname === '/api/release' ||
-              url.pathname.startsWith('/api/server/') ||
-              url.pathname.startsWith('/api/stream') ||
-              url.pathname.startsWith('/api/settings') ||
-              url.pathname.startsWith('/api/watchlist') ||
-              url.pathname.startsWith('/api/portfolio') ||
-              url.pathname.startsWith('/api/alerts') ||
-              url.pathname.startsWith('/api/topics') ||
-              url.pathname.startsWith('/api/noise-blocklist'),
-            handler: 'NetworkOnly',
-          },
-          {
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/market/') ||
-              url.pathname === '/api/macro' ||
-              url.pathname.startsWith('/api/calendar') ||
-              url.pathname.startsWith('/api/news') ||
-              url.pathname.startsWith('/api/sentiment/') ||
-              url.pathname.startsWith('/api/triage/') ||
-              url.pathname.startsWith('/api/smart-money/') ||
-              url.pathname.startsWith('/api/search'),
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'meridian-v2-api-cache',
-              expiration: {
-                maxEntries: 160,
-                maxAgeSeconds: 60 * 60 * 24,
-              },
-              cacheableResponse: {
-                statuses: [200],
-              },
-            },
           },
         ],
       },

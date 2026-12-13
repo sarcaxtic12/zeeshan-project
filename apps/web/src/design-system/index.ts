@@ -81,10 +81,9 @@ export {
 } from './ux';
 export { SurfaceTile, type SurfaceTileProps } from './SurfaceTile';
 export {
-  AppCustomizationSheet,
-  type AppCustomizationSheetProps,
-  type CustomizationSectionItem,
-  type CustomizationControlItem,
-  type CustomizationStepperField,
-} from './AppCustomizationSheet';
+  MetricRing,
+  type MetricRingProps,
+  type MetricRingSize,
+  type MetricRingTone,
+} from './MetricRing';
 export * from './motion';

@@ -297,7 +297,6 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
       overviewBubbleCount: 6,
       overviewBubbleSymbols: ['NVDA', 'AAPL'],
       homepageLayout: customHomepageLayout,
-      discordAlertProfile: 'critical_only',
       quietHoursEnabled: true,
     });
     expect(updatedSettings.theme).toBe('oled');
@@ -309,7 +308,7 @@ describe('V2 Storage (SQLite Single-Owner Schema) & MemoryCache', () => {
     expect(updatedSettings.overviewBubbleCount).toBe(6);
     expect(updatedSettings.overviewBubbleSymbols).toEqual(['NVDA', 'AAPL']);
     expect(updatedSettings.homepageLayout).toEqual(customHomepageLayout);
-    expect(updatedSettings.discordAlertProfile).toBe('critical_only');
+    expect(updatedSettings.quietHoursEnabled).toBe(true);
     const reloadedSettings = await storage.getAppSettings();
     expect(reloadedSettings.theme).toBe('oled');
     expect(reloadedSettings.contrastLevel).toBe('high');
@@ -937,7 +936,6 @@ describe('V2 MarketService, OwnerState, Routes & Realtime', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
