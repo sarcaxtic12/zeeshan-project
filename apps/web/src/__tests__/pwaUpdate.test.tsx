@@ -385,10 +385,9 @@ describe('usePwaUpdate, UpdatePromptModal & AppShell update gate', () => {
       await Promise.resolve();
     });
 
-    // Workspace is rendered, Update button in desktop & mobile headers, modal open
+    // Workspace is rendered, unified header Update button present, modal open
     expect(screen.getByTestId('workspace-content')).toBeTruthy();
     expect(screen.getByTestId('header-update-btn')).toBeTruthy();
-    expect(screen.getByTestId('mobile-header-update-btn')).toBeTruthy();
     expect(screen.getByTestId('update-prompt-modal')).toBeTruthy();
 
     // Snooze via "Maybe later" -> modal closes, top-bar "Update" pill button reopens it

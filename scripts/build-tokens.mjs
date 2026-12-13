@@ -157,6 +157,18 @@ const VAR_MAP = {
   'chart.heldSoft': '--chart-held-soft',
   'chart.heldText': '--chart-held-text',
   'chart.catalystFg': '--chart-catalyst-fg',
+  'epistemic.confirmedFg': '--epistemic-confirmed-fg',
+  'epistemic.confirmedBg': '--epistemic-confirmed-bg',
+  'epistemic.confirmedBorder': '--epistemic-confirmed-border',
+  'epistemic.corroboratedFg': '--epistemic-corroborated-fg',
+  'epistemic.corroboratedBg': '--epistemic-corroborated-bg',
+  'epistemic.corroboratedBorder': '--epistemic-corroborated-border',
+  'epistemic.singleFg': '--epistemic-single-fg',
+  'epistemic.singleBg': '--epistemic-single-bg',
+  'epistemic.singleBorder': '--epistemic-single-border',
+  'epistemic.unverifiedFg': '--epistemic-unverified-fg',
+  'epistemic.unverifiedBg': '--epistemic-unverified-bg',
+  'epistemic.unverifiedBorder': '--epistemic-unverified-border',
 };
 
 const OVERRIDE_VAR_MAP = {

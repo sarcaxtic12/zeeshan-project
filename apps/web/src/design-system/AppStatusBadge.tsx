@@ -27,7 +27,7 @@ export interface AppStatusBadgeProps
   shape?: AppBadgeShape;
   size?: AppBadgeSize;
   variant?: AppBadgeVariant;
-  value?: number;
+  value?: number | string;
   dot?: boolean;
   pulse?: boolean;
   icon?: React.ReactNode;
@@ -62,33 +62,108 @@ const SIZE_MAP: Record<AppBadgeSize, string> = {
   md: 'px-2.5 py-1 text-xs gap-1.5',
 };
 
+function resolveSemanticBadge(
+  variant: AppBadgeVariant,
+  rawValue?: string | number,
+): { tone: AppBadgeTone; formattedLabel: string | null } {
+  if (rawValue === undefined || rawValue === null) {
+    return { tone: 'neutral', formattedLabel: null };
+  }
+  const str = String(rawValue).trim();
+  const upper = str.toUpperCase();
+  const lower = str.toLowerCase();
+
+  switch (variant) {
+    case 'severity': {
+      if (upper === 'CRITICAL') return { tone: 'critical', formattedLabel: 'CRITICAL' };
+      if (upper === 'HIGH') return { tone: 'warn', formattedLabel: 'HIGH' };
+      if (upper === 'MEDIUM') return { tone: 'accent', formattedLabel: 'MEDIUM' };
+      if (typeof rawValue === 'number') {
+        if (rawValue >= 8) return { tone: 'critical', formattedLabel: 'CRITICAL' };
+        if (rawValue >= 6) return { tone: 'loss', formattedLabel: 'HIGH' };
+        if (rawValue >= 4) return { tone: 'warn', formattedLabel: 'MEDIUM' };
+      }
+      return { tone: 'neutral', formattedLabel: upper };
+    }
+    case 'impact':
+      if (lower.includes('bull') || lower === 'positive' || lower === 'up') {
+        return { tone: 'gain', formattedLabel: 'Bullish' };
+      }
+      if (lower.includes('bear') || lower === 'negative' || lower === 'down') {
+        return { tone: 'loss', formattedLabel: 'Bearish' };
+      }
+      if (lower.includes('mix')) {
+        return { tone: 'warn', formattedLabel: 'Mixed' };
+      }
+      return { tone: 'neutral', formattedLabel: str };
+    case 'relevancy': {
+      const num = typeof rawValue === 'number' ? rawValue : Number.parseFloat(str);
+      if (Number.isFinite(num)) {
+        const pct = Math.round(Math.max(0, Math.min(100, num)));
+        const tone: AppBadgeTone =
+          pct >= 80 ? 'gain' : pct >= 55 ? 'accent' : 'neutral';
+        return { tone, formattedLabel: `${pct}% Match` };
+      }
+      return { tone: 'accent', formattedLabel: str };
+    }
+    case 'surprise':
+      if (lower === 'genuine_surprise' || lower.includes('surprise')) {
+        return { tone: 'warn', formattedLabel: 'Genuine Surprise' };
+      }
+      if (lower === 'developing') {
+        return { tone: 'accent', formattedLabel: 'Developing' };
+      }
+      if (lower === 'priced_in' || lower.includes('priced')) {
+        return { tone: 'neutral', formattedLabel: 'Priced In' };
+      }
+      return { tone: 'neutral', formattedLabel: str };
+    case 'provenance':
+      if (lower === 'live') return { tone: 'gain', formattedLabel: 'Live' };
+      if (lower === 'cached') return { tone: 'warn', formattedLabel: 'Cached' };
+      if (lower === 'delayed') return { tone: 'warn', formattedLabel: 'Delayed' };
+      if (lower === 'unavailable') {
+        return { tone: 'loss', formattedLabel: 'Unavailable' };
+      }
+      return { tone: 'neutral', formattedLabel: str };
+    case 'entity':
+      return { tone: 'accent', formattedLabel: str };
+    default:
+      return { tone: 'neutral', formattedLabel: str };
+  }
+}
+
 export function resolveStatusTone(
   variant: AppBadgeVariant,
   explicitTone: AppBadgeTone,
-  value?: number
+  value?: number | string,
 ): AppBadgeTone {
-  if (variant === 'severity' && typeof value === 'number') {
-    if (value >= 8) return 'critical';
-    if (value >= 6) return 'loss';
-    if (value >= 4) return 'warn';
-    if (value >= 2) return 'accent';
-    return 'neutral';
-  }
-  if (variant === 'impact' && typeof value === 'number') {
-    if (value > 0) return 'gain';
-    if (value < 0) return 'loss';
-    return 'neutral';
-  }
-  if (variant === 'relevancy' && typeof value === 'number') {
-    if (value >= 85) return 'gain';
-    if (value >= 60) return 'accent';
-    if (value >= 40) return 'warn';
-    return 'neutral';
-  }
-  if (variant === 'surprise' && typeof value === 'number') {
-    if (value >= 3) return 'gain';
-    if (value <= -3) return 'loss';
-    return 'neutral';
+  if (value !== undefined) {
+    if (typeof value === 'string') {
+      return resolveSemanticBadge(variant, value).tone;
+    }
+    if (variant === 'severity') {
+      if (value >= 8) return 'critical';
+      if (value >= 6) return 'loss';
+      if (value >= 4) return 'warn';
+      if (value >= 2) return 'accent';
+      return 'neutral';
+    }
+    if (variant === 'impact') {
+      if (value > 0) return 'gain';
+      if (value < 0) return 'loss';
+      return 'neutral';
+    }
+    if (variant === 'relevancy') {
+      if (value >= 85) return 'gain';
+      if (value >= 60) return 'accent';
+      if (value >= 40) return 'warn';
+      return 'neutral';
+    }
+    if (variant === 'surprise') {
+      if (value >= 3) return 'gain';
+      if (value <= -3) return 'loss';
+      return 'neutral';
+    }
   }
   return explicitTone;
 }
@@ -107,7 +182,13 @@ export const AppStatusBadge: React.FC<AppStatusBadgeProps> = ({
   'data-testid': dataTestId = 'glass-badge',
   ...rest
 }) => {
-  const resolvedTone = tone ?? resolveStatusTone(variant, 'neutral', value);
+  const semantic = resolveSemanticBadge(variant, value);
+  const resolvedTone = tone ?? resolveStatusTone(variant, semantic.tone, value);
+  const content = children ?? semantic.formattedLabel ?? value;
+  const showDot =
+    dot ||
+    variant === 'provenance' ||
+    (variant === 'severity' && resolvedTone === 'critical');
 
   const shapeClass =
     shape === 'capsule'
@@ -127,22 +208,25 @@ export const AppStatusBadge: React.FC<AppStatusBadgeProps> = ({
         shape !== 'orb' && SIZE_MAP[size],
         TONE_MAP[resolvedTone],
         shapeClass,
-        className
+        className,
       )}
       {...rest}
     >
-      {dot && (
+      {showDot && (
         <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
           {pulse && (
             <span
               className={cn(
                 'absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 motion-reduce:animate-none',
-                DOT_MAP[resolvedTone]
+                DOT_MAP[resolvedTone],
               )}
             />
           )}
           <span
-            className={cn('relative inline-flex h-2 w-2 rounded-full', DOT_MAP[resolvedTone])}
+            className={cn(
+              'relative inline-flex h-2 w-2 rounded-full',
+              DOT_MAP[resolvedTone],
+            )}
           />
         </span>
       )}
@@ -151,7 +235,7 @@ export const AppStatusBadge: React.FC<AppStatusBadgeProps> = ({
           {icon}
         </span>
       )}
-      {children}
+      {content}
     </span>
   );
 };

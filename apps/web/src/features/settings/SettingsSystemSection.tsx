@@ -1,28 +1,18 @@
 import React, { useState } from 'react';
-import {
-  Activity,
-  Database,
-  Download,
-  Server,
-  Smartphone,
-} from 'lucide-react';
-import { GlassBadge, GlassButton, GlassVessel } from '../../components/glass';
-import { SurfaceTile } from '../../design-system';
-import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { Activity, Database, Server } from 'lucide-react';
+import { AppPillButton, FlatDataCard } from '../../design-system';
 import {
   apiGet,
-  clearApiCache,
   getApiBaseUrl,
   getApiBaseUrlOverride,
   getWsUrl,
+  purgeClientCaches,
   setApiBaseUrlOverride,
   validateApiBaseUrl,
 } from '../../lib/api';
+import { InstallGuideSection } from './InstallGuideSection';
 
 export const SettingsSystemSection: React.FC = () => {
-  const { canInstall, isStandalone, installOutcome, promptInstall } =
-    usePwaInstall();
-
   const [apiUrlInput, setApiUrlInput] = useState(
     () => getApiBaseUrlOverride() ?? '',
   );
@@ -66,86 +56,17 @@ export const SettingsSystemSection: React.FC = () => {
     }
   };
 
-  const handleClearCache = () => {
-    const count = clearApiCache();
-    setCacheNotice(
-      `Cleared ${count} cached offline response${count === 1 ? '' : 's'}.`,
-    );
+  const handleClearCache = async () => {
+    await purgeClientCaches();
+    setCacheNotice('Cleared cached offline API responses.');
   };
 
   return (
     <div className="space-y-4">
-      {/* Install App (Home Screen PWA) */}
-      <GlassVessel
-        padding="md"
-        header={
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Smartphone
-                className="h-4 w-4 text-accent"
-                aria-hidden="true"
-              />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Install App (Home Screen)
-              </h2>
-            </div>
-            {isStandalone && (
-              <GlassBadge size="xs" tone="gain">
-                Installed
-              </GlassBadge>
-            )}
-          </div>
-        }
-      >
-        <p className="text-xs text-secondary">
-          Add Meridian to your phone Home Screen for quick app-like access even
-          when offline.
-        </p>
+      <InstallGuideSection />
 
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {canInstall ? (
-            <button
-              type="button"
-              onClick={() => void promptInstall()}
-              className="coarse-hit-target inline-flex min-h-[42px] items-center gap-2 rounded-full bg-accent px-4 text-xs font-semibold text-accent-fg hover:bg-accent-hover"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Install Meridian
-            </button>
-          ) : (
-            <div className="grid w-full grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-              <SurfaceTile tier="nested" padding="none" className="p-3">
-                <div className="font-semibold text-primary">
-                  Chrome / Edge (Phone &amp; Desktop)
-                </div>
-                <p className="mt-1 text-xs text-secondary">
-                  Open the browser menu and select{' '}
-                  <strong className="text-primary">Add to Home screen</strong>{' '}
-                  or <strong className="text-primary">Install app</strong>.
-                </p>
-              </SurfaceTile>
-              <SurfaceTile tier="nested" padding="none" className="p-3">
-                <div className="font-semibold text-primary">
-                  Safari (iPhone / iPad)
-                </div>
-                <p className="mt-1 text-xs text-secondary">
-                  Tap <strong className="text-primary">Share</strong> and choose{' '}
-                  <strong className="text-primary">Add to Home Screen</strong>.
-                </p>
-              </SurfaceTile>
-            </div>
-          )}
-          {installOutcome === 'accepted' && !isStandalone && (
-            <span className="text-xs font-medium text-gain-text">
-              Install accepted — launch Meridian from your Home Screen.
-            </span>
-          )}
-        </div>
-      </GlassVessel>
-
-      {/* Backend Endpoint Override & Local Cache Storage */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <GlassVessel
+        <FlatDataCard
           padding="md"
           header={
             <div className="flex items-center gap-2">
@@ -166,18 +87,18 @@ export const SettingsSystemSection: React.FC = () => {
               className="h-10 w-full rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none"
             />
             <div className="flex flex-wrap gap-2">
-              <GlassButton type="submit" size="sm" variant="primary">
+              <AppPillButton type="submit" size="sm" variant="primary">
                 Save Override
-              </GlassButton>
-              <GlassButton
+              </AppPillButton>
+              <AppPillButton
                 type="button"
                 size="sm"
                 variant="subtle"
                 onClick={() => void handleTestHealth()}
               >
                 Test Connection
-              </GlassButton>
-              <GlassButton
+              </AppPillButton>
+              <AppPillButton
                 type="button"
                 size="sm"
                 variant="subtle"
@@ -188,7 +109,7 @@ export const SettingsSystemSection: React.FC = () => {
                 }}
               >
                 Reset
-              </GlassButton>
+              </AppPillButton>
             </div>
           </form>
 
@@ -197,9 +118,9 @@ export const SettingsSystemSection: React.FC = () => {
             <div>WS: {getWsUrl()}</div>
             {healthStatus && <div className="text-accent">{healthStatus}</div>}
           </div>
-        </GlassVessel>
+        </FlatDataCard>
 
-        <GlassVessel
+        <FlatDataCard
           padding="md"
           header={
             <div className="flex items-center gap-2">
@@ -211,26 +132,26 @@ export const SettingsSystemSection: React.FC = () => {
           }
         >
           <p className="text-xs text-secondary">
-            Meridian saves recent real market prices on your device so pages
+            Meridian caches recent public market data on your device so pages
             stay readable if your connection drops — it never invents fake
             prices.
           </p>
           <div className="mt-4">
-            <GlassButton
+            <AppPillButton
               size="sm"
               variant="subtle"
               leftIcon={<Activity className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={handleClearCache}
+              onClick={() => void handleClearCache()}
             >
               Clear Offline Cache
-            </GlassButton>
+            </AppPillButton>
           </div>
           {cacheNotice && (
             <p className="mt-2 text-xs font-medium text-accent">
               {cacheNotice}
             </p>
           )}
-        </GlassVessel>
+        </FlatDataCard>
       </div>
     </div>
   );

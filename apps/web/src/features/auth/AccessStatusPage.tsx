@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Clock, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
-import { GlassBadge, GlassButton, GlassVessel } from '../../components/glass';
+import {
+  AppPillButton,
+  AppStatusBadge,
+  FlatDataCard,
+} from '../../design-system';
 import { useAuth } from '../../hooks/useAuth';
 
 export const AccessStatusPage: React.FC = () => {
@@ -53,7 +57,7 @@ export const AccessStatusPage: React.FC = () => {
       className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-10 text-[var(--text-primary)]"
     >
       <div className="w-full max-w-md">
-        <GlassVessel padding="lg">
+        <FlatDataCard padding="lg">
           <div className="flex flex-col items-center text-center">
             <img
               src="/favicon.svg"
@@ -74,7 +78,7 @@ export const AccessStatusPage: React.FC = () => {
                   @{user.username}
                 </span>
               )}
-              <GlassBadge
+              <AppStatusBadge
                 size="sm"
                 tone={isSuspended ? 'loss' : 'warn'}
                 dot
@@ -87,7 +91,7 @@ export const AccessStatusPage: React.FC = () => {
                 }
               >
                 {isSuspended ? 'Suspended' : 'Waitlist Pending'}
-              </GlassBadge>
+              </AppStatusBadge>
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -98,7 +102,7 @@ export const AccessStatusPage: React.FC = () => {
           </div>
 
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-            <GlassButton
+            <AppPillButton
               type="button"
               variant="primary"
               size="md"
@@ -108,8 +112,8 @@ export const AccessStatusPage: React.FC = () => {
               className="flex-1"
             >
               {checking ? 'Checking...' : 'Check Status'}
-            </GlassButton>
-            <GlassButton
+            </AppPillButton>
+            <AppPillButton
               type="button"
               variant="subtle"
               size="md"
@@ -118,7 +122,7 @@ export const AccessStatusPage: React.FC = () => {
               className="flex-1"
             >
               Log Out
-            </GlassButton>
+            </AppPillButton>
           </div>
 
           {statusFeedback && (
@@ -131,7 +135,7 @@ export const AccessStatusPage: React.FC = () => {
               {statusFeedback}
             </p>
           )}
-        </GlassVessel>
+        </FlatDataCard>
       </div>
     </div>
   );

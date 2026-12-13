@@ -117,6 +117,18 @@
   --chart-held-soft: #EAEEF4;
   --chart-held-text: #2E3746;
   --chart-catalyst-fg: #FFFFFF;
+  --epistemic-confirmed-fg: #1B4A78;
+  --epistemic-confirmed-bg: #EAF1FA;
+  --epistemic-confirmed-border: #98B7DD;
+  --epistemic-corroborated-fg: #12505E;
+  --epistemic-corroborated-bg: #E5F3F5;
+  --epistemic-corroborated-border: #85BAC2;
+  --epistemic-single-fg: #3E444F;
+  --epistemic-single-bg: #EAECEF;
+  --epistemic-single-border: #A9B0BA;
+  --epistemic-unverified-fg: #76470A;
+  --epistemic-unverified-bg: #FAF1D8;
+  --epistemic-unverified-border: #DDB152;
   --hairline-border: rgba(17, 19, 24, 0.08);
   --hairline-border-hover: rgba(17, 19, 24, 0.14);
   --control-toolbar-bg: rgba(255, 255, 255, 0.50);
@@ -171,6 +183,18 @@
     --chart-held-soft: oklch(0.945 0.008 258);
     --chart-held-text: oklch(0.33 0.022 260);
     --chart-catalyst-fg: oklch(1 0 none);
+    --epistemic-confirmed-fg: oklch(0.4 0.11 245);
+    --epistemic-confirmed-bg: oklch(0.945 0.022 245);
+    --epistemic-confirmed-border: oklch(0.75 0.065 245);
+    --epistemic-corroborated-fg: oklch(0.39 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.945 0.024 205);
+    --epistemic-corroborated-border: oklch(0.74 0.065 205);
+    --epistemic-single-fg: oklch(0.38 0.018 260);
+    --epistemic-single-bg: oklch(0.942 0.008 260);
+    --epistemic-single-border: oklch(0.74 0.015 260);
+    --epistemic-unverified-fg: oklch(0.43 0.115 68);
+    --epistemic-unverified-bg: oklch(0.958 0.032 82);
+    --epistemic-unverified-border: oklch(0.78 0.1 78);
   }
 }
 
@@ -221,6 +245,18 @@
   --chart-held-soft: #EAEEF4;
   --chart-held-text: #2E3746;
   --chart-catalyst-fg: #FFFFFF;
+  --epistemic-confirmed-fg: #1B4A78;
+  --epistemic-confirmed-bg: #EAF1FA;
+  --epistemic-confirmed-border: #98B7DD;
+  --epistemic-corroborated-fg: #12505E;
+  --epistemic-corroborated-bg: #E5F3F5;
+  --epistemic-corroborated-border: #85BAC2;
+  --epistemic-single-fg: #3E444F;
+  --epistemic-single-bg: #EAECEF;
+  --epistemic-single-border: #A9B0BA;
+  --epistemic-unverified-fg: #76470A;
+  --epistemic-unverified-bg: #FAF1D8;
+  --epistemic-unverified-border: #DDB152;
   --hairline-border: rgba(25, 20, 14, 0.08);
   --hairline-border-hover: rgba(25, 20, 14, 0.14);
   --control-toolbar-bg: rgba(254, 252, 249, 0.50);
@@ -275,6 +311,18 @@
     --chart-held-soft: oklch(0.945 0.008 258);
     --chart-held-text: oklch(0.33 0.022 260);
     --chart-catalyst-fg: oklch(1 0 none);
+    --epistemic-confirmed-fg: oklch(0.4 0.11 245);
+    --epistemic-confirmed-bg: oklch(0.945 0.022 245);
+    --epistemic-confirmed-border: oklch(0.75 0.065 245);
+    --epistemic-corroborated-fg: oklch(0.39 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.945 0.024 205);
+    --epistemic-corroborated-border: oklch(0.74 0.065 205);
+    --epistemic-single-fg: oklch(0.38 0.018 260);
+    --epistemic-single-bg: oklch(0.942 0.008 260);
+    --epistemic-single-border: oklch(0.74 0.015 260);
+    --epistemic-unverified-fg: oklch(0.43 0.115 68);
+    --epistemic-unverified-bg: oklch(0.958 0.032 82);
+    --epistemic-unverified-border: oklch(0.78 0.1 78);
   }
 }
 
@@ -325,6 +373,18 @@
   --chart-held-soft: #1F2530;
   --chart-held-text: #D2D8E3;
   --chart-catalyst-fg: #0B0D11;
+  --epistemic-confirmed-fg: #8EC5F2;
+  --epistemic-confirmed-bg: #162637;
+  --epistemic-confirmed-border: #3B6691;
+  --epistemic-corroborated-fg: #7ED3DF;
+  --epistemic-corroborated-bg: #122A2F;
+  --epistemic-corroborated-border: #2F6E79;
+  --epistemic-single-fg: #BCC2CC;
+  --epistemic-single-bg: #1F232A;
+  --epistemic-single-border: #565D6A;
+  --epistemic-unverified-fg: #F0C562;
+  --epistemic-unverified-bg: #302410;
+  --epistemic-unverified-border: #886018;
   --hairline-border: rgba(255, 255, 255, 0.08);
   --hairline-border-hover: rgba(255, 255, 255, 0.13);
   --control-toolbar-bg: rgba(27, 31, 39, 0.50);
@@ -379,6 +439,18 @@
     --chart-held-soft: oklch(0.255 0.016 262);
     --chart-held-text: oklch(0.87 0.014 260);
     --chart-catalyst-fg: oklch(0.155 0.009 264.5);
+    --epistemic-confirmed-fg: oklch(0.81 0.095 245);
+    --epistemic-confirmed-bg: oklch(0.245 0.042 245);
+    --epistemic-confirmed-border: oklch(0.48 0.085 245);
+    --epistemic-corroborated-fg: oklch(0.82 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.245 0.04 205);
+    --epistemic-corroborated-border: oklch(0.48 0.08 205);
+    --epistemic-single-fg: oklch(0.81 0.015 260);
+    --epistemic-single-bg: oklch(0.25 0.014 260);
+    --epistemic-single-border: oklch(0.46 0.02 260);
+    --epistemic-unverified-fg: oklch(0.85 0.125 82);
+    --epistemic-unverified-bg: oklch(0.26 0.048 78);
+    --epistemic-unverified-border: oklch(0.52 0.105 78);
   }
 }
 
@@ -429,6 +501,18 @@
   --chart-held-soft: #1F2530;
   --chart-held-text: #D2D8E3;
   --chart-catalyst-fg: #080C15;
+  --epistemic-confirmed-fg: #8EC5F2;
+  --epistemic-confirmed-bg: #162637;
+  --epistemic-confirmed-border: #3B6691;
+  --epistemic-corroborated-fg: #7ED3DF;
+  --epistemic-corroborated-bg: #122A2F;
+  --epistemic-corroborated-border: #2F6E79;
+  --epistemic-single-fg: #BCC2CC;
+  --epistemic-single-bg: #1F232A;
+  --epistemic-single-border: #565D6A;
+  --epistemic-unverified-fg: #F0C562;
+  --epistemic-unverified-bg: #302410;
+  --epistemic-unverified-border: #886018;
   --hairline-border: rgba(255, 255, 255, 0.08);
   --hairline-border-hover: rgba(255, 255, 255, 0.14);
   --control-toolbar-bg: rgba(24, 31, 46, 0.50);
@@ -483,6 +567,18 @@
     --chart-held-soft: oklch(0.255 0.016 262);
     --chart-held-text: oklch(0.87 0.014 260);
     --chart-catalyst-fg: oklch(0.155 0.02 264);
+    --epistemic-confirmed-fg: oklch(0.81 0.095 245);
+    --epistemic-confirmed-bg: oklch(0.245 0.042 245);
+    --epistemic-confirmed-border: oklch(0.48 0.085 245);
+    --epistemic-corroborated-fg: oklch(0.82 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.245 0.04 205);
+    --epistemic-corroborated-border: oklch(0.48 0.08 205);
+    --epistemic-single-fg: oklch(0.81 0.015 260);
+    --epistemic-single-bg: oklch(0.25 0.014 260);
+    --epistemic-single-border: oklch(0.46 0.02 260);
+    --epistemic-unverified-fg: oklch(0.85 0.125 82);
+    --epistemic-unverified-bg: oklch(0.26 0.048 78);
+    --epistemic-unverified-border: oklch(0.52 0.105 78);
   }
 }
 
@@ -533,6 +629,18 @@
   --chart-held-soft: #1F2530;
   --chart-held-text: #D2D8E3;
   --chart-catalyst-fg: #060E0C;
+  --epistemic-confirmed-fg: #8EC5F2;
+  --epistemic-confirmed-bg: #162637;
+  --epistemic-confirmed-border: #3B6691;
+  --epistemic-corroborated-fg: #7ED3DF;
+  --epistemic-corroborated-bg: #122A2F;
+  --epistemic-corroborated-border: #2F6E79;
+  --epistemic-single-fg: #BCC2CC;
+  --epistemic-single-bg: #1F232A;
+  --epistemic-single-border: #565D6A;
+  --epistemic-unverified-fg: #F0C562;
+  --epistemic-unverified-bg: #302410;
+  --epistemic-unverified-border: #886018;
   --hairline-border: rgba(255, 255, 255, 0.08);
   --hairline-border-hover: rgba(255, 255, 255, 0.14);
   --control-toolbar-bg: rgba(22, 35, 33, 0.50);
@@ -587,6 +695,18 @@
     --chart-held-soft: oklch(0.255 0.016 262);
     --chart-held-text: oklch(0.87 0.014 260);
     --chart-catalyst-fg: oklch(0.155 0.015 180);
+    --epistemic-confirmed-fg: oklch(0.81 0.095 245);
+    --epistemic-confirmed-bg: oklch(0.245 0.042 245);
+    --epistemic-confirmed-border: oklch(0.48 0.085 245);
+    --epistemic-corroborated-fg: oklch(0.82 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.245 0.04 205);
+    --epistemic-corroborated-border: oklch(0.48 0.08 205);
+    --epistemic-single-fg: oklch(0.81 0.015 260);
+    --epistemic-single-bg: oklch(0.25 0.014 260);
+    --epistemic-single-border: oklch(0.46 0.02 260);
+    --epistemic-unverified-fg: oklch(0.85 0.125 82);
+    --epistemic-unverified-bg: oklch(0.26 0.048 78);
+    --epistemic-unverified-border: oklch(0.52 0.105 78);
   }
 }
 
@@ -637,6 +757,18 @@
   --chart-held-soft: #1F2530;
   --chart-held-text: #D2D8E3;
   --chart-catalyst-fg: #0E0C0A;
+  --epistemic-confirmed-fg: #8EC5F2;
+  --epistemic-confirmed-bg: #162637;
+  --epistemic-confirmed-border: #3B6691;
+  --epistemic-corroborated-fg: #7ED3DF;
+  --epistemic-corroborated-bg: #122A2F;
+  --epistemic-corroborated-border: #2F6E79;
+  --epistemic-single-fg: #BCC2CC;
+  --epistemic-single-bg: #1F232A;
+  --epistemic-single-border: #565D6A;
+  --epistemic-unverified-fg: #F0C562;
+  --epistemic-unverified-bg: #302410;
+  --epistemic-unverified-border: #886018;
   --hairline-border: rgba(255, 255, 255, 0.08);
   --hairline-border-hover: rgba(255, 255, 255, 0.14);
   --control-toolbar-bg: rgba(34, 31, 28, 0.50);
@@ -691,6 +823,18 @@
     --chart-held-soft: oklch(0.255 0.016 262);
     --chart-held-text: oklch(0.87 0.014 260);
     --chart-catalyst-fg: oklch(0.155 0.006 68);
+    --epistemic-confirmed-fg: oklch(0.81 0.095 245);
+    --epistemic-confirmed-bg: oklch(0.245 0.042 245);
+    --epistemic-confirmed-border: oklch(0.48 0.085 245);
+    --epistemic-corroborated-fg: oklch(0.82 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.245 0.04 205);
+    --epistemic-corroborated-border: oklch(0.48 0.08 205);
+    --epistemic-single-fg: oklch(0.81 0.015 260);
+    --epistemic-single-bg: oklch(0.25 0.014 260);
+    --epistemic-single-border: oklch(0.46 0.02 260);
+    --epistemic-unverified-fg: oklch(0.85 0.125 82);
+    --epistemic-unverified-bg: oklch(0.26 0.048 78);
+    --epistemic-unverified-border: oklch(0.52 0.105 78);
   }
 }
 
@@ -741,6 +885,18 @@
   --chart-held-soft: #1F2530;
   --chart-held-text: #D2D8E3;
   --chart-catalyst-fg: #0B0D11;
+  --epistemic-confirmed-fg: #8EC5F2;
+  --epistemic-confirmed-bg: #162637;
+  --epistemic-confirmed-border: #3B6691;
+  --epistemic-corroborated-fg: #7ED3DF;
+  --epistemic-corroborated-bg: #122A2F;
+  --epistemic-corroborated-border: #2F6E79;
+  --epistemic-single-fg: #BCC2CC;
+  --epistemic-single-bg: #1F232A;
+  --epistemic-single-border: #565D6A;
+  --epistemic-unverified-fg: #F0C562;
+  --epistemic-unverified-bg: #302410;
+  --epistemic-unverified-border: #886018;
   --hairline-border: rgba(255, 255, 255, 0.12);
   --hairline-border-hover: rgba(255, 255, 255, 0.20);
   --control-toolbar-bg: rgba(11, 13, 17, 0.54);
@@ -795,6 +951,18 @@
     --chart-held-soft: oklch(0.255 0.016 262);
     --chart-held-text: oklch(0.87 0.014 260);
     --chart-catalyst-fg: oklch(0.155 0.009 264.5);
+    --epistemic-confirmed-fg: oklch(0.81 0.095 245);
+    --epistemic-confirmed-bg: oklch(0.245 0.042 245);
+    --epistemic-confirmed-border: oklch(0.48 0.085 245);
+    --epistemic-corroborated-fg: oklch(0.82 0.095 205);
+    --epistemic-corroborated-bg: oklch(0.245 0.04 205);
+    --epistemic-corroborated-border: oklch(0.48 0.08 205);
+    --epistemic-single-fg: oklch(0.81 0.015 260);
+    --epistemic-single-bg: oklch(0.25 0.014 260);
+    --epistemic-single-border: oklch(0.46 0.02 260);
+    --epistemic-unverified-fg: oklch(0.85 0.125 82);
+    --epistemic-unverified-bg: oklch(0.26 0.048 78);
+    --epistemic-unverified-border: oklch(0.52 0.105 78);
   }
 }
 

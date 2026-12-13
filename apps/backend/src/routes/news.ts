@@ -205,41 +205,19 @@ export function createNewsRouter(
     },
   );
 
-  const handleSentimentRequest = async (
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): Promise<void> => {
-    try {
-      const symbol = normalizeTickerSymbol(
-        decodeURIComponent(req.params.symbol ?? ''),
-      );
-      if (!symbol || symbol.length > 20) {
-        res.status(400).json({ error: 'Invalid ticker symbol' });
-        return;
-      }
-
-      const sentiment = await newsService.getSentiment(symbol);
-      res.json(sentiment);
-    } catch (err) {
-      if (
-        err &&
-        typeof err === 'object' &&
-        'statusCode' in err &&
-        (err as { statusCode?: number }).statusCode === 404
-      ) {
-        res.status(404).json({
-          error: err instanceof Error ? err.message : 'Ticker not found',
-        });
-        return;
-      }
-      next(err);
-    }
+  const handleRetiredSentimentRequest = (_req: Request, res: Response): void => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(410).json({
+      error: 'endpoint_retired',
+      code: 'ENDPOINT_RETIRED',
+      message:
+        'Social sentiment mood dials have been retired in favor of cross-source verification.',
+    });
   };
 
-  // Mount BOTH /api/news/sentiment/:symbol (V2 frontend) and /api/sentiment/:symbol
-  router.get('/news/sentiment/:symbol', handleSentimentRequest);
-  router.get('/sentiment/:symbol', handleSentimentRequest);
+  // Retired in Phase 4 -> 410 Gone
+  router.get('/news/sentiment/:symbol', handleRetiredSentimentRequest);
+  router.get('/sentiment/:symbol', handleRetiredSentimentRequest);
 
   // GET /api/news/stock -> StockNewsFeedResponse (registered before /news/:id)
   router.get(

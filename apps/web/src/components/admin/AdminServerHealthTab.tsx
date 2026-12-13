@@ -24,10 +24,10 @@ import {
   AppStatusBadge,
   FlatDataCard,
   InlineError,
+  MetricRing,
   SurfaceTile,
   showSnackbar,
 } from '../../design-system';
-import { GlassOrb } from '../glass';
 import {
   controlAdminService,
   getAdminHostHealth,
@@ -560,7 +560,7 @@ export const AdminServerHealthTab: React.FC = () => {
       >
         <div className="grid grid-cols-1 gap-4 py-1 sm:grid-cols-3">
           <div className="flex flex-col items-center text-center">
-            <GlassOrb
+            <MetricRing
               size="lg"
               tone={quotaPct === null ? 'neutral' : quotaPct > 20 ? 'gain' : 'warn'}
               progress={quotaPct ?? 0}
@@ -588,7 +588,7 @@ export const AdminServerHealthTab: React.FC = () => {
                 : 0;
             return (
               <div className="flex flex-col items-center text-center">
-                <GlassOrb
+                <MetricRing
                   size="lg"
                   tone={
                     appRamMb === null
@@ -624,7 +624,7 @@ export const AdminServerHealthTab: React.FC = () => {
                 : 'Local SQLite WAL Active';
             return (
               <div className="flex flex-col items-center text-center">
-                <GlassOrb
+                <MetricRing
                   size="lg"
                   tone={
                     !app

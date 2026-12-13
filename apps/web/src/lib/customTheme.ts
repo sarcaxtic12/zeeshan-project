@@ -121,6 +121,19 @@ export const CUSTOM_THEME_CSS_VARS = [
   '--scrim-bg',
   '--chart-grid',
   '--chart-area-opacity',
+  // Epistemic Trust Tiers (12 — orthogonal to P&L gain/loss)
+  '--epistemic-confirmed-fg',
+  '--epistemic-confirmed-bg',
+  '--epistemic-confirmed-border',
+  '--epistemic-corroborated-fg',
+  '--epistemic-corroborated-bg',
+  '--epistemic-corroborated-border',
+  '--epistemic-single-fg',
+  '--epistemic-single-bg',
+  '--epistemic-single-border',
+  '--epistemic-unverified-fg',
+  '--epistemic-unverified-bg',
+  '--epistemic-unverified-border',
 ] as const;
 
 const HEX_PREFIX = '#';
@@ -862,6 +875,56 @@ export function buildCustomThemeVariables(
     textDir,
   );
 
+  // Epistemic Trust Tiers (strictly orthogonal to P&L gain/loss & blue/orange CVD)
+  const epistemicMinContrast = highContrast ? 5.5 : 4.5;
+  const confirmedBase = isDark
+    ? { r: 142, g: 197, b: 242 }
+    : { r: 27, g: 74, b: 120 };
+  const confirmedBg = mixRgb(surfaceRgb, confirmedBase, isDark ? 0.16 : 0.11);
+  const confirmedBorder = mixRgb(surfaceRgb, confirmedBase, isDark ? 0.42 : 0.44);
+  const confirmedFg = adjustLightnessForContrast(
+    confirmedBase,
+    [surfaceRgb, confirmedBg],
+    epistemicMinContrast,
+    textDir,
+  );
+
+  const corroboratedBase = isDark
+    ? { r: 126, g: 211, b: 223 }
+    : { r: 18, g: 80, b: 94 };
+  const corroboratedBg = mixRgb(surfaceRgb, corroboratedBase, isDark ? 0.16 : 0.11);
+  const corroboratedBorder = mixRgb(surfaceRgb, corroboratedBase, isDark ? 0.42 : 0.44);
+  const corroboratedFg = adjustLightnessForContrast(
+    corroboratedBase,
+    [surfaceRgb, corroboratedBg],
+    epistemicMinContrast,
+    textDir,
+  );
+
+  const singleBase = isDark
+    ? { r: 188, g: 194, b: 204 }
+    : { r: 62, g: 68, b: 79 };
+  const singleBg = mixRgb(surfaceRgb, singleBase, isDark ? 0.16 : 0.11);
+  const singleBorder = mixRgb(surfaceRgb, singleBase, isDark ? 0.40 : 0.42);
+  const singleFg = adjustLightnessForContrast(
+    singleBase,
+    [surfaceRgb, singleBg],
+    epistemicMinContrast,
+    textDir,
+  );
+
+  const unverifiedBase = isDark
+    ? { r: 240, g: 197, b: 98 }
+    : { r: 118, g: 71, b: 10 };
+  const unverifiedBg = mixRgb(surfaceRgb, unverifiedBase, isDark ? 0.17 : 0.13);
+  const unverifiedBorder = mixRgb(surfaceRgb, unverifiedBase, isDark ? 0.45 : 0.48);
+  const unverifiedFg = adjustLightnessForContrast(
+    unverifiedBase,
+    [surfaceRgb, unverifiedBg],
+    epistemicMinContrast,
+    textDir,
+  );
+
   // Scoped Control-Layer Toolbar & Alpha tokens
   const hairlineBorder = highContrast
     ? rgbToHex(borderStrong)
@@ -947,12 +1010,25 @@ export function buildCustomThemeVariables(
     '--scrim-bg': scrimBg,
     '--chart-grid': chartGrid,
     '--chart-area-opacity': chartAreaOpacity,
+    // Epistemic Trust Tiers (12)
+    '--epistemic-confirmed-fg': rgbToHex(confirmedFg),
+    '--epistemic-confirmed-bg': rgbToHex(confirmedBg),
+    '--epistemic-confirmed-border': rgbToHex(confirmedBorder),
+    '--epistemic-corroborated-fg': rgbToHex(corroboratedFg),
+    '--epistemic-corroborated-bg': rgbToHex(corroboratedBg),
+    '--epistemic-corroborated-border': rgbToHex(corroboratedBorder),
+    '--epistemic-single-fg': rgbToHex(singleFg),
+    '--epistemic-single-bg': rgbToHex(singleBg),
+    '--epistemic-single-border': rgbToHex(singleBorder),
+    '--epistemic-unverified-fg': rgbToHex(unverifiedFg),
+    '--epistemic-unverified-bg': rgbToHex(unverifiedBg),
+    '--epistemic-unverified-border': rgbToHex(unverifiedBorder),
   };
 
   return {
     vars,
     isDark,
     metaThemeColor: normalized.canvas,
-    statusBarStyle: isDark ? 'black-translucent' : 'default',
+    statusBarStyle: 'default',
   };
 }

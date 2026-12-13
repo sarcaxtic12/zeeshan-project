@@ -9,6 +9,7 @@ import {
   getMarketStatus,
   normalizeTickerSymbol,
   type AlertEvent,
+  type FeedCircuitStatus,
   type FxRate,
   type GeminiQuotaStatus,
   type MacroQuote,
@@ -20,9 +21,11 @@ import {
   type Quote,
   type ServerHealthMetrics,
   type StateSyncDomain,
+  type VerifiedStoryCluster,
   type WsServerMessage,
 } from '@meridian/shared';
 import { apiGet, buildApiUrl, getServerQuota, getWsUrl } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 import { syncPreferencesFromServer } from './useTheme';
 
 export type FlashDirection = 'up' | 'down';
@@ -42,6 +45,7 @@ export interface LiveMarketStoreState {
   serverHealthSummary: ServerHealthSummary | null;
   liveTriageItems: NewsTriageRecord[];
   recentAnomalies: PriceAnomalyEvent[];
+  feedCircuits: FeedCircuitStatus[];
   lastUpdatedAt: number | null;
   isConnected: boolean;
   connectionMode: 'ws' | 'sse' | 'polling' | 'offline';
@@ -72,6 +76,7 @@ function createInitialStoreState(): LiveMarketStoreState {
     serverHealthSummary: null,
     liveTriageItems: [],
     recentAnomalies: [],
+    feedCircuits: [],
     lastUpdatedAt: null,
     isConnected: false,
     connectionMode: 'polling',
@@ -100,7 +105,14 @@ const triageListeners = new Set<
 const anomalyListeners = new Set<(event: PriceAnomalyEvent) => void>();
 const stateSyncListeners = new Set<(domain: StateSyncDomain) => void>();
 const quotaListeners = new Set<(quota: GeminiQuotaStatus) => void>();
+const clusterVerifiedListeners = new Set<(cluster: VerifiedStoryCluster) => void>();
+const sessionRevokedListeners = new Set<(reason: string) => void>();
 const flashTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+// AC-13: Batch incoming live quote ticks every 300ms (250-500ms window)
+const QUOTE_BATCH_INTERVAL_MS = 300;
+const pendingQuoteBatch = new Map<string, Quote>();
+let quoteBatchTimer: ReturnType<typeof setTimeout> | null = null;
 
 function emit(): void {
   for (const listener of listeners) {
@@ -180,7 +192,51 @@ export function onRealtimeQuota(
   };
 }
 
-function applyQuotesUpdate(incoming: Quote[]): void {
+export function onRealtimeClusterVerified(
+  handler: (cluster: VerifiedStoryCluster) => void,
+): () => void {
+  clusterVerifiedListeners.add(handler);
+  return () => {
+    clusterVerifiedListeners.delete(handler);
+  };
+}
+
+export function onRealtimeSessionRevoked(
+  handler: (reason: string) => void,
+): () => void {
+  sessionRevokedListeners.add(handler);
+  return () => {
+    sessionRevokedListeners.delete(handler);
+  };
+}
+
+function flushQuoteBatch(): void {
+  if (quoteBatchTimer !== null) {
+    clearTimeout(quoteBatchTimer);
+    quoteBatchTimer = null;
+  }
+  if (pendingQuoteBatch.size === 0) return;
+  const batched = Array.from(pendingQuoteBatch.values());
+  pendingQuoteBatch.clear();
+  applyQuotesUpdateImmediate(batched);
+}
+
+function enqueueQuotesUpdate(incoming: Quote[]): void {
+  if (!incoming || incoming.length === 0) return;
+  if (import.meta.env?.VITEST) {
+    applyQuotesUpdateImmediate(incoming);
+    return;
+  }
+  for (const q of incoming) {
+    const key = normalizeTickerSymbol(q.symbol);
+    if (key) pendingQuoteBatch.set(key, q);
+  }
+  if (quoteBatchTimer === null) {
+    quoteBatchTimer = setTimeout(flushQuoteBatch, QUOTE_BATCH_INTERVAL_MS);
+  }
+}
+
+function applyQuotesUpdateImmediate(incoming: Quote[]): void {
   if (!incoming || incoming.length === 0) return;
   const nextQuotes = { ...storeState.quotesBySymbol };
   const nextFlash = { ...storeState.flashBySymbol };
@@ -213,6 +269,7 @@ function applyQuotesUpdate(incoming: Quote[]): void {
     flashBySymbol: nextFlash,
     lastUpdatedAt: latestTs || now,
   };
+  queryClient.setQueryData(['quotes'], nextQuotes);
   emit();
 }
 
@@ -268,10 +325,10 @@ type LegacyOrV2WsFrame =
 export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
   switch (msg.type) {
     case 'quote':
-      applyQuotesUpdate(msg.data);
+      enqueueQuotesUpdate(msg.data);
       break;
     case 'quote_update':
-      applyQuotesUpdate(msg.quotes);
+      enqueueQuotesUpdate(msg.quotes);
       break;
     case 'fx': {
       const now = Date.now();
@@ -394,6 +451,24 @@ export function handleServerMessage(msg: LegacyOrV2WsFrame): void {
       };
       emit();
       break;
+    case 'cluster_verified':
+      for (const listener of clusterVerifiedListeners) {
+        listener(msg.data);
+      }
+      break;
+    case 'feed_health':
+      storeState = {
+        ...storeState,
+        feedCircuits: Array.isArray(msg.data) ? msg.data : [],
+      };
+      emit();
+      break;
+    case 'session_revoked':
+      disconnectRealtimeForLogout();
+      for (const listener of sessionRevokedListeners) {
+        listener(msg.reason || 'session_revoked');
+      }
+      break;
     case 'heartbeat':
       break;
   }
@@ -449,7 +524,7 @@ async function fetchInitialQuotesAndFx(): Promise<void> {
       marketStatus?: MarketStatusInfo;
     }>('/api/market/tickers');
     if (res?.quotes?.length) {
-      applyQuotesUpdate(res.quotes);
+      applyQuotesUpdateImmediate(res.quotes);
     }
     if (res?.fx) {
       const now = Date.now();
@@ -540,9 +615,48 @@ function connectSseFallback(): void {
         // ignore malformed frame
       }
     };
+    es.addEventListener('session_revoked', (evt) => {
+      let reason = 'session_revoked';
+      try {
+        const parsed = JSON.parse((evt as MessageEvent).data as string) as {
+          reason?: string;
+        };
+        if (parsed?.reason) reason = parsed.reason;
+      } catch {
+        // use default reason
+      }
+      handleServerMessage({
+        type: 'session_revoked',
+        timestamp: new Date().toISOString(),
+        reason,
+      });
+    });
     es.onerror = () => {
+      // AC-15: Firefox transitions SSE permanently to CLOSED on network hiccups.
+      // Close and schedule exponential-backoff reconnect when subscribers remain active.
+      const isClosed =
+        typeof EventSource !== 'undefined'
+          ? es.readyState === EventSource.CLOSED
+          : true;
       es.close();
       if (sseInstance === es) sseInstance = null;
+      storeState = {
+        ...storeState,
+        isConnected: false,
+        connectionMode:
+          typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'offline'
+            : 'polling',
+      };
+      emit();
+      if (isClosed && activeSubscribers > 0) {
+        const delay = computeReconnectDelayMs(reconnectAttempt);
+        reconnectAttempt += 1;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          if (activeSubscribers > 0) connectRealtime();
+        }, delay);
+      }
     };
   } catch {
     // ignore SSE unsupported
@@ -663,6 +777,41 @@ function stopSharedRealtime(): void {
   }
 }
 
+export function disconnectRealtimeForLogout(): void {
+  if (quoteBatchTimer !== null) {
+    clearTimeout(quoteBatchTimer);
+    quoteBatchTimer = null;
+  }
+  pendingQuoteBatch.clear();
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (wsInstance) {
+    try {
+      wsInstance.close();
+    } catch {
+      // ignore close errors
+    }
+    wsInstance = null;
+  }
+  if (sseInstance) {
+    try {
+      sseInstance.close();
+    } catch {
+      // ignore close errors
+    }
+    sseInstance = null;
+  }
+  reconnectAttempt = 0;
+  storeState = createInitialStoreState();
+  emit();
+}
+
 export function clearPendingNewsBadge(): void {
   if (storeState.pendingNewsCount === 0) return;
   storeState = {
@@ -677,7 +826,7 @@ export function seedLiveQuotesForTests(
   quotes: Quote[],
   fx?: Partial<FxRate> & { rate: number | null; pair: string },
 ): void {
-  applyQuotesUpdate(quotes);
+  applyQuotesUpdateImmediate(quotes);
   if (fx) {
     storeState = {
       ...storeState,
@@ -776,6 +925,7 @@ export function useLiveQuotes(options: UseLiveQuotesOptions = {}) {
     serverHealthSummary: snap.serverHealthSummary,
     liveTriageItems: snap.liveTriageItems,
     recentAnomalies: snap.recentAnomalies,
+    feedCircuits: snap.feedCircuits,
     lastUpdatedAt: snap.lastUpdatedAt,
     secondsSinceUpdate,
     isConnected: snap.isConnected,

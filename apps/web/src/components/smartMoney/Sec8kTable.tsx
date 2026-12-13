@@ -2,8 +2,12 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { Sec8kFilingEvent, Sec8kTableProps } from '@meridian/shared';
 import { ArrowUpDown, ExternalLink, FileWarning } from 'lucide-react';
-import { GlassBadge, GlassVessel } from '../glass';
-import { uxRadius, uxSurface } from '../../design-system';
+import {
+  AppStatusBadge,
+  FlatDataCard,
+  uxRadius,
+  uxSurface,
+} from '../../design-system';
 import {
   formatDateShort,
   formatRelativeSeconds,
@@ -85,19 +89,20 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
       <div
         className={`skeleton-shimmer h-56 ${uxRadius('card')}`}
         role="status"
-        aria-label="Loading SEC Form 8-K filings"
-      />
+      >
+        <span className="sr-only">Loading SEC Form 8-K filings</span>
+      </div>
     );
   }
 
   if (events.length === 0) {
     return (
-      <GlassVessel
+      <FlatDataCard
         padding="lg"
         className="text-center text-xs text-[var(--text-secondary)]"
       >
         No major company filings (SEC Form 8-K) match the current filter.
-      </GlassVessel>
+      </FlatDataCard>
     );
   }
 
@@ -107,7 +112,7 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
       className="border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--surface-hover)]"
     >
       <td className="px-3 py-3 align-top">
-        <GlassBadge variant="severity" value={ev.severity} size="xs" />
+        <AppStatusBadge variant="severity" value={ev.severity} size="xs" />
       </td>
 
       <td className="px-3 py-3 align-top">
@@ -136,7 +141,7 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
       <td className="px-3 py-3 align-top">
         <div className="flex flex-wrap gap-1.5">
           {ev.itemCodes.map((code, idx) => (
-            <GlassBadge
+            <AppStatusBadge
               key={`${ev.id}-${code}`}
               size="xs"
               tone={
@@ -150,7 +155,7 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
             >
               Item {code}
               {ev.itemLabels[idx] ? ` · ${ev.itemLabels[idx]}` : ''}
-            </GlassBadge>
+            </AppStatusBadge>
           ))}
         </div>
       </td>
@@ -190,7 +195,7 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
       : 0;
 
   return (
-    <GlassVessel
+    <FlatDataCard
       as="section"
       readingWell
       padding="sm"
@@ -279,6 +284,6 @@ export const Sec8kTable: React.FC<Sec8kTableProps> = ({
           </tbody>
         </table>
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

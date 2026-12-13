@@ -56,5 +56,19 @@
     "heldSoft": { "$type": "color", "$value": "{color.dark.chartHeldSoft}" },
     "heldText": { "$type": "color", "$value": "{color.dark.chartHeldText}" },
     "catalystFg": { "$type": "color", "$value": "{color.midnight.onAccent}" }
+  },
+  "epistemic": {
+    "confirmedFg": { "$type": "color", "$value": "{color.dark.epistemicConfirmedFg}" },
+    "confirmedBg": { "$type": "color", "$value": "{color.dark.epistemicConfirmedBg}" },
+    "confirmedBorder": { "$type": "color", "$value": "{color.dark.epistemicConfirmedBorder}" },
+    "corroboratedFg": { "$type": "color", "$value": "{color.dark.epistemicCorroboratedFg}" },
+    "corroboratedBg": { "$type": "color", "$value": "{color.dark.epistemicCorroboratedBg}" },
+    "corroboratedBorder": { "$type": "color", "$value": "{color.dark.epistemicCorroboratedBorder}" },
+    "singleFg": { "$type": "color", "$value": "{color.dark.epistemicSingleFg}" },
+    "singleBg": { "$type": "color", "$value": "{color.dark.epistemicSingleBg}" },
+    "singleBorder": { "$type": "color", "$value": "{color.dark.epistemicSingleBorder}" },
+    "unverifiedFg": { "$type": "color", "$value": "{color.dark.epistemicUnverifiedFg}" },
+    "unverifiedBg": { "$type": "color", "$value": "{color.dark.epistemicUnverifiedBg}" },
+    "unverifiedBorder": { "$type": "color", "$value": "{color.dark.epistemicUnverifiedBorder}" }
   }
 }

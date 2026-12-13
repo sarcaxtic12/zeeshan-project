@@ -63,10 +63,13 @@ export function applySecurityMiddleware(app: Express, cfg: AppConfig): void {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-inline'"],
-          styleSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrc: [
+            "'self'",
+            "'sha256-P+ZBazn1UyZDXJf/vVVc1lm420PPdrCCP1Mso3+rK4A='",
+          ],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           imgSrc: ["'self'", 'data:', 'blob:'],
-          fontSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
           connectSrc: ["'self'", 'ws:', 'wss:'],
           frameAncestors: ["'none'"],
           objectSrc: ["'none'"],

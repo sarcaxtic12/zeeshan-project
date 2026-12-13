@@ -4,7 +4,7 @@ import {
   type CurrencyCode,
   type DataProvenance,
 } from '@meridian/shared';
-import { GlassBadge } from '../glass';
+import { AppStatusBadge } from '../../design-system';
 import {
   formatDualPrice,
   formatSignedDollar,
@@ -107,6 +107,7 @@ export const DualPrice: React.FC<DualPriceProps> = ({
 
   return (
     <div
+      aria-live="off"
       className={`inline-flex ${
         layout === 'stacked'
           ? 'flex-col items-start gap-0.5'
@@ -140,20 +141,20 @@ export const DualPrice: React.FC<DualPriceProps> = ({
       {(effectiveChange !== undefined || changePrimaryVal !== undefined) && (
         <span
           className={`inline-flex items-center gap-1 font-mono font-medium tabular-nums ${styles.delta} ${deltaColor}`}
-          aria-label={`Change ${
-            effectiveChange !== undefined
-              ? formatSignedPercent(effectiveChange, { withArrow: true })
-              : ''
-          }`}
         >
           <span aria-hidden="true">{isUp ? '▲' : isDown ? '▼' : '•'}</span>
+          {effectiveChange !== undefined && (
+            <span className="sr-only">
+              {`Change ${formatSignedPercent(effectiveChange, { withArrow: true })}`}
+            </span>
+          )}
           {changePrimaryVal !== undefined && (
             <span>
               {formatSignedDollar(changePrimaryVal, primaryCurrency)}
             </span>
           )}
           {effectiveChange !== undefined && (
-            <span>
+            <span aria-hidden={true}>
               {changePrimaryVal !== undefined
                 ? `(${formatSignedPercent(effectiveChange)})`
                 : formatSignedPercent(effectiveChange)}
@@ -163,11 +164,11 @@ export const DualPrice: React.FC<DualPriceProps> = ({
       )}
 
       {provenance && provenance !== 'live' ? (
-        <GlassBadge variant="provenance" value={provenance} size="xs" />
+        <AppStatusBadge variant="provenance" value={provenance} size="xs" />
       ) : isStale ? (
-        <GlassBadge tone="warn" size="xs" title="Showing last known cached price">
+        <AppStatusBadge tone="warn" size="xs" title="Showing last known cached price">
           Delayed
-        </GlassBadge>
+        </AppStatusBadge>
       ) : null}
     </div>
   );

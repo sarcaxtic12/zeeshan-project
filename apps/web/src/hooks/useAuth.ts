@@ -20,7 +20,15 @@ import {
   unlockServer,
 } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import {
+  broadcastLogout,
+  subscribeLogoutBroadcast,
+} from '../lib/sessionBroadcast';
 import { reloadAlertsForUser, resetAlertsForLogout } from './useAlerts';
+import {
+  disconnectRealtimeForLogout,
+  onRealtimeSessionRevoked,
+} from './useLiveQuotes';
 import { resetPreferencesOnLogout, syncPreferencesFromServer } from './useTheme';
 import {
   reloadWatchlistForUser,
@@ -99,6 +107,14 @@ function resetPerUserStores(): void {
   resetWatchlistForLogout();
   resetAlertsForLogout();
   resetPreferencesOnLogout();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('meridian:sampleMode');
+      localStorage.removeItem('meridian:dismissedToasts');
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function reloadPerUserStores(): void {
@@ -139,9 +155,9 @@ function resetToAuthRequiredState(): void {
   });
 }
 
-function resetBrowserPathToRoot(): void {
-  if (typeof window !== 'undefined' && window.location.pathname !== '/') {
-    window.history.replaceState(null, '', '/');
+function navigateBrowserToLogin(): void {
+  if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+    window.history.replaceState(null, '', '/login');
     try {
       window.dispatchEvent(
         typeof PopStateEvent === 'function'
@@ -154,7 +170,35 @@ function resetBrowserPathToRoot(): void {
   }
 }
 
+async function performLocalLogoutCleanup(): Promise<void> {
+  disconnectRealtimeForLogout();
+  await purgeClientCaches();
+  resetPerUserStores();
+  navigateBrowserToLogin();
+  emit({
+    ...state,
+    user: null,
+    isChecking: false,
+    isSubmitting: false,
+    error: null,
+    errorCode: null,
+  });
+}
+
 let initialCheckStarted = false;
+let crossTabBound = false;
+
+function ensureCrossTabLogoutSubscriptions(): void {
+  if (crossTabBound || typeof window === 'undefined') return;
+  crossTabBound = true;
+  subscribeLogoutBroadcast(() => {
+    void performLocalLogoutCleanup();
+  });
+  onRealtimeSessionRevoked(() => {
+    broadcastLogout('session_revoked');
+    void performLocalLogoutCleanup();
+  });
+}
 
 registerAuthErrorHandler((err) => {
   if (err.status === 401 && err.code === 'LOCKED') {
@@ -326,6 +370,7 @@ export function useAuth() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
+    ensureCrossTabLogoutSubscriptions();
     if (!initialCheckStarted && typeof window !== 'undefined' && !IS_VITEST) {
       initialCheckStarted = true;
       void fetchAuthSession();
@@ -520,57 +565,51 @@ export function useAuth() {
   const logout = useCallback(async (): Promise<void> => {
     if (state.isSubmitting) return;
     emit({ ...state, isSubmitting: true, error: null, errorCode: null });
-    await logoutSession().catch(() => {});
-    await purgeClientCaches();
-    resetPerUserStores();
-    resetBrowserPathToRoot();
+    await logoutSession().catch(() => undefined);
+    broadcastLogout('user_logout');
+    await performLocalLogoutCleanup();
+  }, []);
+
+  const deleteAccount = useCallback(
+    async (confirmUsername: string): Promise<boolean> => {
+      if (state.isSubmitting) return false;
+      emit({ ...state, isSubmitting: true, error: null, errorCode: null });
+      try {
+        await deleteMyAccount(confirmUsername);
+        broadcastLogout('account_deleted');
+        await performLocalLogoutCleanup();
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401 && err.code === 'LOCKED') {
+          resetToLockedState();
+          return false;
+        }
+        if (err instanceof ApiError && err.status === 401 && err.code === 'AUTH_REQUIRED') {
+          resetToAuthRequiredState();
+          return false;
+        }
+        const message =
+          err instanceof Error ? err.message : 'Unable to delete account';
+        const errorCode = err instanceof ApiError ? (err.code ?? null) : null;
+        emit({
+          ...state,
+          isSubmitting: false,
+          error: message,
+          errorCode,
+        });
+        return false;
+      }
+    },
+    [],
+  );
+
+  const setAuthenticatedUser = useCallback((nextUser: UserAccount): void => {
     emit({
       ...state,
-      user: null,
-      isChecking: false,
-      isSubmitting: false,
+      user: normalizeUserAccount(nextUser),
       error: null,
       errorCode: null,
     });
-  }, []);
-
-  const deleteAccount = useCallback(async (): Promise<boolean> => {
-    if (state.isSubmitting) return false;
-    emit({ ...state, isSubmitting: true, error: null, errorCode: null });
-    try {
-      await deleteMyAccount();
-      await purgeClientCaches();
-      resetPerUserStores();
-      resetBrowserPathToRoot();
-      emit({
-        ...state,
-        user: null,
-        isChecking: false,
-        isSubmitting: false,
-        error: null,
-        errorCode: null,
-      });
-      return true;
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401 && err.code === 'LOCKED') {
-        resetToLockedState();
-        return false;
-      }
-      if (err instanceof ApiError && err.status === 401 && err.code === 'AUTH_REQUIRED') {
-        resetToAuthRequiredState();
-        return false;
-      }
-      const message =
-        err instanceof Error ? err.message : 'Unable to delete account';
-      const errorCode = err instanceof ApiError ? (err.code ?? null) : null;
-      emit({
-        ...state,
-        isSubmitting: false,
-        error: message,
-        errorCode,
-      });
-      return false;
-    }
   }, []);
 
   const clearError = useCallback((): void => {
@@ -604,6 +643,7 @@ export function useAuth() {
       register,
       logout,
       deleteAccount,
+      setAuthenticatedUser,
       clearError,
     };
   }, [
@@ -614,6 +654,7 @@ export function useAuth() {
     register,
     logout,
     deleteAccount,
+    setAuthenticatedUser,
     clearError,
   ]);
 }

@@ -928,16 +928,14 @@ describe('V2 News Service & Express Router (/api/news, /api/news/sentiment/:symb
     const detailRes = await invokeGet(app, `/api/news/${repArticle.id}`);
     expect(detailRes.status).toBe(200);
 
-    // BOTH /api/news/sentiment/:symbol AND /api/sentiment/:symbol work!
+    // Retired in Phase 4 -> 410 Gone
     const sentV2 = await invokeGet(app, '/api/news/sentiment/nvda');
-    expect(sentV2.status).toBe(200);
-    expect(sentV2.body.symbol).toBe('NVDA');
-    expect(sentV2.body.overallLabel).toBe('bullish');
-    expect((sentV2.body.breakdown as unknown[]).length).toBe(1); // News only, zero fabricated rows!
+    expect(sentV2.status).toBe(410);
+    expect(sentV2.body.error).toBe('endpoint_retired');
 
     const sentLegacy = await invokeGet(app, '/api/sentiment/nvda');
-    expect(sentLegacy.status).toBe(200);
-    expect(sentLegacy.body.symbol).toBe('NVDA');
+    expect(sentLegacy.status).toBe(410);
+    expect(sentLegacy.body.error).toBe('endpoint_retired');
 
     // Validation error
     const badQuery = await invokeGet(app, '/api/news?sentiment=euphoric');

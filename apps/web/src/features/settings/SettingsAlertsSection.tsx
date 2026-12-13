@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { Bell, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
+  AlertMinTier,
   NoiseBlocklistEntry,
   NoiseBlocklistKind,
 } from '@meridian/shared';
 import {
-  GlassBadge,
-  GlassButton,
-  GlassVessel,
-} from '../../components/glass';
-import { AppPillSwitch, EmptyState, showSnackbar } from '../../design-system';
+  AppPillButton,
+  AppPillSegmentedControl,
+  AppPillSwitch,
+  AppStatusBadge,
+  EmptyState,
+  FlatDataCard,
+  SurfaceTile,
+  showSnackbar,
+} from '../../design-system';
 import { useTheme } from '../../hooks/useTheme';
 import { apiDelete, apiPost } from '../../lib/api';
 
@@ -121,7 +126,7 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
   };
 
   return (
-    <GlassVessel
+    <FlatDataCard
       padding="md"
       header={
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -135,6 +140,32 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
       }
     >
       <div className="space-y-4">
+        {/* Alert Minimum Verification Tier (AC-18) */}
+        <SurfaceTile tier="nested" padding="sm" className="space-y-2">
+          <div>
+            <div className="text-sm font-medium text-primary">
+              Alert Minimum Verification Tier
+            </div>
+            <div className="text-xs text-muted">
+              Only alert on stories reaching at least this verification level (defaults to Corroborated).
+            </div>
+          </div>
+          <AppPillSegmentedControl<AlertMinTier>
+            size="sm"
+            fullWidth
+            ariaLabel="Alert minimum verification tier"
+            value={settings.alertMinTier ?? 'corroborated'}
+            onChange={(alertMinTier) => {
+              updateSettings({ alertMinTier });
+            }}
+            options={[
+              { value: 'confirmed', label: 'Confirmed' },
+              { value: 'corroborated', label: 'Corroborated' },
+              { value: 'single_source', label: 'Single Source' },
+              { value: 'off', label: 'Off' },
+            ]}
+          />
+        </SurfaceTile>
         {/* Quiet Hours & Anomaly Thresholds */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2.5">
@@ -242,14 +273,14 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
               className="h-10 min-w-[200px] flex-1 rounded-full border border-[var(--border-outline)] bg-[var(--surface-input)] px-3.5 font-mono text-base md:text-xs text-primary"
             />
 
-            <GlassButton
+            <AppPillButton
               type="submit"
               size="sm"
               variant="subtle"
               leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
             >
               Add Block Rule
-            </GlassButton>
+            </AppPillButton>
           </form>
 
           {blocklist.length === 0 ? (
@@ -266,9 +297,9 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
                   key={entry.id}
                   className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-low)] px-3 py-1 text-xs"
                 >
-                  <GlassBadge size="xs" tone="neutral">
+                  <AppStatusBadge size="xs" tone="neutral">
                     {entry.kind}
-                  </GlassBadge>
+                  </AppStatusBadge>
                   <span className="font-mono text-primary">
                     {entry.pattern}
                   </span>
@@ -291,6 +322,6 @@ export const SettingsAlertsSection: React.FC<SettingsAlertsSectionProps> = ({
           )}
         </div>
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

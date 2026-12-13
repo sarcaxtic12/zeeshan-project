@@ -589,9 +589,15 @@ export function usePwaUpdate(options?: UsePwaUpdateOptions): PwaUpdateState {
       triggerSwUpdateCheck();
     };
 
+    const onPageShow = () => {
+      triggerSwUpdateCheck();
+      void runReleaseCheck(false);
+    };
+
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
+    window.addEventListener('pageshow', onPageShow);
     const intervalId = setInterval(() => {
       triggerSwUpdateCheck();
       void runReleaseCheck(false);
@@ -605,6 +611,7 @@ export function usePwaUpdate(options?: UsePwaUpdateOptions): PwaUpdateState {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, [clearSnoozeTimer, clearUpdateFallbackTimer, currentVersion]);
 

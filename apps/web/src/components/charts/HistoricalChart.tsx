@@ -27,12 +27,13 @@ import {
 import {
   AppPillButton,
   AppPillSegmentedControl,
+  AppStatusBadge,
+  FlatDataCard,
   SurfaceTile,
   cn,
   uxRadius,
   uxSurface,
 } from '../../design-system';
-import { GlassBadge, GlassVessel } from '../glass';
 import {
   formatDualPrice,
   formatProvenanceLabel,
@@ -578,7 +579,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
   );
 
   return (
-    <GlassVessel
+    <FlatDataCard
       as="section"
       readingWell
       aria-label={`${symbol} historical price chart`}
@@ -914,7 +915,7 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
               className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
             >
               <div className="flex flex-wrap items-center gap-2">
-                <GlassBadge
+                <AppStatusBadge
                   variant="severity"
                   value={activeCatalyst.severity}
                   size="xs"
@@ -1557,6 +1558,6 @@ export const HistoricalChart: React.FC<ExtendedHistoricalChartProps> = ({
           </div>
         )}
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

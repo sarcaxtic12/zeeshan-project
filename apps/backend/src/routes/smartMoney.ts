@@ -105,47 +105,27 @@ export function createSmartMoneyRouter(
     }),
   );
 
-  // GET /api/smart-money/funds
-  router.get(
-    '/funds',
-    asyncHandler(async (_req, res) => {
-      const funds = await smartMoneyService.getFunds();
-      const nowIso = new Date().toISOString();
-      res.json({
-        funds: funds.map((f) => ({
-          ...f,
-          lagNotice: f.lagNotice || SEC_13F_LAG_NOTICE,
-        })),
-        lagNotice: SEC_13F_LAG_NOTICE,
-        provenance: funds.length > 0 ? 'cached' : 'unavailable',
-        asOf: nowIso,
-        updatedAt: nowIso,
-      });
-    }),
-  );
+  // GET /api/smart-money/funds (retired in Phase 4 -> 410 Gone)
+  router.get('/funds', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(410).json({
+      error: 'endpoint_retired',
+      code: 'ENDPOINT_RETIRED',
+      message:
+        '13F institutional fund treemaps have been retired; SEC 8-K and Form 4 filings remain available on Stock Detail.',
+    });
+  });
 
-  // GET /api/smart-money/funds/:fundId
-  router.get(
-    '/funds/:fundId',
-    asyncHandler(async (req, res) => {
-      const fundId = String(req.params.fundId ?? '').trim();
-      if (!fundId || fundId.length > 64) {
-        res.status(400).json({ error: 'Invalid fundId' });
-        return;
-      }
-
-      const fund = await smartMoneyService.getFundProfile(fundId);
-      if (!fund) {
-        res.status(404).json({ error: `Fund '${fundId}' not found` });
-        return;
-      }
-
-      res.json({
-        ...fund,
-        lagNotice: fund.lagNotice || SEC_13F_LAG_NOTICE,
-      });
-    }),
-  );
+  // GET /api/smart-money/funds/:fundId (retired in Phase 4 -> 410 Gone)
+  router.get('/funds/:fundId', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(410).json({
+      error: 'endpoint_retired',
+      code: 'ENDPOINT_RETIRED',
+      message:
+        '13F institutional fund treemaps have been retired; SEC 8-K and Form 4 filings remain available on Stock Detail.',
+    });
+  });
 
   // GET /api/smart-money/insiders
   router.get(

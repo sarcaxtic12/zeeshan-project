@@ -12,8 +12,12 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { GlassBadge, GlassVessel } from '../glass';
-import { uxRadius, uxSurface } from '../../design-system';
+import {
+  AppStatusBadge,
+  FlatDataCard,
+  uxRadius,
+  uxSurface,
+} from '../../design-system';
 import {
   formatCurrency,
   formatDateShort,
@@ -104,19 +108,20 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
       <div
         className={`skeleton-shimmer h-56 ${uxRadius('card')}`}
         role="status"
-        aria-label="Loading Form 4 insider trades"
-      />
+      >
+        <span className="sr-only">Loading Form 4 insider trades</span>
+      </div>
     );
   }
 
   if (trades.length === 0) {
     return (
-      <GlassVessel
+      <FlatDataCard
         padding="lg"
         className="text-center text-xs text-[var(--text-secondary)]"
       >
         No recent insider trades (Form 4) found.
-      </GlassVessel>
+      </FlatDataCard>
     );
   }
 
@@ -151,23 +156,23 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
               {tr.insiderName}
             </span>
             {isCluster && (
-              <GlassBadge
+              <AppStatusBadge
                 size="xs"
                 tone="gain"
                 icon={<Sparkles className="h-2.5 w-2.5" />}
               >
                 Cluster Buy
-              </GlassBadge>
+              </AppStatusBadge>
             )}
             {isNotable && !isCluster && (
-              <GlassBadge
+              <AppStatusBadge
                 size="xs"
                 tone="warn"
                 icon={<AlertTriangle className="h-2.5 w-2.5" />}
               >
                 {tr.notableReason ||
                   (isWhale ? 'Large Trade ($1M+)' : 'Notable Cluster')}
-              </GlassBadge>
+              </AppStatusBadge>
             )}
           </div>
           <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
@@ -194,10 +199,10 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
         </td>
 
         <td className="px-3 py-2.5">
-          <GlassBadge tone={meta.tone} size="xs">
+          <AppStatusBadge tone={meta.tone} size="xs">
             <span aria-hidden="true">{meta.arrow}</span>
             <span>{meta.label}</span>
-          </GlassBadge>
+          </AppStatusBadge>
         </td>
 
         <td className="px-3 py-2.5 text-right font-medium">
@@ -251,7 +256,7 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
       : 0;
 
   return (
-    <GlassVessel
+    <FlatDataCard
       as="section"
       readingWell
       padding="sm"
@@ -368,6 +373,6 @@ export const InsiderTable: React.FC<ExtendedInsiderTableProps> = ({
           </tbody>
         </table>
       </div>
-    </GlassVessel>
+    </FlatDataCard>
   );
 };

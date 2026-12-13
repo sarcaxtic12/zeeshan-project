@@ -699,8 +699,15 @@ describe('V2 SmartMoneyService & Express Router (SEC 8-K, Form 4, Lazy 13F — Z
     expect((insidersRes.body.trades as unknown[]).length).toBe(2);
 
     const fundsRes = await invokeExpressGet(app, '/api/smart-money/funds');
-    expect(fundsRes.status).toBe(200);
-    expect((fundsRes.body.funds as unknown[]).length).toBe(FUNDS.length);
+    expect(fundsRes.status).toBe(410);
+    expect(fundsRes.body.error).toBe('endpoint_retired');
+
+    const fundDetailRes = await invokeExpressGet(
+      app,
+      '/api/smart-money/funds/berkshire-hathaway',
+    );
+    expect(fundDetailRes.status).toBe(410);
+    expect(fundDetailRes.body.error).toBe('endpoint_retired');
 
     const removedCongress = await invokeExpressGet(
       app,

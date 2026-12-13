@@ -27,6 +27,13 @@ export interface AppSheetProps {
   children: React.ReactNode;
 }
 
+interface CloseWatcherLike {
+  onclose: (() => void) | null;
+  destroy(): void;
+}
+
+type CloseWatcherCtor = new () => CloseWatcherLike;
+
 const CENTER_SIZES: Record<AppSheetSize, string> = {
   sm: 'max-w-sm',
   md: 'max-w-lg',
@@ -50,6 +57,8 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+const SWIPE_DISMISS_THRESHOLD_PX = 80;
+
 export const AppSheet: React.FC<AppSheetProps> = ({
   isOpen,
   onClose,
@@ -67,9 +76,12 @@ export const AppSheet: React.FC<AppSheetProps> = ({
   children,
 }) => {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const pointerDownInsideRef = useRef(false);
+  const swipeStartYRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -81,6 +93,31 @@ export const AppSheet: React.FC<AppSheetProps> = ({
   });
 
   useEffect(() => {
+    const dialogEl = dialogRef.current;
+    if (!dialogEl) return;
+
+    if (isOpen) {
+      if (!dialogEl.open) {
+        if (typeof dialogEl.showModal === 'function') {
+          try {
+            dialogEl.showModal();
+          } catch {
+            dialogEl.setAttribute('open', '');
+          }
+        } else {
+          dialogEl.setAttribute('open', '');
+        }
+      }
+    } else if (!presence.isMounted && dialogEl.open) {
+      if (typeof dialogEl.close === 'function') {
+        dialogEl.close();
+      } else {
+        dialogEl.removeAttribute('open');
+      }
+    }
+  }, [isOpen, presence.isMounted]);
+
+  useEffect(() => {
     if (!isOpen) return;
 
     previousFocusRef.current = document.activeElement as HTMLElement | null;
@@ -89,12 +126,25 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
 
-    // Focus first focusable element or the sheet itself
+    // AC-10: CloseWatcher integration for Android hardware/gesture Back
+    let watcher: CloseWatcherLike | null = null;
+    const win = window as Window & { CloseWatcher?: CloseWatcherCtor };
+    if (closeOnEscape && typeof win.CloseWatcher === 'function') {
+      try {
+        watcher = new win.CloseWatcher();
+        watcher.onclose = () => {
+          onCloseRef.current();
+        };
+      } catch {
+        watcher = null;
+      }
+    }
+
     const focusTimer = window.requestAnimationFrame(() => {
       const container = sheetRef.current;
       if (!container) return;
       const focusables = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
       );
       if (focusables.length > 0) {
         focusables[0].focus();
@@ -112,7 +162,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
 
       if (e.key === 'Tab' && sheetRef.current) {
         const focusables = Array.from(
-          sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+          sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
         ).filter((el) => el.offsetParent !== null || el === document.activeElement);
 
         if (focusables.length === 0) {
@@ -137,6 +187,13 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     return () => {
       window.cancelAnimationFrame(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
+      if (watcher) {
+        try {
+          watcher.destroy();
+        } catch {
+          // ignore destroy errors
+        }
+      }
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
       previousFocusRef.current?.focus?.();
@@ -156,18 +213,18 @@ export const AppSheet: React.FC<AppSheetProps> = ({
     placement === 'right'
       ? cn(
           'h-full w-full rounded-none sm:rounded-s-sheet border-s',
-          RIGHT_SIZES[size]
+          RIGHT_SIZES[size],
         )
       : placement === 'bottom'
         ? cn(
             'w-full max-h-[85dvh] border-t',
             uxRadius('sheet', 'top'),
-            CENTER_SIZES[size === 'sm' ? 'md' : size]
+            CENTER_SIZES[size === 'sm' ? 'md' : size],
           )
         : cn(
             'w-full max-h-[88dvh] border',
             uxRadius('sheet'),
-            CENTER_SIZES[size]
+            CENTER_SIZES[size],
           );
 
   const presenceVariant =
@@ -177,9 +234,35 @@ export const AppSheet: React.FC<AppSheetProps> = ({
         ? 'drawer-right'
         : 'modal';
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (placement !== 'bottom') return;
+    const scrollTop = bodyScrollRef.current?.scrollTop ?? 0;
+    if (scrollTop > 2) return;
+    swipeStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (placement !== 'bottom' || swipeStartYRef.current === null) return;
+    const endY = e.changedTouches[0]?.clientY ?? swipeStartYRef.current;
+    const deltaY = endY - swipeStartYRef.current;
+    swipeStartYRef.current = null;
+    if (deltaY >= SWIPE_DISMISS_THRESHOLD_PX) {
+      onClose();
+    }
+  };
+
   const sheetNode = (
-    <div
-      className={cn('fixed inset-0 z-[60] flex overscroll-contain', placementContainer)}
+    <dialog
+      ref={dialogRef}
+      open={presence.isMounted}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (closeOnEscape) onClose();
+      }}
+      className={cn(
+        'meridian-dialog fixed inset-0 z-[60] flex overscroll-contain',
+        placementContainer,
+      )}
       role="dialog"
       aria-modal="true"
       aria-label={!title ? ariaLabel ?? 'Dialog' : undefined}
@@ -212,18 +295,23 @@ export const AppSheet: React.FC<AppSheetProps> = ({
         data-testid="glass-sheet"
         data-layer="content"
         data-placement={placement}
+        style={{ maxBlockSize: 'var(--vv-height, 88dvh)' }}
         onPointerDown={() => {
           pointerDownInsideRef.current = true;
         }}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
         className={cn(
           'relative z-10 flex flex-col overflow-hidden border-[var(--hairline-border)] bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-2xl focus:outline-none',
           sheetClasses,
-          className
+          className,
         )}
       >
         {placement === 'bottom' && (
           <div className="flex justify-center pt-2.5 pb-1" aria-hidden="true">
-            <span className={cn('h-1 w-10 bg-[var(--border-strong)]', uxRadius('pill'))} />
+            <span
+              className={cn('h-1 w-10 bg-[var(--border-strong)]', uxRadius('pill'))}
+            />
           </div>
         )}
 
@@ -253,7 +341,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
                 className={cn(
                   'coarse-hit-target inline-flex h-10 w-10 shrink-0 items-center justify-center border border-[var(--border-subtle)] bg-[var(--surface-low)] text-[var(--text-secondary)] pill-hover-surface hover:text-[var(--text-primary)]',
                   uxRadius('pill'),
-                  uxMotion('micro')
+                  uxMotion('micro'),
                 )}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -262,7 +350,10 @@ export const AppSheet: React.FC<AppSheetProps> = ({
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 py-4">
+        <div
+          ref={bodyScrollRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 py-4"
+        >
           {children}
         </div>
 
@@ -272,7 +363,7 @@ export const AppSheet: React.FC<AppSheetProps> = ({
           </div>
         )}
       </PresenceSurface>
-    </div>
+    </dialog>
   );
 
   if (typeof document !== 'undefined') {

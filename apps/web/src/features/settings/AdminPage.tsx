@@ -18,14 +18,17 @@ import type {
   UserStatus,
 } from '@meridian/shared';
 import {
-  GlassBadge,
-  GlassButton,
-  GlassSegmentedPill,
-  GlassVessel,
-  type GlassBadgeTone,
-} from '../../components/glass';
+  AppPillButton,
+  AppPillTabs,
+  AppStatusBadge,
+  EmptyState,
+  FlatDataCard,
+  SurfaceTile,
+  cn,
+  uxSurface,
+  type AppBadgeTone,
+} from '../../design-system';
 import { useAuth } from '../../hooks/useAuth';
-import { EmptyState, SurfaceTile, cn, uxSurface } from '../../design-system';
 import { AdminServerHealthTab } from '../../components/admin/AdminServerHealthTab';
 import {
   approveAdminUser,
@@ -70,13 +73,13 @@ const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'alert_mutation', label: 'Alert Mutation' },
 ];
 
-function toneForUserStatus(status: UserStatus): GlassBadgeTone {
+function toneForUserStatus(status: UserStatus): AppBadgeTone {
   if (status === 'pending') return 'warn';
   if (status === 'suspended') return 'loss';
   return 'neutral';
 }
 
-function toneForEventType(eventType: ActivityEventType | string): GlassBadgeTone {
+function toneForEventType(eventType: ActivityEventType | string): AppBadgeTone {
   if (
     eventType === 'admin_approve' ||
     eventType === 'login' ||
@@ -342,9 +345,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <GlassBadge size="xs" tone={toneForEventType(entry.eventType)}>
+            <AppStatusBadge size="xs" tone={toneForEventType(entry.eventType)}>
               {humanizeEventType(entry.eventType)}
-            </GlassBadge>
+            </AppStatusBadge>
             {entry.username && (
               <span className="font-semibold text-[var(--text-primary)]">
                 @{entry.username}
@@ -356,7 +359,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
               </span>
             )}
             {entry.statusCode !== null && (
-              <GlassBadge
+              <AppStatusBadge
                 size="xs"
                 tone={
                   entry.statusCode >= 400
@@ -367,7 +370,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                 }
               >
                 {entry.statusCode}
-              </GlassBadge>
+              </AppStatusBadge>
             )}
           </div>
 
@@ -465,7 +468,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <GlassSegmentedPill<AdminTab>
+        <AppPillTabs<AdminTab>
           ariaLabel="Admin console sections"
           value={activeTab}
           onChange={setActiveTab}
@@ -492,11 +495,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
 
         <div className="flex flex-wrap items-center gap-2">
           {activeTab === 'logs' && (
-            <GlassBadge size="sm" tone="neutral" data-testid="retention-badge">
+            <AppStatusBadge size="sm" tone="neutral" data-testid="retention-badge">
               Max {maxRows.toLocaleString()} rows · {retentionDays}d
-            </GlassBadge>
+            </AppStatusBadge>
           )}
-          <GlassButton
+          <AppPillButton
             size="sm"
             variant="subtle"
             leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -509,7 +512,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
             }}
           >
             Refresh
-          </GlassButton>
+          </AppPillButton>
         </div>
       </div>
 
@@ -552,7 +555,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
 
       {/* Users Tab */}
       {activeTab === 'users' && (
-        <GlassVessel
+        <FlatDataCard
           padding="md"
           header={
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -566,7 +569,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                 </h2>
               </div>
 
-              <GlassSegmentedPill<UserFilter>
+              <AppPillTabs<UserFilter>
                 size="sm"
                 ariaLabel="Filter users by status"
                 value={statusFilter}
@@ -617,23 +620,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                         <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
                           @{entry.username}
                         </span>
-                        <GlassBadge
+                        <AppStatusBadge
                           size="xs"
                           tone={entry.role === 'admin' ? 'accent' : 'neutral'}
                         >
                           {entry.role}
-                        </GlassBadge>
-                        <GlassBadge
+                        </AppStatusBadge>
+                        <AppStatusBadge
                           size="xs"
                           tone={toneForUserStatus(entry.status)}
                           dot={entry.status !== 'approved'}
                         >
                           {entry.status}
-                        </GlassBadge>
+                        </AppStatusBadge>
                         {isSelf && (
-                          <GlassBadge size="xs" tone="neutral">
+                          <AppStatusBadge size="xs" tone="neutral">
                             You
-                          </GlassBadge>
+                          </AppStatusBadge>
                         )}
                       </div>
 
@@ -651,7 +654,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       {entry.status !== 'approved' && (
-                        <GlassButton
+                        <AppPillButton
                           size="xs"
                           variant="gain"
                           disabled={isBusy}
@@ -664,11 +667,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                           onClick={() => void handleApprove(entry)}
                         >
                           Approve
-                        </GlassButton>
+                        </AppPillButton>
                       )}
 
                       {entry.status !== 'suspended' && (
-                        <GlassButton
+                        <AppPillButton
                           size="xs"
                           variant="subtle"
                           disabled={isSelf || isBusy}
@@ -683,10 +686,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                           onClick={() => void handleSuspend(entry)}
                         >
                           Suspend
-                        </GlassButton>
+                        </AppPillButton>
                       )}
 
-                      <GlassButton
+                      <AppPillButton
                         size="xs"
                         variant="subtle"
                         disabled={isSelf || entry.activeSessionCount === 0 || isBusy}
@@ -703,29 +706,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                         onClick={() => void handleForceLogout(entry)}
                       >
                         Force Logout
-                      </GlassButton>
+                      </AppPillButton>
 
                       {confirmingDelete ? (
                         <div className="inline-flex items-center gap-1.5">
-                          <GlassButton
+                          <AppPillButton
                             size="xs"
                             variant="loss"
                             disabled={isSelf || isBusy}
                             onClick={() => void handleDelete(entry)}
                           >
                             Confirm Delete
-                          </GlassButton>
-                          <GlassButton
+                          </AppPillButton>
+                          <AppPillButton
                             size="xs"
                             variant="ghost"
                             disabled={isBusy}
                             onClick={() => setConfirmDeleteId(null)}
                           >
                             Cancel
-                          </GlassButton>
+                          </AppPillButton>
                         </div>
                       ) : (
-                        <GlassButton
+                        <AppPillButton
                           size="xs"
                           variant="subtle"
                           disabled={isSelf || isBusy}
@@ -743,7 +746,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                           onClick={() => setConfirmDeleteId(entry.id)}
                         >
                           Delete
-                        </GlassButton>
+                        </AppPillButton>
                       )}
                     </div>
                   </SurfaceTile>
@@ -751,12 +754,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
               })}
             </div>
           )}
-        </GlassVessel>
+        </FlatDataCard>
       )}
 
       {/* Activity Logs Tab */}
       {activeTab === 'logs' && (
-        <GlassVessel
+        <FlatDataCard
           padding="md"
           header={
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -802,9 +805,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
                   />
                 </div>
 
-                <GlassButton type="submit" size="xs" variant="primary">
+                <AppPillButton type="submit" size="xs" variant="primary">
                   Apply
-                </GlassButton>
+                </AppPillButton>
               </form>
             </div>
           }
@@ -863,7 +866,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ embedded = false }) => {
           ) : (
             <div className="space-y-2">{logs.map(renderLogRow)}</div>
           )}
-        </GlassVessel>
+        </FlatDataCard>
       )}
     </div>
   );

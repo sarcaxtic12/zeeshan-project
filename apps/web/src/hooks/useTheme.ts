@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   DEFAULT_APP_SETTINGS,
-  DEFAULT_HOMEPAGE_LAYOUT,
-  normalizeHomepageLayout,
   type AppSettings,
   type ChartRange,
   type ColorblindPalette,
   type ContrastLevel,
   type CurrencyCode,
   type CustomThemeConfig,
-  type GlassQualityTier,
-  type HomepageLayoutConfig,
-  type HomepageSectionId,
   type InformationDensity,
   type ThemeMode,
 } from '@meridian/shared';
@@ -32,8 +27,6 @@ const CUSTOM_THEME_STORAGE_KEY = 'meridian:customTheme';
 const CUSTOM_THEME_VARS_STORAGE_KEY = 'meridian:customThemeVars';
 const CURRENCY_STORAGE_KEY = 'meridian:primaryCurrency';
 const REDUCED_MOTION_STORAGE_KEY = 'meridian:reducedMotion';
-const ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY = 'meridian:alwaysBlackSystemBars';
-const SETTINGS_STORAGE_KEY = 'meridian:appSettings';
 const CONTRAST_STORAGE_KEY = 'meridian:contrast';
 const PALETTE_STORAGE_KEY = 'meridian:palette';
 const DENSITY_STORAGE_KEY = 'meridian:density';
@@ -55,19 +48,6 @@ export type {
   InformationDensity,
 };
 
-export type HomepageLayoutPatch = {
-  sectionOrder?: HomepageSectionId[];
-  visible?: Partial<Record<HomepageSectionId, boolean>>;
-  limits?: Partial<HomepageLayoutConfig['limits']>;
-};
-
-export type HomepageLayoutUpdater =
-  | HomepageLayoutPatch
-  | HomepageLayoutConfig
-  | ((
-      prev: HomepageLayoutConfig,
-    ) => HomepageLayoutConfig | HomepageLayoutPatch);
-
 export interface PreferencesState {
   settings: AppSettings;
   theme: LocalThemeMode;
@@ -76,17 +56,12 @@ export interface PreferencesState {
   contrastLevel: ContrastLevel;
   colorblindPalette: ColorblindPalette;
   density: InformationDensity;
-  glassQuality: GlassQualityTier;
   primaryCurrency: CurrencyCode;
   defaultChartRange: ChartRange;
   showMovingAverages: boolean;
   showDrawdowns: boolean;
   showCatalystMarkers: boolean;
   reducedMotionOverride: boolean;
-  alwaysBlackSystemBars: boolean;
-  overviewBubbleCount: number;
-  overviewBubbleSymbols: string[];
-  homepageLayout: HomepageLayoutConfig;
   syncedFromServer: boolean;
 }
 
@@ -104,7 +79,7 @@ function safeSet(key: string, val: string): void {
       localStorage.setItem(key, val);
     }
   } catch {
-    // ignore
+    // ignore storage errors
   }
 }
 
@@ -158,31 +133,6 @@ export function resolveThemeMode(mode: LocalThemeMode | string): ResolvedTheme {
   return getSystemPrefersDark() ? 'twilight' : 'daylight';
 }
 
-function normalizeOverviewBubbleCount(raw?: unknown): number {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return Math.min(10, Math.max(1, Math.round(raw)));
-  }
-  return DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8;
-}
-
-function normalizeOverviewBubbleSymbols(raw?: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const entry of raw) {
-    if (typeof entry !== 'string') continue;
-    const cleaned = entry.trim().toUpperCase();
-    if (!cleaned || cleaned.length > 20 || !/^[A-Z0-9.^_-]+$/.test(cleaned)) {
-      continue;
-    }
-    if (seen.has(cleaned)) continue;
-    seen.add(cleaned);
-    out.push(cleaned);
-    if (out.length >= 10) break;
-  }
-  return out;
-}
-
 function normalizeContrast(raw?: string | null): ContrastLevel {
   return raw === 'high' ? 'high' : 'standard';
 }
@@ -196,105 +146,39 @@ function normalizeDensity(raw?: string | null): InformationDensity {
   return 'comfortable';
 }
 
-function loadStoredCustomTheme(
-  fallbackSettingsCustom?: CustomThemeConfig | null,
-): CustomThemeConfig {
+function loadStoredCustomTheme(): CustomThemeConfig {
   try {
     const raw = safeGet(CUSTOM_THEME_STORAGE_KEY);
     if (raw) {
       return normalizeCustomThemeConfig(JSON.parse(raw));
     }
   } catch {
-    // fallback below
-  }
-  if (fallbackSettingsCustom) {
-    return normalizeCustomThemeConfig(fallbackSettingsCustom);
+    // fallback to default custom starter
   }
   return normalizeCustomThemeConfig(DEFAULT_CUSTOM_THEME);
 }
 
 function loadInitialState(): PreferencesState {
-  let savedSettings: Partial<AppSettings> = {};
-  try {
-    const raw = safeGet(SETTINGS_STORAGE_KEY);
-    if (raw) {
-      savedSettings = JSON.parse(raw) as Partial<AppSettings>;
-    }
-  } catch {
-    savedSettings = {};
-  }
-
-  const rawTheme = safeGet(THEME_STORAGE_KEY) || savedSettings.theme;
-  const theme = normalizeThemeMode(rawTheme);
-  const customTheme = loadStoredCustomTheme(savedSettings.customTheme);
-  const contrastLevel = normalizeContrast(
-    safeGet(CONTRAST_STORAGE_KEY) || savedSettings.contrastLevel,
-  );
-  const colorblindPalette = normalizePalette(
-    safeGet(PALETTE_STORAGE_KEY) || savedSettings.colorblindPalette,
-  );
-  const density = normalizeDensity(
-    safeGet(DENSITY_STORAGE_KEY) || savedSettings.density,
-  );
-
-  const glassQuality: GlassQualityTier = 'reduced';
-
-  const rawCurrency =
-    safeGet(CURRENCY_STORAGE_KEY) || savedSettings.primaryCurrency;
+  const theme = normalizeThemeMode(safeGet(THEME_STORAGE_KEY));
+  const customTheme = loadStoredCustomTheme();
+  const contrastLevel = normalizeContrast(safeGet(CONTRAST_STORAGE_KEY));
+  const colorblindPalette = normalizePalette(safeGet(PALETTE_STORAGE_KEY));
+  const density = normalizeDensity(safeGet(DENSITY_STORAGE_KEY));
+  const rawCurrency = safeGet(CURRENCY_STORAGE_KEY);
   const primaryCurrency: CurrencyCode =
-    rawCurrency === 'USD' ? 'USD' : rawCurrency === 'CAD' ? 'CAD' : 'USD';
-
-  const rawReducedMotion = safeGet(REDUCED_MOTION_STORAGE_KEY);
-  const reducedMotionOverride =
-    rawReducedMotion !== null
-      ? rawReducedMotion === 'true'
-      : Boolean(savedSettings.reducedMotionOverride);
-
-  const rawAlwaysBlack = safeGet(ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY);
-  const alwaysBlackSystemBars =
-    rawAlwaysBlack !== null
-      ? rawAlwaysBlack === 'true'
-      : Boolean(savedSettings.alwaysBlackSystemBars);
-
-  const baseLayout = normalizeHomepageLayout(savedSettings.homepageLayout);
-  const overviewBubbleCount =
-    savedSettings.homepageLayout !== undefined
-      ? baseLayout.limits.bubbleCount
-      : normalizeOverviewBubbleCount(savedSettings.overviewBubbleCount);
-  const homepageLayout: HomepageLayoutConfig =
-    overviewBubbleCount !== baseLayout.limits.bubbleCount
-      ? normalizeHomepageLayout({
-          ...baseLayout,
-          limits: {
-            ...baseLayout.limits,
-            bubbleCount: overviewBubbleCount,
-          },
-        })
-      : baseLayout;
-  const overviewBubbleSymbols = normalizeOverviewBubbleSymbols(
-    savedSettings.overviewBubbleSymbols,
-  );
+    rawCurrency === 'USD' ? 'USD' : rawCurrency === 'CAD' ? 'CAD' : 'CAD';
+  const reducedMotionOverride = safeGet(REDUCED_MOTION_STORAGE_KEY) === 'true';
 
   const mergedSettings: AppSettings = {
     ...DEFAULT_APP_SETTINGS,
-    ...savedSettings,
     theme,
-    customTheme: savedSettings.customTheme
-      ? normalizeCustomThemeConfig(savedSettings.customTheme)
-      : theme === 'custom'
-        ? customTheme
-        : null,
-    glassQuality,
+    customTheme: theme === 'custom' ? customTheme : null,
     contrastLevel,
     colorblindPalette,
     density,
     reducedMotionOverride,
-    alwaysBlackSystemBars,
-    overviewBubbleCount,
-    overviewBubbleSymbols,
-    homepageLayout,
     primaryCurrency,
-    updatedAt: savedSettings.updatedAt ?? new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
   };
 
   return {
@@ -305,17 +189,12 @@ function loadInitialState(): PreferencesState {
     contrastLevel,
     colorblindPalette,
     density,
-    glassQuality,
     primaryCurrency,
     defaultChartRange: mergedSettings.defaultChartRange,
     showMovingAverages: mergedSettings.showMovingAverages,
     showDrawdowns: mergedSettings.showDrawdowns,
     showCatalystMarkers: mergedSettings.showCatalystMarkers,
     reducedMotionOverride,
-    alwaysBlackSystemBars,
-    overviewBubbleCount,
-    overviewBubbleSymbols,
-    homepageLayout,
     syncedFromServer: false,
   };
 }
@@ -391,7 +270,7 @@ function applyDomTheme(
           JSON.stringify({
             isDark: built.isDark,
             metaThemeColor: built.metaThemeColor,
-            statusBarStyle: built.statusBarStyle,
+            statusBarStyle: 'default',
             vars: built.vars,
           }),
         );
@@ -407,10 +286,7 @@ function applyDomTheme(
     root.setAttribute('data-palette', next.colorblindPalette);
     root.setAttribute('data-density', next.density);
     root.style.colorScheme = isDark ? 'dark' : 'light';
-    const useBlackSystemBars = isDark || next.alwaysBlackSystemBars;
-    const systemBarColor = useBlackSystemBars
-      ? THEME_META_COLORS.oled
-      : canvasColor;
+    const systemBarColor = isDark ? THEME_META_COLORS.oled : canvasColor;
     root.style.backgroundColor = canvasColor;
     root.classList.toggle('dark', isDark);
     root.classList.toggle('light', !isDark);
@@ -428,10 +304,7 @@ function applyDomTheme(
       'meta[name="apple-mobile-web-app-status-bar-style"]',
     );
     if (appleStatus) {
-      appleStatus.setAttribute(
-        'content',
-        useBlackSystemBars ? 'black-translucent' : 'default',
-      );
+      appleStatus.setAttribute('content', 'default');
     }
   } finally {
     if (shouldLock) {
@@ -478,11 +351,6 @@ function emitState(
     REDUCED_MOTION_STORAGE_KEY,
     next.reducedMotionOverride ? 'true' : 'false',
   );
-  safeSet(
-    ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY,
-    next.alwaysBlackSystemBars ? 'true' : 'false',
-  );
-  safeSet(SETTINGS_STORAGE_KEY, JSON.stringify(next.settings));
   applyDomTheme(next);
   for (const listener of listeners) {
     listener();
@@ -565,37 +433,6 @@ export async function syncPreferencesFromServer(): Promise<void> {
       serverSettings.reducedMotionOverride !== undefined
         ? Boolean(serverSettings.reducedMotionOverride)
         : state.reducedMotionOverride;
-    const alwaysBlackSystemBars =
-      serverSettings.alwaysBlackSystemBars !== undefined
-        ? Boolean(serverSettings.alwaysBlackSystemBars)
-        : state.alwaysBlackSystemBars;
-    const hasServerLayout = serverSettings.homepageLayout !== undefined;
-    const baseLayout = hasServerLayout
-      ? normalizeHomepageLayout(serverSettings.homepageLayout)
-      : state.homepageLayout;
-    const serverBubbleCount =
-      serverSettings.overviewBubbleCount !== undefined
-        ? normalizeOverviewBubbleCount(serverSettings.overviewBubbleCount)
-        : undefined;
-    const resolvedBubbleCount = hasServerLayout
-      ? baseLayout.limits.bubbleCount
-      : serverBubbleCount ?? baseLayout.limits.bubbleCount;
-    const homepageLayout =
-      resolvedBubbleCount !== baseLayout.limits.bubbleCount
-        ? normalizeHomepageLayout({
-            ...baseLayout,
-            limits: {
-              ...baseLayout.limits,
-              bubbleCount: resolvedBubbleCount,
-            },
-          })
-        : baseLayout;
-    const overviewBubbleCount = homepageLayout.limits.bubbleCount;
-    const overviewBubbleSymbols =
-      serverSettings.overviewBubbleSymbols !== undefined
-        ? normalizeOverviewBubbleSymbols(serverSettings.overviewBubbleSymbols)
-        : state.overviewBubbleSymbols;
-    const glassQuality: GlassQualityTier = 'reduced';
     const primaryCurrency =
       serverSettings.primaryCurrency ?? state.primaryCurrency;
     const merged: AppSettings = {
@@ -608,15 +445,10 @@ export async function syncPreferencesFromServer(): Promise<void> {
             ? normalizeCustomThemeConfig(serverSettings.customTheme)
             : null
           : state.settings.customTheme,
-      glassQuality,
       contrastLevel,
       colorblindPalette,
       density,
       reducedMotionOverride,
-      alwaysBlackSystemBars,
-      overviewBubbleCount,
-      overviewBubbleSymbols,
-      homepageLayout,
       primaryCurrency,
     };
     const next: PreferencesState = {
@@ -628,17 +460,12 @@ export async function syncPreferencesFromServer(): Promise<void> {
       contrastLevel,
       colorblindPalette,
       density,
-      glassQuality,
       primaryCurrency,
       defaultChartRange: merged.defaultChartRange,
       showMovingAverages: merged.showMovingAverages,
       showDrawdowns: merged.showDrawdowns,
       showCatalystMarkers: merged.showCatalystMarkers,
       reducedMotionOverride,
-      alwaysBlackSystemBars,
-      overviewBubbleCount,
-      overviewBubbleSymbols,
-      homepageLayout,
       syncedFromServer: true,
     };
     emitState(next);
@@ -661,19 +488,13 @@ export function resetPreferencesForTests(): void {
 export function resetPreferencesOnLogout(): void {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(SETTINGS_STORAGE_KEY);
       localStorage.removeItem(THEME_STORAGE_KEY);
+      localStorage.removeItem(CURRENCY_STORAGE_KEY);
       localStorage.removeItem(CUSTOM_THEME_STORAGE_KEY);
       localStorage.removeItem(CUSTOM_THEME_VARS_STORAGE_KEY);
-      localStorage.removeItem(CURRENCY_STORAGE_KEY);
-      localStorage.removeItem(CONTRAST_STORAGE_KEY);
-      localStorage.removeItem(PALETTE_STORAGE_KEY);
-      localStorage.removeItem(DENSITY_STORAGE_KEY);
-      localStorage.removeItem(REDUCED_MOTION_STORAGE_KEY);
-      localStorage.removeItem(ALWAYS_BLACK_SYSTEM_BARS_STORAGE_KEY);
     }
   } catch {
-    // ignore
+    // ignore storage errors
   }
   activeCustomThemePreview = null;
   lastLocalMutationAt = 0;
@@ -689,7 +510,6 @@ export interface LocalUiPreferencesPatch {
   theme?: LocalThemeMode | 'light' | 'dark';
   customTheme?: CustomThemeConfig | null;
   reducedMotionOverride?: boolean;
-  alwaysBlackSystemBars?: boolean;
   contrastLevel?: ContrastLevel;
   colorblindPalette?: ColorblindPalette;
   density?: InformationDensity;
@@ -715,10 +535,6 @@ export function useTheme() {
     ) => {
       const {
         reducedMotionOverride: nextReducedMotion,
-        alwaysBlackSystemBars: nextAlwaysBlack,
-        overviewBubbleCount: nextBubbleCount,
-        overviewBubbleSymbols: nextBubbleSymbols,
-        homepageLayout: nextHomepageLayout,
         contrastLevel: nextContrast,
         colorblindPalette: nextPalette,
         density: nextDensity,
@@ -749,7 +565,6 @@ export function useTheme() {
         }
       }
 
-      const nextQuality: GlassQualityTier = 'reduced';
       const nextCurrency =
         backendPatch.primaryCurrency ?? state.primaryCurrency;
       const resolvedReducedMotion =
@@ -758,52 +573,6 @@ export function useTheme() {
           : state.reducedMotionOverride;
       if (nextReducedMotion !== undefined) {
         backendPatch.reducedMotionOverride = resolvedReducedMotion;
-      }
-      const resolvedAlwaysBlack =
-        nextAlwaysBlack !== undefined
-          ? Boolean(nextAlwaysBlack)
-          : state.alwaysBlackSystemBars;
-      if (nextAlwaysBlack !== undefined) {
-        backendPatch.alwaysBlackSystemBars = resolvedAlwaysBlack;
-      }
-
-      const hasLayoutPatch = nextHomepageLayout !== undefined;
-      const hasBubblePatch = nextBubbleCount !== undefined;
-      let resolvedHomepageLayout = hasLayoutPatch
-        ? normalizeHomepageLayout(nextHomepageLayout)
-        : state.homepageLayout;
-      let resolvedBubbleCount = resolvedHomepageLayout.limits.bubbleCount;
-      if (hasBubblePatch) {
-        const normalizedBubbleCount =
-          normalizeOverviewBubbleCount(nextBubbleCount);
-        if (
-          !hasLayoutPatch ||
-          resolvedHomepageLayout.limits.bubbleCount ===
-            state.homepageLayout.limits.bubbleCount
-        ) {
-          resolvedBubbleCount = normalizedBubbleCount;
-        }
-      }
-      if (resolvedBubbleCount !== resolvedHomepageLayout.limits.bubbleCount) {
-        resolvedHomepageLayout = normalizeHomepageLayout({
-          ...resolvedHomepageLayout,
-          limits: {
-            ...resolvedHomepageLayout.limits,
-            bubbleCount: resolvedBubbleCount,
-          },
-        });
-      }
-      if (hasLayoutPatch || hasBubblePatch) {
-        backendPatch.homepageLayout = resolvedHomepageLayout;
-        backendPatch.overviewBubbleCount = resolvedBubbleCount;
-      }
-
-      const resolvedBubbleSymbols =
-        nextBubbleSymbols !== undefined
-          ? normalizeOverviewBubbleSymbols(nextBubbleSymbols)
-          : state.overviewBubbleSymbols;
-      if (nextBubbleSymbols !== undefined) {
-        backendPatch.overviewBubbleSymbols = resolvedBubbleSymbols;
       }
       const resolvedContrast =
         nextContrast !== undefined
@@ -832,15 +601,10 @@ export function useTheme() {
         ...backendPatch,
         theme: nextTheme,
         customTheme: nextSettingsCustomTheme,
-        glassQuality: nextQuality,
         contrastLevel: resolvedContrast,
         colorblindPalette: resolvedPalette,
         density: resolvedDensity,
         reducedMotionOverride: resolvedReducedMotion,
-        alwaysBlackSystemBars: resolvedAlwaysBlack,
-        overviewBubbleCount: resolvedBubbleCount,
-        overviewBubbleSymbols: resolvedBubbleSymbols,
-        homepageLayout: resolvedHomepageLayout,
         primaryCurrency: nextCurrency,
         updatedAt: new Date().toISOString(),
       };
@@ -855,17 +619,12 @@ export function useTheme() {
           contrastLevel: resolvedContrast,
           colorblindPalette: resolvedPalette,
           density: resolvedDensity,
-          glassQuality: nextQuality,
           primaryCurrency: nextCurrency,
           defaultChartRange: nextSettings.defaultChartRange,
           showMovingAverages: nextSettings.showMovingAverages,
           showDrawdowns: nextSettings.showDrawdowns,
           showCatalystMarkers: nextSettings.showCatalystMarkers,
           reducedMotionOverride: resolvedReducedMotion,
-          alwaysBlackSystemBars: resolvedAlwaysBlack,
-          overviewBubbleCount: resolvedBubbleCount,
-          overviewBubbleSymbols: resolvedBubbleSymbols,
-          homepageLayout: resolvedHomepageLayout,
         },
         backendPatch,
       );
@@ -930,77 +689,12 @@ export function useTheme() {
     [updateSettings],
   );
 
-  const setGlassQuality = useCallback(
-    (_glassQuality: GlassQualityTier) => {
-      updateSettings({ glassQuality: 'reduced' });
-    },
-    [updateSettings],
-  );
-
   const setPrimaryCurrency = useCallback(
     (primaryCurrency: CurrencyCode) => {
       updateSettings({ primaryCurrency });
     },
     [updateSettings],
   );
-
-  const setAlwaysBlackSystemBars = useCallback(
-    (alwaysBlackSystemBars: boolean) => {
-      updateSettings({ alwaysBlackSystemBars: Boolean(alwaysBlackSystemBars) });
-    },
-    [updateSettings],
-  );
-
-  const setOverviewBubbleCount = useCallback(
-    (overviewBubbleCount: number) => {
-      updateSettings({
-        overviewBubbleCount: normalizeOverviewBubbleCount(overviewBubbleCount),
-      });
-    },
-    [updateSettings],
-  );
-
-  const setOverviewBubbleSymbols = useCallback(
-    (overviewBubbleSymbols: string[]) => {
-      updateSettings({
-        overviewBubbleSymbols:
-          normalizeOverviewBubbleSymbols(overviewBubbleSymbols),
-      });
-    },
-    [updateSettings],
-  );
-
-  const updateHomepageLayout = useCallback(
-    (updaterOrPatch: HomepageLayoutUpdater) => {
-      const current = state.homepageLayout;
-      const rawNext =
-        typeof updaterOrPatch === 'function'
-          ? updaterOrPatch(current)
-          : updaterOrPatch;
-      const merged = normalizeHomepageLayout({
-        sectionOrder: rawNext.sectionOrder ?? current.sectionOrder,
-        visible: rawNext.visible
-          ? { ...current.visible, ...rawNext.visible }
-          : current.visible,
-        limits: rawNext.limits
-          ? { ...current.limits, ...rawNext.limits }
-          : current.limits,
-      });
-      updateSettings({
-        homepageLayout: merged,
-        overviewBubbleCount: merged.limits.bubbleCount,
-      });
-    },
-    [updateSettings],
-  );
-
-  const resetHomepageLayout = useCallback(() => {
-    const defaults = normalizeHomepageLayout(DEFAULT_HOMEPAGE_LAYOUT);
-    updateSettings({
-      homepageLayout: defaults,
-      overviewBubbleCount: defaults.limits.bubbleCount,
-    });
-  }, [updateSettings]);
 
   return useMemo(
     () => ({
@@ -1017,8 +711,6 @@ export function useTheme() {
       setColorblindPalette,
       density: snap.density,
       setDensity,
-      glassQuality: snap.glassQuality,
-      setGlassQuality,
       primaryCurrency: snap.primaryCurrency,
       setPrimaryCurrency,
       defaultChartRange: snap.defaultChartRange,
@@ -1026,15 +718,6 @@ export function useTheme() {
       showDrawdowns: snap.showDrawdowns,
       showCatalystMarkers: snap.showCatalystMarkers,
       reducedMotionOverride: snap.reducedMotionOverride,
-      alwaysBlackSystemBars: snap.alwaysBlackSystemBars,
-      setAlwaysBlackSystemBars,
-      overviewBubbleCount: snap.overviewBubbleCount,
-      setOverviewBubbleCount,
-      overviewBubbleSymbols: snap.overviewBubbleSymbols,
-      setOverviewBubbleSymbols,
-      homepageLayout: snap.homepageLayout,
-      updateHomepageLayout,
-      resetHomepageLayout,
       updateSettings,
       syncFromServer: syncPreferencesFromServer,
     }),
@@ -1046,13 +729,7 @@ export function useTheme() {
       setContrastLevel,
       setColorblindPalette,
       setDensity,
-      setGlassQuality,
       setPrimaryCurrency,
-      setAlwaysBlackSystemBars,
-      setOverviewBubbleCount,
-      setOverviewBubbleSymbols,
-      updateHomepageLayout,
-      resetHomepageLayout,
       updateSettings,
     ],
   );
