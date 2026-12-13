@@ -388,11 +388,6 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                   <span className="text-[var(--text-muted)]">
                     {formatCatalystType(triage.catalystType)}
                   </span>
-                  {triage.dispatchedToDiscord && (
-                    <span className="text-[var(--text-muted)]">
-                      Discord Sent
-                    </span>
-                  )}
                   {triage.modelUsed && (
                     <span className="font-mono text-[var(--text-muted)]">
                       {triage.modelUsed}

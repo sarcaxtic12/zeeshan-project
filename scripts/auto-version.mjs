@@ -12,7 +12,7 @@
  *   minor (0.X.0):
  *     - Conventional commit "feat:" / "feat(...):" or "[minor]"
  *     - OR substantial feature change: >= 10 files changed, OR >= 350 lines changed,
- *       OR new files added under features/, routes/, pipelines/, or discord/
+ *       OR new files added under features/, routes/, pipelines/, or engine/
  *
  *   patch (0.0.X):
  *     - Bug fixes, styling/UI tweaks, refactors, docs, CI, tests, and small updates
@@ -289,7 +289,7 @@ export function classifyBumpLevel(input) {
 
   // Heuristic minor: new feature modules or substantial multi-file changes
   const featureFileAdded = addedFiles.some((filePath) =>
-    /^(apps\/web\/src\/(?:features|pages)\/|apps\/backend\/src\/(routes|pipelines|discord)\/|packages\/shared\/src\/)/.test(
+    /^(apps\/web\/src\/(?:features|pages)\/|apps\/backend\/src\/(routes|pipelines|engine)\/|packages\/shared\/src\/)/.test(
       filePath.replace(/\\/g, '/'),
     ),
   );

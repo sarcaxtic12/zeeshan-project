@@ -1,5 +1,6 @@
 import {
   FUNDS,
+  SEC_13F_LAG_NOTICE,
   TICKERS,
   normalizeTickerSymbol,
   type CompanyProfile,
@@ -19,8 +20,7 @@ import {
 } from './rateLimiter.js';
 import type { Sec8kItemDefinition } from './types.js';
 
-export const SEC_13F_LAG_NOTICE =
-  'SEC Form 13F filings are delayed up to 45 days after quarter-end.';
+export { SEC_13F_LAG_NOTICE };
 
 export const SEC_8K_ATOM_FEED_URL =
   'https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=40&output=atom';

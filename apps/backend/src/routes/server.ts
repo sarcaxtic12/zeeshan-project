@@ -11,6 +11,7 @@ import {
   APP_BUILD_SHA,
   APP_RELEASED_AT,
   APP_VERSION,
+  type FeedCircuitStatus,
   type FeedFreshnessEntry,
   type GeminiQuotaStatus,
   type ServerHealthMetrics,
@@ -19,11 +20,12 @@ import type { AppConfig } from '../config.js';
 import { getNextPacificMidnight, getPacificDateString } from '../ai/quotaGovernor.js';
 import { requireAdmin } from './auth.js';
 import type {
-  DiscordBotService,
   OwnerStateService,
   QuotaGovernor,
   StorageAdapter,
 } from '../types/container.js';
+
+export const DEFAULT_MEMORY_CAP_BYTES = 2 * 1024 * 1024 * 1024;
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
@@ -66,14 +68,8 @@ export interface ServerHealthDeps {
   storage: StorageAdapter;
   ownerState: OwnerStateService;
   quotaGovernor?: QuotaGovernor;
-  discord?: DiscordBotService & {
-    isEnabled?: () => boolean;
-    sendBackupNotification?: (info: {
-      filename: string;
-      sizeBytes: number;
-    }) => Promise<unknown>;
-  };
   getFeedFreshness?: () => FeedFreshnessEntry[];
+  getFeedCircuits?: () => FeedCircuitStatus[];
 }
 
 export async function collectServerHealthMetrics(
@@ -92,12 +88,6 @@ export async function collectServerHealthMetrics(
 
   const mem = process.memoryUsage();
   const load = os.loadavg();
-  const discordEnabled =
-    typeof deps.discord?.isEnabled === 'function'
-      ? deps.discord.isEnabled()
-      : Boolean(deps.config.discord.botToken);
-  const discordConnected = deps.discord ? deps.discord.isConnected() : false;
-  const discordLatencyMs = deps.discord ? deps.discord.getLatencyMs() : null;
 
   return {
     ok: dbHealth.ok,
@@ -115,11 +105,10 @@ export async function collectServerHealthMetrics(
     dbSizeBytes: dbHealth.dbSizeBytes,
     lastBackupAt: dbHealth.lastBackupAt,
     lastBackupFile: dbHealth.lastBackupFile,
-    discordEnabled,
-    discordConnected,
-    discordLatencyMs,
+    memoryCapBytes: DEFAULT_MEMORY_CAP_BYTES,
     trackedTickersCount: trackedSymbols.length,
     feeds: deps.getFeedFreshness ? deps.getFeedFreshness() : [],
+    feedCircuits: deps.getFeedCircuits ? deps.getFeedCircuits() : [],
     quota,
     checkedAt: new Date().toISOString(),
   };
@@ -155,17 +144,6 @@ export function createServerRouter(deps: ServerHealthDeps): Router {
     asyncHandler(async (_req, res) => {
       const backup = await deps.storage.createHotBackup();
       const filename = path.basename(backup.filePath);
-
-      if (deps.discord?.sendBackupNotification) {
-        void deps.discord
-          .sendBackupNotification({
-            filename,
-            sizeBytes: backup.sizeBytes,
-          })
-          .catch(() => {
-            // Non-fatal
-          });
-      }
 
       res.json({
         ok: true,

@@ -57,13 +57,6 @@ async function main(): Promise<void> {
     });
   });
 
-  // Start optional Discord bot gracefully (never blocks or crashes if token is blank)
-  if (created.services.discord) {
-    void created.services.discord.start().catch((err) => {
-      console.error('[meridian-backend] Discord bot startup warning:', err);
-    });
-  }
-
   try {
     console.log(
       '[meridian-backend] bootstrapping Top 12 + tracked history, macro, news & SEC feeds...',

@@ -40,20 +40,15 @@ export interface AppConfig {
   secUserAgent: string;
   finnhubApiKey?: string;
   fmpApiKey?: string;
+  hostHelperSocket: string;
+  embedModel: string;
   gemini: {
     apiKey?: string;
     triageModel: string;
+    liteModel: string;
+    strongModel: string;
     dailyCapTriage: number;
     maxRpm: number;
-  };
-  discord: {
-    botToken?: string;
-    guildId?: string;
-    ownerUserId?: string;
-    channelCritical?: string;
-    channelWatchlist?: string;
-    channelFilings?: string;
-    channelHealth?: string;
   };
   providers: {
     finnhubApiKey?: string;
@@ -154,23 +149,21 @@ export function loadConfig(): AppConfig {
     secUserAgent,
     finnhubApiKey,
     fmpApiKey,
+    hostHelperSocket:
+      optionalEnv('MERIDIAN_HOST_HELPER_SOCKET') ??
+      '/run/meridian-host/control.sock',
+    embedModel:
+      optionalEnv('MERIDIAN_EMBED_MODEL') ?? 'Xenova/bge-small-en-v1.5',
     gemini: {
       apiKey: optionalEnv('GEMINI_API_KEY'),
       triageModel,
+      liteModel: optionalEnv('GEMINI_LITE_MODEL') ?? 'gemini-3.5-flash-lite',
+      strongModel: optionalEnv('GEMINI_STRONG_MODEL') ?? 'gemini-4-hydrogen',
       dailyCapTriage: parsePositiveInt(
         optionalEnv('GEMINI_DAILY_CAP_TRIAGE'),
         400,
       ),
       maxRpm: parsePositiveInt(optionalEnv('GEMINI_MAX_RPM'), 10),
-    },
-    discord: {
-      botToken: optionalEnv('DISCORD_BOT_TOKEN'),
-      guildId: optionalEnv('DISCORD_GUILD_ID'),
-      ownerUserId: optionalEnv('DISCORD_OWNER_USER_ID'),
-      channelCritical: optionalEnv('DISCORD_CHANNEL_CRITICAL'),
-      channelWatchlist: optionalEnv('DISCORD_CHANNEL_WATCHLIST'),
-      channelFilings: optionalEnv('DISCORD_CHANNEL_FILINGS'),
-      channelHealth: optionalEnv('DISCORD_CHANNEL_HEALTH'),
     },
     providers: {
       finnhubApiKey,

@@ -28,15 +28,6 @@ function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
     sqlitePath: ':memory:',
     serveStaticWeb: false,
     serverAccessToken: undefined,
-    discord: {
-      botToken: undefined,
-      guildId: undefined,
-      ownerUserId: undefined,
-      channelCritical: undefined,
-      channelWatchlist: undefined,
-      channelFilings: undefined,
-      channelHealth: undefined,
-    },
     ...overrides,
   };
 }
@@ -169,7 +160,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -185,7 +175,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -272,7 +261,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -357,7 +345,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const created = await createApp({
       config: cfg,
       disableLiveNetwork: true,
-      disableDiscord: true,
       marketAdapter: {
         ...baseMarketAdapter,
         lookupCustomSymbol: async (symbol) => ({
@@ -694,7 +681,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -833,7 +819,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -923,7 +908,6 @@ describe('Meridian Username-Only Auth & Per-User SQLite Isolation', () => {
         adminSecret: 'super-secret-admin-key-999',
       }),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 

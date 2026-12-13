@@ -90,7 +90,6 @@ export type WsServerMessage =
         ServerHealthMetrics,
         | 'ok'
         | 'memoryRssBytes'
-        | 'discordConnected'
         | 'uptimeSec'
         | 'checkedAt'
       >;

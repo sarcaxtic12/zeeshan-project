@@ -5,6 +5,7 @@ import type {
   AlertEvent,
   AlertRule,
   AnalysisStatus,
+  AnalystConsensusSummary,
   AppSettings,
   CalendarEvent,
   CalendarResponse,
@@ -504,6 +505,9 @@ export interface NewsService {
   }>;
   getInvestorNews(symbol?: string, limit?: number): Promise<NewsArticle[]>;
   getSentiment(symbol: string): Promise<SentimentResponse>;
+  getAnalystConsensus?(
+    symbol: string,
+  ): Promise<AnalystConsensusSummary | null>;
   pollNewsSources(): Promise<{
     fetched: number;
     inserted: number;
@@ -579,37 +583,6 @@ export interface QuotaGovernor {
   }): Promise<GeminiQuotaStatus>;
 }
 
-export interface DiscordBotService {
-  start(): Promise<void>;
-  stop(): Promise<void>;
-  isConnected(): boolean;
-  getLatencyMs(): number | null;
-  dispatchTriageAlert(record: NewsTriageRecord): Promise<{
-    sent: boolean;
-    messageId?: string;
-    channelId?: string;
-  }>;
-  dispatchSec8kAlert?(event: Sec8kFilingEvent): Promise<{
-    sent: boolean;
-    messageId?: string;
-    channelId?: string;
-  }>;
-  dispatchAnomalyAlert?(
-    anomaly: PriceAnomalyEvent,
-    triage?: NewsTriageRecord | null,
-  ): Promise<{
-    sent: boolean;
-    messageId?: string;
-    channelId?: string;
-  }>;
-  sendTestAlert(): Promise<{
-    ok: boolean;
-    channelId?: string;
-    messageId?: string;
-    error?: string;
-  }>;
-}
-
 export interface AppServices {
   config: AppConfig;
   storage: StorageAdapter;
@@ -622,7 +595,6 @@ export interface AppServices {
   triage?: TriageService;
   smartMoney: SmartMoneyService;
   quotaGovernor?: QuotaGovernor;
-  discord?: DiscordBotService;
 }
 
 export type ServiceContainer = AppServices;

@@ -1,0 +1,980 @@
+import type { DatabaseSync } from 'node:sqlite';
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_HOMEPAGE_LAYOUT,
+  MACRO_CALENDAR_EVENTS,
+  TOP_12_BELLWETHERS,
+} from '@meridian/shared';
+import {
+  DEFAULT_NOISE_BLOCKLIST,
+  DEFAULT_USER_ID,
+  asNumber,
+  asString,
+  type SqliteDbContext,
+} from './db.js';
+
+  function tableHasColumn(
+    db: DatabaseSync,
+    tableName: string,
+    columnName: string,
+  ): boolean {
+    const rows = db.prepare(`PRAGMA table_info(${tableName})`).all();
+    return rows.some(
+      (r) => asString(r.name).toLowerCase() === columnName.toLowerCase(),
+    );
+  }
+
+  function columnIsNotNull(
+    db: DatabaseSync,
+    tableName: string,
+    columnName: string,
+  ): boolean {
+    const rows = db.prepare(`PRAGMA table_info(${tableName})`).all();
+    const match = rows.find(
+      (r) => asString(r.name).toLowerCase() === columnName.toLowerCase(),
+    );
+    return match ? asNumber(match.notnull, 0) === 1 : false;
+  }
+
+  function getUserVersion(db: DatabaseSync): number {
+    const row = db.prepare('PRAGMA user_version').get() as
+      | { user_version?: unknown }
+      | undefined;
+    return asNumber(row?.user_version, 0);
+  }
+
+  export function runMigrations(ctx: SqliteDbContext): void {
+  const db = ctx.getDb();
+  const schemaVersion = getUserVersion(db);
+    if (schemaVersion >= 3) {
+      seedInitialDefaults(ctx);
+    return;
+    }
+
+    if (schemaVersion < 1) {
+      // 1. Drop deprecated V1 multi-user / fake-data tables (one-time migration)
+      db.exec(`
+        DROP TABLE IF EXISTS push_subscriptions;
+        DROP TABLE IF EXISTS watchlists;
+        DROP TABLE IF EXISTS user_settings;
+        DROP TABLE IF EXISTS congress_trades;
+        DROP TABLE IF EXISTS analyst_consensus;
+      `);
+
+      // 2. Create / retain user accounts, sessions, and core market & smart-money tables
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        role TEXT NOT NULL DEFAULT 'user',
+        status TEXT NOT NULL DEFAULT 'approved',
+        created_at TEXT NOT NULL,
+        last_login_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id
+        ON user_sessions (user_id);
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at
+        ON user_sessions (expires_at);
+
+      CREATE TABLE IF NOT EXISTS companies (
+        symbol TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        sector TEXT NOT NULL,
+        industry TEXT NOT NULL,
+        cik TEXT NOT NULL,
+        description TEXT NOT NULL,
+        aliases TEXT NOT NULL DEFAULT '[]',
+        baseline_price REAL NOT NULL DEFAULT 0,
+        market_cap_billions REAL,
+        pe_ratio REAL,
+        dividend_yield REAL NOT NULL DEFAULT 0,
+        fifty_two_week_low REAL NOT NULL DEFAULT 0,
+        fifty_two_week_high REAL NOT NULL DEFAULT 0,
+        next_earnings_date TEXT,
+        exchange TEXT,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        is_custom INTEGER NOT NULL DEFAULT 0,
+        logo_url TEXT,
+        is_benchmark INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS ohlcv_daily (
+        symbol TEXT NOT NULL,
+        date TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        open REAL NOT NULL,
+        high REAL NOT NULL,
+        low REAL NOT NULL,
+        close REAL NOT NULL,
+        volume INTEGER NOT NULL,
+        data_source TEXT NOT NULL DEFAULT 'yahoo',
+        PRIMARY KEY (symbol, date)
+      );
+      CREATE INDEX IF NOT EXISTS idx_ohlcv_daily_symbol_date_desc
+        ON ohlcv_daily (symbol, date DESC);
+
+      CREATE TABLE IF NOT EXISTS quotes (
+        symbol TEXT PRIMARY KEY,
+        name TEXT,
+        price_usd REAL NOT NULL,
+        price_cad REAL,
+        change_usd REAL NOT NULL,
+        change_cad REAL,
+        change_pct REAL NOT NULL,
+        previous_close_usd REAL NOT NULL,
+        open_usd REAL NOT NULL,
+        high_usd REAL NOT NULL,
+        low_usd REAL NOT NULL,
+        volume INTEGER NOT NULL,
+        avg_volume INTEGER,
+        market_cap_billions REAL,
+        fx_rate REAL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        native_price REAL,
+        provenance TEXT NOT NULL DEFAULT 'live',
+        is_stale INTEGER NOT NULL DEFAULT 0,
+        source TEXT NOT NULL,
+        sparkline TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS fx_rates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pair TEXT NOT NULL DEFAULT 'USD/CAD',
+        base TEXT NOT NULL DEFAULT 'USD',
+        quote TEXT NOT NULL DEFAULT 'CAD',
+        rate REAL NOT NULL,
+        source TEXT NOT NULL,
+        provenance TEXT NOT NULL DEFAULT 'live',
+        is_stale INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_fx_rates_updated_desc
+        ON fx_rates (updated_at DESC, id DESC);
+
+      CREATE TABLE IF NOT EXISTS news_articles (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        snippet TEXT NOT NULL,
+        url TEXT NOT NULL,
+        source TEXT NOT NULL,
+        published_at TEXT NOT NULL,
+        tickers TEXT NOT NULL DEFAULT '[]',
+        matched_entities TEXT NOT NULL DEFAULT '[]',
+        sentiment TEXT NOT NULL,
+        sentiment_score REAL NOT NULL,
+        sentiment_confidence REAL NOT NULL,
+        impact_tag TEXT NOT NULL,
+        cluster_id TEXT,
+        is_investor_news INTEGER NOT NULL DEFAULT 0,
+        image_url TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_news_published_desc
+        ON news_articles (published_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_news_cluster_id
+        ON news_articles (cluster_id);
+
+      CREATE TABLE IF NOT EXISTS sentiment_snapshots (
+        symbol TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS funds (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        cik TEXT NOT NULL,
+        manager TEXT NOT NULL,
+        aum_billions REAL NOT NULL,
+        strategy TEXT NOT NULL,
+        description TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS institutional_holdings (
+        id TEXT PRIMARY KEY,
+        fund_id TEXT NOT NULL,
+        fund_name TEXT NOT NULL,
+        fund_cik TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        company_name TEXT,
+        action TEXT NOT NULL,
+        shares INTEGER NOT NULL,
+        shares_change INTEGER NOT NULL,
+        shares_change_pct REAL NOT NULL,
+        value_usd_thousands REAL NOT NULL,
+        value_usd REAL NOT NULL,
+        portfolio_pct REAL NOT NULL,
+        report_period TEXT NOT NULL,
+        filing_date TEXT NOT NULL,
+        filing_type TEXT NOT NULL,
+        edgar_url TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_inst_symbol
+        ON institutional_holdings (symbol);
+      CREATE INDEX IF NOT EXISTS idx_inst_fund
+        ON institutional_holdings (fund_id);
+
+      CREATE TABLE IF NOT EXISTS insider_trades (
+        id TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        insider_name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        transaction_type TEXT NOT NULL,
+        shares INTEGER NOT NULL,
+        price_usd REAL NOT NULL,
+        total_value_usd REAL NOT NULL,
+        shares_owned_after INTEGER,
+        transaction_date TEXT NOT NULL,
+        filing_date TEXT NOT NULL,
+        form_type TEXT NOT NULL DEFAULT 'Form 4',
+        is_notable INTEGER NOT NULL DEFAULT 0,
+        notable_reason TEXT,
+        edgar_url TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_insider_symbol_date
+        ON insider_trades (symbol, transaction_date DESC);
+    `);
+
+    // 3. Ensure new columns exist on pre-existing tables if upgrading a V1/earlier V2 meridian.db file
+    if (!tableHasColumn(db, 'users', 'role')) {
+      db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';");
+    }
+    if (!tableHasColumn(db, 'users', 'status')) {
+      db.exec(
+        "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'approved';",
+      );
+    }
+    if (!tableHasColumn(db, 'companies', 'exchange')) {
+      db.exec('ALTER TABLE companies ADD COLUMN exchange TEXT;');
+    }
+    if (!tableHasColumn(db, 'companies', 'currency')) {
+      db.exec(
+        "ALTER TABLE companies ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';",
+      );
+    }
+    if (!tableHasColumn(db, 'companies', 'is_custom')) {
+      db.exec(
+        'ALTER TABLE companies ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+    if (!tableHasColumn(db, 'ohlcv_daily', 'data_source')) {
+      // Legacy V1 ohlcv_daily rows had no data_source column and were seeded with synthetic GBM bars!
+      db.exec(
+        "ALTER TABLE ohlcv_daily ADD COLUMN data_source TEXT NOT NULL DEFAULT 'legacy_unverified';",
+      );
+    }
+    if (!tableHasColumn(db, 'quotes', 'currency')) {
+      db.exec(
+        "ALTER TABLE quotes ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';",
+      );
+    }
+    if (!tableHasColumn(db, 'quotes', 'native_price')) {
+      db.exec('ALTER TABLE quotes ADD COLUMN native_price REAL;');
+    }
+    if (!tableHasColumn(db, 'quotes', 'provenance')) {
+      db.exec(
+        "ALTER TABLE quotes ADD COLUMN provenance TEXT NOT NULL DEFAULT 'live';",
+      );
+    }
+    if (!tableHasColumn(db, 'fx_rates', 'provenance')) {
+      db.exec(
+        "ALTER TABLE fx_rates ADD COLUMN provenance TEXT NOT NULL DEFAULT 'live';",
+      );
+    }
+    if (!tableHasColumn(db, 'news_articles', 'matched_entities')) {
+      db.exec(
+        "ALTER TABLE news_articles ADD COLUMN matched_entities TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
+
+    // 4. Create all V2 tables (user-owned tables scoped by user_id)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        user_id TEXT PRIMARY KEY,
+        theme TEXT NOT NULL DEFAULT 'daylight',
+        custom_theme_json TEXT DEFAULT NULL,
+        glass_quality TEXT NOT NULL DEFAULT 'reduced',
+        contrast_level TEXT NOT NULL DEFAULT 'standard',
+        colorblind_palette TEXT NOT NULL DEFAULT 'default',
+        density TEXT NOT NULL DEFAULT 'comfortable',
+        reduced_motion_override INTEGER NOT NULL DEFAULT 0,
+        always_black_system_bars INTEGER NOT NULL DEFAULT 0,
+        overview_bubble_count INTEGER NOT NULL DEFAULT 8,
+        overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]',
+        homepage_layout_json TEXT NOT NULL DEFAULT '{}',
+        primary_currency TEXT NOT NULL DEFAULT 'CAD',
+        default_chart_range TEXT NOT NULL DEFAULT '1Y',
+        show_moving_averages INTEGER NOT NULL DEFAULT 1,
+        show_drawdowns INTEGER NOT NULL DEFAULT 0,
+        show_catalyst_markers INTEGER NOT NULL DEFAULT 1,
+        discord_alert_profile TEXT NOT NULL DEFAULT 'high_signal',
+        discord_categories_json TEXT NOT NULL DEFAULT '{"executive":true,"sec_8k":true,"anomaly":true,"supply_chain":true,"macro":true,"insiders":true,"earnings":true}',
+        quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+        quiet_hours_start_et TEXT NOT NULL DEFAULT '23:00',
+        quiet_hours_end_et TEXT NOT NULL DEFAULT '07:00',
+        quiet_hours_allow_critical INTEGER NOT NULL DEFAULT 1,
+        anomaly_pct_threshold REAL NOT NULL DEFAULT 2.5,
+        anomaly_rel_vol_threshold REAL NOT NULL DEFAULT 3.0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS watchlist (
+        user_id TEXT NOT NULL DEFAULT 'default',
+        symbol TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        is_custom INTEGER NOT NULL DEFAULT 0,
+        alert_sensitivity TEXT NOT NULL DEFAULT 'normal',
+        added_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, symbol)
+      );
+
+      CREATE TABLE IF NOT EXISTS portfolio_positions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
+        symbol TEXT NOT NULL,
+        shares REAL NOT NULL CHECK (shares >= 0),
+        avg_cost REAL NOT NULL CHECK (avg_cost >= 0),
+        cost_currency TEXT NOT NULL DEFAULT 'USD',
+        notes TEXT,
+        updated_at TEXT NOT NULL,
+        UNIQUE (user_id, symbol)
+      );
+
+      CREATE TABLE IF NOT EXISTS custom_watch_topics (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
+        query TEXT NOT NULL,
+        linked_tickers TEXT NOT NULL DEFAULT '[]',
+        severity_boost INTEGER NOT NULL DEFAULT 20,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS alert_rules (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
+        symbol TEXT NOT NULL,
+        type TEXT NOT NULL,
+        threshold REAL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        notify_discord INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_triggered_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS alert_events (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL DEFAULT 'default',
+        rule_id TEXT,
+        triage_id TEXT,
+        symbol TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        discord_message_id TEXT,
+        discord_channel_id TEXT,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        triggered_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_alert_events_triggered_desc
+        ON alert_events (triggered_at DESC);
+
+      CREATE TABLE IF NOT EXISTS news_triage_log (
+        id TEXT PRIMARY KEY,
+        cluster_key TEXT NOT NULL,
+        article_id TEXT NOT NULL,
+        headline TEXT NOT NULL,
+        source TEXT NOT NULL,
+        url TEXT NOT NULL,
+        analysis_status TEXT NOT NULL DEFAULT 'pending',
+        stage_reached INTEGER NOT NULL,
+        local_score INTEGER NOT NULL,
+        severity TEXT NOT NULL,
+        relevancy_score INTEGER NOT NULL DEFAULT 0,
+        surprise_factor TEXT NOT NULL DEFAULT 'unknown',
+        time_horizon TEXT NOT NULL DEFAULT 'unknown',
+        source_count INTEGER NOT NULL DEFAULT 1,
+        catalyst_type TEXT NOT NULL,
+        impact_direction TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        affected_tickers TEXT NOT NULL DEFAULT '[]',
+        matched_entities TEXT NOT NULL DEFAULT '[]',
+        why_it_matters TEXT,
+        price_context_json TEXT,
+        model_used TEXT,
+        dispatched_to_discord INTEGER NOT NULL DEFAULT 0,
+        user_feedback TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_triage_severity_created
+        ON news_triage_log (severity, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_triage_cluster_key
+        ON news_triage_log (cluster_key);
+
+      CREATE TABLE IF NOT EXISTS alert_cooldowns (
+        cluster_key TEXT PRIMARY KEY,
+        last_severity TEXT NOT NULL,
+        last_sent_at TEXT NOT NULL,
+        muted_until TEXT,
+        source_count INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS noise_blocklist (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        pattern TEXT NOT NULL UNIQUE,
+        reason TEXT,
+        hit_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS gemini_quota_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date_pt TEXT NOT NULL,
+        minute_bucket TEXT NOT NULL,
+        bucket TEXT NOT NULL,
+        model TEXT NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 1,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        had_rate_limit_error INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_quota_date_model
+        ON gemini_quota_usage (date_pt, model);
+
+      CREATE TABLE IF NOT EXISTS macro_quotes (
+        symbol TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        category TEXT NOT NULL,
+        price REAL NOT NULL,
+        change REAL NOT NULL,
+        change_pct REAL NOT NULL,
+        unit TEXT NOT NULL DEFAULT 'pts',
+        provenance TEXT NOT NULL DEFAULT 'live',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sec_8k_events (
+        id TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        cik TEXT NOT NULL,
+        company_name TEXT NOT NULL,
+        item_codes TEXT NOT NULL DEFAULT '[]',
+        item_labels TEXT NOT NULL DEFAULT '[]',
+        severity TEXT NOT NULL,
+        filing_date TEXT NOT NULL,
+        accepted_at TEXT NOT NULL,
+        edgar_url TEXT NOT NULL,
+        summary TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_sec_8k_symbol_date
+        ON sec_8k_events (symbol, accepted_at DESC);
+
+      CREATE TABLE IF NOT EXISTS feed_etag_cache (
+        feed_url TEXT PRIMARY KEY,
+        etag TEXT,
+        last_modified TEXT,
+        last_checked_at TEXT NOT NULL,
+        consecutive_errors INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS calendar_events (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        symbol TEXT,
+        title TEXT NOT NULL,
+        event_date TEXT NOT NULL,
+        event_time_et TEXT,
+        importance TEXT NOT NULL DEFAULT 'HIGH',
+        source TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_calendar_event_date
+        ON calendar_events (event_date ASC);
+
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        user_id TEXT,
+        username TEXT,
+        ip TEXT,
+        route TEXT,
+        status_code INTEGER,
+        metadata_json TEXT NOT NULL DEFAULT '{}'
+      );
+      CREATE INDEX IF NOT EXISTS idx_activity_logs_created_desc
+        ON activity_logs (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_activity_logs_user_created
+        ON activity_logs (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_activity_logs_event_created
+        ON activity_logs (event_type, created_at DESC);
+    `);
+
+      // 5. Non-destructively migrate any legacy single-owner V2 tables to per-user schemas
+      migrateUserOwnedTables(db);
+
+      // 5b. Non-destructively add Pill-First UI accessibility/density columns to existing app_settings tables
+      if (!tableHasColumn(db, 'app_settings', 'contrast_level')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN contrast_level TEXT NOT NULL DEFAULT 'standard';",
+        );
+      }
+      if (!tableHasColumn(db, 'app_settings', 'colorblind_palette')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN colorblind_palette TEXT NOT NULL DEFAULT 'default';",
+        );
+      }
+      if (!tableHasColumn(db, 'app_settings', 'density')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN density TEXT NOT NULL DEFAULT 'comfortable';",
+        );
+      }
+      if (!tableHasColumn(db, 'app_settings', 'reduced_motion_override')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN reduced_motion_override INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
+      if (!tableHasColumn(db, 'app_settings', 'always_black_system_bars')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN always_black_system_bars INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
+      if (!tableHasColumn(db, 'app_settings', 'overview_bubble_count')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN overview_bubble_count INTEGER NOT NULL DEFAULT 8;',
+        );
+      }
+      if (
+        !tableHasColumn(db, 'app_settings', 'overview_bubble_symbols_json')
+      ) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]';",
+        );
+      }
+      if (!tableHasColumn(db, 'app_settings', 'homepage_layout_json')) {
+        db.exec(
+          "ALTER TABLE app_settings ADD COLUMN homepage_layout_json TEXT NOT NULL DEFAULT '{}';",
+        );
+      }
+
+      // 6. One-time purge of legacy synthetic / non-Yahoo OHLCV rows and fake fallback quotes/FX
+      db.prepare(
+        "DELETE FROM ohlcv_daily WHERE data_source NOT IN ('yahoo', 'finnhub')",
+      ).run();
+      db.exec(`
+        DELETE FROM quotes WHERE LOWER(source) LIKE '%fallback%' OR LOWER(source) LIKE '%synthetic%';
+        DELETE FROM fx_rates WHERE LOWER(source) LIKE '%fallback%';
+      `);
+      db.exec('PRAGMA user_version = 1;');
+    }
+
+    if (schemaVersion < 2) {
+      migrateNullableMarketColumns(db);
+      db.exec('PRAGMA user_version = 2;');
+    }
+
+    if (schemaVersion < 3) {
+      if (!tableHasColumn(db, 'app_settings', 'custom_theme_json')) {
+        db.exec(
+          'ALTER TABLE app_settings ADD COLUMN custom_theme_json TEXT DEFAULT NULL;',
+        );
+      }
+      db.exec('PRAGMA user_version = 3;');
+    }
+
+    // 7. Seed defaults: app_settings, TOP_12_BELLWETHERS watchlist (if empty), noise_blocklist, macro calendar
+    seedInitialDefaults(ctx);
+  }
+
+  function migrateNullableMarketColumns(db: DatabaseSync): void {
+    const needsQuotesRebuild =
+      columnIsNotNull(db, 'quotes', 'price_cad') ||
+      columnIsNotNull(db, 'quotes', 'change_cad') ||
+      columnIsNotNull(db, 'quotes', 'fx_rate');
+    const needsCompaniesRebuild = columnIsNotNull(
+      db,
+      'companies',
+      'market_cap_billions',
+    );
+
+    if (!needsQuotesRebuild && !needsCompaniesRebuild) {
+      return;
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (needsQuotesRebuild) {
+        db.exec(`
+          ALTER TABLE quotes RENAME TO quotes_v1_legacy;
+          CREATE TABLE quotes (
+            symbol TEXT PRIMARY KEY,
+            name TEXT,
+            price_usd REAL NOT NULL,
+            price_cad REAL,
+            change_usd REAL NOT NULL,
+            change_cad REAL,
+            change_pct REAL NOT NULL,
+            previous_close_usd REAL NOT NULL,
+            open_usd REAL NOT NULL,
+            high_usd REAL NOT NULL,
+            low_usd REAL NOT NULL,
+            volume INTEGER NOT NULL,
+            avg_volume INTEGER,
+            market_cap_billions REAL,
+            fx_rate REAL,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            native_price REAL,
+            provenance TEXT NOT NULL DEFAULT 'live',
+            is_stale INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL,
+            sparkline TEXT,
+            updated_at TEXT NOT NULL
+          );
+          INSERT INTO quotes (
+            symbol, name, price_usd, price_cad, change_usd, change_cad, change_pct,
+            previous_close_usd, open_usd, high_usd, low_usd, volume, avg_volume,
+            market_cap_billions, fx_rate, currency, native_price, provenance,
+            is_stale, source, sparkline, updated_at
+          )
+          SELECT
+            symbol, name, price_usd, price_cad, change_usd, change_cad, change_pct,
+            previous_close_usd, open_usd, high_usd, low_usd, volume, avg_volume,
+            market_cap_billions, fx_rate, currency, native_price, provenance,
+            is_stale, source, sparkline, updated_at
+          FROM quotes_v1_legacy;
+          DROP TABLE quotes_v1_legacy;
+        `);
+      }
+
+      if (needsCompaniesRebuild) {
+        db.exec(`
+          ALTER TABLE companies RENAME TO companies_v1_legacy;
+          CREATE TABLE companies (
+            symbol TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            sector TEXT NOT NULL,
+            industry TEXT NOT NULL,
+            cik TEXT NOT NULL,
+            description TEXT NOT NULL,
+            aliases TEXT NOT NULL DEFAULT '[]',
+            baseline_price REAL NOT NULL DEFAULT 0,
+            market_cap_billions REAL,
+            pe_ratio REAL,
+            dividend_yield REAL NOT NULL DEFAULT 0,
+            fifty_two_week_low REAL NOT NULL DEFAULT 0,
+            fifty_two_week_high REAL NOT NULL DEFAULT 0,
+            next_earnings_date TEXT,
+            exchange TEXT,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            is_custom INTEGER NOT NULL DEFAULT 0,
+            logo_url TEXT,
+            is_benchmark INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+          );
+          INSERT INTO companies (
+            symbol, name, sector, industry, cik, description, aliases,
+            baseline_price, market_cap_billions, pe_ratio, dividend_yield,
+            fifty_two_week_low, fifty_two_week_high, next_earnings_date,
+            exchange, currency, is_custom, logo_url, is_benchmark, updated_at
+          )
+          SELECT
+            symbol, name, sector, industry, cik, description, aliases,
+            baseline_price, market_cap_billions, pe_ratio, dividend_yield,
+            fifty_two_week_low, fifty_two_week_high, next_earnings_date,
+            exchange, currency, is_custom, logo_url, is_benchmark, updated_at
+          FROM companies_v1_legacy;
+          DROP TABLE companies_v1_legacy;
+        `);
+      }
+
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback failure
+      }
+      throw error;
+    }
+  }
+
+  function migrateUserOwnedTables(db: DatabaseSync): void {
+    const needsAppSettings = !tableHasColumn(db, 'app_settings', 'user_id');
+    const needsWatchlist = !tableHasColumn(db, 'watchlist', 'user_id');
+    const needsPortfolio = !tableHasColumn(
+      db,
+      'portfolio_positions',
+      'user_id',
+    );
+    const needsTopics = !tableHasColumn(
+      db,
+      'custom_watch_topics',
+      'user_id',
+    );
+    const needsAlertRules = !tableHasColumn(db, 'alert_rules', 'user_id');
+    const needsAlertEvents = !tableHasColumn(db, 'alert_events', 'user_id');
+
+    if (
+      needsAppSettings ||
+      needsWatchlist ||
+      needsPortfolio ||
+      needsTopics ||
+      needsAlertRules ||
+      needsAlertEvents
+    ) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (needsAppSettings) {
+          db.exec(`
+            ALTER TABLE app_settings RENAME TO app_settings_legacy;
+            CREATE TABLE app_settings (
+              user_id TEXT PRIMARY KEY,
+              theme TEXT NOT NULL DEFAULT 'daylight',
+              custom_theme_json TEXT DEFAULT NULL,
+              glass_quality TEXT NOT NULL DEFAULT 'reduced',
+              contrast_level TEXT NOT NULL DEFAULT 'standard',
+              colorblind_palette TEXT NOT NULL DEFAULT 'default',
+              density TEXT NOT NULL DEFAULT 'comfortable',
+              reduced_motion_override INTEGER NOT NULL DEFAULT 0,
+              always_black_system_bars INTEGER NOT NULL DEFAULT 0,
+              overview_bubble_count INTEGER NOT NULL DEFAULT 8,
+              overview_bubble_symbols_json TEXT NOT NULL DEFAULT '[]',
+              homepage_layout_json TEXT NOT NULL DEFAULT '{}',
+              primary_currency TEXT NOT NULL DEFAULT 'CAD',
+              default_chart_range TEXT NOT NULL DEFAULT '1Y',
+              show_moving_averages INTEGER NOT NULL DEFAULT 1,
+              show_drawdowns INTEGER NOT NULL DEFAULT 0,
+              show_catalyst_markers INTEGER NOT NULL DEFAULT 1,
+              discord_alert_profile TEXT NOT NULL DEFAULT 'high_signal',
+              discord_categories_json TEXT NOT NULL DEFAULT '{"executive":true,"sec_8k":true,"anomaly":true,"supply_chain":true,"macro":true,"insiders":true,"earnings":true}',
+              quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+              quiet_hours_start_et TEXT NOT NULL DEFAULT '23:00',
+              quiet_hours_end_et TEXT NOT NULL DEFAULT '07:00',
+              quiet_hours_allow_critical INTEGER NOT NULL DEFAULT 1,
+              anomaly_pct_threshold REAL NOT NULL DEFAULT 2.5,
+              anomaly_rel_vol_threshold REAL NOT NULL DEFAULT 3.0,
+              updated_at TEXT NOT NULL
+            );
+            INSERT INTO app_settings (
+              user_id, theme, glass_quality, primary_currency, default_chart_range,
+              show_moving_averages, show_drawdowns, show_catalyst_markers,
+              discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+              quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+              anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+            )
+            SELECT
+              '${DEFAULT_USER_ID}', theme, glass_quality, primary_currency, default_chart_range,
+              show_moving_averages, show_drawdowns, show_catalyst_markers,
+              discord_alert_profile, discord_categories_json, quiet_hours_enabled,
+              quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+              anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+            FROM app_settings_legacy
+            LIMIT 1;
+            DROP TABLE app_settings_legacy;
+          `);
+        }
+
+        if (needsWatchlist) {
+          db.exec(`
+            ALTER TABLE watchlist RENAME TO watchlist_legacy;
+            CREATE TABLE watchlist (
+              user_id TEXT NOT NULL DEFAULT 'default',
+              symbol TEXT NOT NULL,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              notes TEXT,
+              is_custom INTEGER NOT NULL DEFAULT 0,
+              alert_sensitivity TEXT NOT NULL DEFAULT 'normal',
+              added_at TEXT NOT NULL,
+              PRIMARY KEY (user_id, symbol)
+            );
+            INSERT INTO watchlist (
+              user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at
+            )
+            SELECT
+              '${DEFAULT_USER_ID}', symbol, sort_order, notes, is_custom, alert_sensitivity, added_at
+            FROM watchlist_legacy;
+            DROP TABLE watchlist_legacy;
+          `);
+        }
+
+        if (needsPortfolio) {
+          db.exec(`
+            ALTER TABLE portfolio_positions RENAME TO portfolio_positions_legacy;
+            CREATE TABLE portfolio_positions (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'default',
+              symbol TEXT NOT NULL,
+              shares REAL NOT NULL CHECK (shares >= 0),
+              avg_cost REAL NOT NULL CHECK (avg_cost >= 0),
+              cost_currency TEXT NOT NULL DEFAULT 'USD',
+              notes TEXT,
+              updated_at TEXT NOT NULL,
+              UNIQUE (user_id, symbol)
+            );
+            INSERT INTO portfolio_positions (
+              id, user_id, symbol, shares, avg_cost, cost_currency, notes, updated_at
+            )
+            SELECT
+              id, '${DEFAULT_USER_ID}', symbol, shares, avg_cost, cost_currency, notes, updated_at
+            FROM portfolio_positions_legacy;
+            DROP TABLE portfolio_positions_legacy;
+          `);
+        }
+
+        if (needsTopics) {
+          db.exec(
+            `ALTER TABLE custom_watch_topics ADD COLUMN user_id TEXT NOT NULL DEFAULT '${DEFAULT_USER_ID}';`,
+          );
+        }
+
+        if (needsAlertRules) {
+          db.exec(
+            `ALTER TABLE alert_rules ADD COLUMN user_id TEXT NOT NULL DEFAULT '${DEFAULT_USER_ID}';`,
+          );
+        }
+
+        if (needsAlertEvents) {
+          db.exec(
+            `ALTER TABLE alert_events ADD COLUMN user_id TEXT NOT NULL DEFAULT '${DEFAULT_USER_ID}';`,
+          );
+        }
+
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // Ignore rollback error if transaction already closed
+        }
+        throw err;
+      }
+    }
+
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_portfolio_positions_user_id
+        ON portfolio_positions (user_id);
+      CREATE INDEX IF NOT EXISTS idx_custom_watch_topics_user
+        ON custom_watch_topics (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_alert_rules_user
+        ON alert_rules (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_alert_events_user_triggered
+        ON alert_events (user_id, triggered_at DESC);
+    `);
+  }
+
+  export function seedUserDefaults(db: DatabaseSync, userId: string, now: string): void {
+    db.prepare(`
+      INSERT INTO app_settings (
+        user_id, theme, custom_theme_json, glass_quality, contrast_level, colorblind_palette,
+        density, reduced_motion_override, always_black_system_bars,
+        overview_bubble_count, overview_bubble_symbols_json, homepage_layout_json,
+        primary_currency, default_chart_range,
+        show_moving_averages, show_drawdowns, show_catalyst_markers,
+        quiet_hours_enabled,
+        quiet_hours_start_et, quiet_hours_end_et, quiet_hours_allow_critical,
+        anomaly_pct_threshold, anomaly_rel_vol_threshold, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO NOTHING
+    `).run(
+      userId,
+      DEFAULT_APP_SETTINGS.theme,
+      DEFAULT_APP_SETTINGS.customTheme
+        ? JSON.stringify(DEFAULT_APP_SETTINGS.customTheme)
+        : null,
+      DEFAULT_APP_SETTINGS.glassQuality,
+      DEFAULT_APP_SETTINGS.contrastLevel ?? 'standard',
+      DEFAULT_APP_SETTINGS.colorblindPalette ?? 'default',
+      DEFAULT_APP_SETTINGS.density ?? 'comfortable',
+      DEFAULT_APP_SETTINGS.reducedMotionOverride ? 1 : 0,
+      DEFAULT_APP_SETTINGS.alwaysBlackSystemBars ? 1 : 0,
+      DEFAULT_APP_SETTINGS.overviewBubbleCount ?? 8,
+      JSON.stringify(DEFAULT_APP_SETTINGS.overviewBubbleSymbols ?? []),
+      JSON.stringify(
+        DEFAULT_APP_SETTINGS.homepageLayout ?? DEFAULT_HOMEPAGE_LAYOUT,
+      ),
+      DEFAULT_APP_SETTINGS.primaryCurrency,
+      DEFAULT_APP_SETTINGS.defaultChartRange,
+      DEFAULT_APP_SETTINGS.showMovingAverages ? 1 : 0,
+      DEFAULT_APP_SETTINGS.showDrawdowns ? 1 : 0,
+      DEFAULT_APP_SETTINGS.showCatalystMarkers ? 1 : 0,
+      DEFAULT_APP_SETTINGS.quietHoursEnabled ? 1 : 0,
+      DEFAULT_APP_SETTINGS.quietHoursStartEt,
+      DEFAULT_APP_SETTINGS.quietHoursEndEt,
+      DEFAULT_APP_SETTINGS.quietHoursAllowCritical ? 1 : 0,
+      DEFAULT_APP_SETTINGS.anomalyPctThreshold,
+      DEFAULT_APP_SETTINGS.anomalyRelVolThreshold,
+      now,
+    );
+
+    const wlCountRow = db
+      .prepare('SELECT COUNT(*) AS cnt FROM watchlist WHERE user_id = ?')
+      .get(userId);
+    if (asNumber(wlCountRow?.cnt, 0) === 0) {
+      const wlStmt = db.prepare(`
+        INSERT INTO watchlist (user_id, symbol, sort_order, notes, is_custom, alert_sensitivity, added_at)
+        VALUES (?, ?, ?, NULL, 0, 'normal', ?)
+        ON CONFLICT(user_id, symbol) DO NOTHING
+      `);
+      TOP_12_BELLWETHERS.forEach((sym, idx) => {
+        wlStmt.run(userId, sym, idx, now);
+      });
+    }
+  }
+
+  export function seedInitialDefaults(ctx: SqliteDbContext): void {
+    const now = new Date().toISOString();
+    ctx.withTransaction((db) => {
+      // Seed default user_id ('default') app_settings and watchlist if empty
+      seedUserDefaults(db, DEFAULT_USER_ID, now);
+
+      // Seed default noise blocklist patterns
+      const nbStmt = db.prepare(`
+        INSERT INTO noise_blocklist (id, kind, pattern, reason, hit_count, created_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+        ON CONFLICT(pattern) DO NOTHING
+      `);
+      for (const item of DEFAULT_NOISE_BLOCKLIST) {
+        nbStmt.run(item.id, item.kind, item.pattern, item.reason, now);
+      }
+
+      // Seed official 2026-2027 macro calendar events
+      const calStmt = db.prepare(`
+        INSERT INTO calendar_events (
+          id, kind, symbol, title, event_date, event_time_et, importance, source, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          event_date = excluded.event_date,
+          event_time_et = excluded.event_time_et,
+          importance = excluded.importance,
+          source = excluded.source,
+          updated_at = excluded.updated_at
+      `);
+      for (const ev of MACRO_CALENDAR_EVENTS) {
+        calStmt.run(
+          ev.id,
+          ev.kind,
+          ev.symbol ?? null,
+          ev.title,
+          ev.eventDate,
+          ev.eventTimeEt ?? null,
+          ev.importance,
+          ev.source,
+          ev.updatedAt || now,
+        );
+      }
+    });
+  }

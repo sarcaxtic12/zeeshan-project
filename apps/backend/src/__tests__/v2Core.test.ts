@@ -8,12 +8,8 @@ import { PassThrough } from 'node:stream';
 import type express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_APP_SETTINGS,
   type AppSettings,
-  type NewsTriageRecord,
-  type OhlcvBar,
   type Sec8kFilingEvent,
-  type WatchlistItem,
   type WsServerMessage,
 } from '@meridian/shared';
 import { createApp } from '../app.js';
@@ -23,13 +19,6 @@ import {
   getPacificDateString,
 } from '../ai/quotaGovernor.js';
 import { loadConfig, type AppConfig } from '../config.js';
-import {
-  createDiscordBotService,
-  evaluateDiscordRoutingDecision,
-} from '../discord/bot.js';
-import { renderDiscordChartPng } from '../discord/chartRenderer.js';
-import { buildTriageAlertMessage } from '../discord/embeds.js';
-import { executeTriageButtonAction } from '../discord/interactions.js';
 import { createTriagePipeline } from '../pipelines/news/triage/index.js';
 import { SqliteStorage } from '../storage/sqlite.js';
 
@@ -41,15 +30,6 @@ function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
     sqlitePath: ':memory:',
     serveStaticWeb: false,
     serverAccessToken: undefined,
-    discord: {
-      botToken: undefined,
-      guildId: undefined,
-      ownerUserId: undefined,
-      channelCritical: undefined,
-      channelWatchlist: undefined,
-      channelFilings: undefined,
-      channelHealth: undefined,
-    },
     ...overrides,
   };
 }
@@ -160,7 +140,6 @@ describe('V2 Zero-Fake-Data Policy', () => {
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -205,7 +184,6 @@ describe('V2 Zero-Fake-Data Policy', () => {
 describe('V2 3-Stage Critical News Triage Funnel', () => {
   it('catches "Jensen Huang faces governance probe" without NVDA ticker, drops clickbait at Stage 0/1 with 0 Gemini calls, fast-tracks SEC 8-K 5.02, and enforces cooldown/feedback', async () => {
     const broadcasts: WsServerMessage[] = [];
-    const dispatched: NewsTriageRecord[] = [];
     const geminiMock = vi.fn(async (params: { contents: string }) => {
       const idMatch = /"id":"(tr_[^"]+)"/.exec(params.contents);
       const echoedId = idMatch?.[1] ?? 'tr_mock_0';
@@ -237,12 +215,6 @@ describe('V2 3-Stage Critical News Triage Funnel', () => {
       skipFreshnessGate: true,
       realtime: {
         broadcast: (msg) => broadcasts.push(msg),
-      },
-      discordDispatcher: {
-        dispatchTriageAlert: async (record) => {
-          dispatched.push(record);
-          return { messageId: 'msg-1', channelId: 'chan-crit' };
-        },
       },
       createGeminiClient: () => ({
         models: {
@@ -282,9 +254,9 @@ describe('V2 3-Stage Critical News Triage Funnel', () => {
     expect(execRes.records[0].analysisStatus).toBe('complete');
     expect(broadcasts.some((b) => b.type === 'triage_pending')).toBe(true);
     expect(broadcasts.some((b) => b.type === 'triage_complete')).toBe(true);
-    expect(dispatched).toHaveLength(1);
+    expect(execRes.dispatchedAlerts).toBe(1);
 
-    // 3. Duplicate syndication from another outlet within cooldown does NOT spam Discord
+    // 3. Duplicate syndication from another outlet within cooldown does NOT spam alerts
     const dupRes = await pipeline.ingestArticles([
       {
         title: 'Report: Jensen Huang faces governance probe over board disclosure',
@@ -294,8 +266,7 @@ describe('V2 3-Stage Critical News Triage Funnel', () => {
         publishedAt: new Date().toISOString(),
       },
     ]);
-    expect(dupRes.dispatchedDiscord).toBe(0);
-    expect(dispatched).toHaveLength(1);
+    expect(dupRes.dispatchedAlerts).toBe(0);
 
     // 4. SEC 8-K Item 5.02 fast-tracks cleanly
     const sec8k: Sec8kFilingEvent = {
@@ -371,179 +342,6 @@ describe('V2 Gemini Free-Tier Quota Governor', () => {
   });
 });
 
-describe('V2 Discord Bot, Embeds, Interactive Buttons & PNG Chart Renderer', () => {
-  it('renders a valid PNG chart buffer with catalyst markers via @resvg/resvg-js', () => {
-    const bars: OhlcvBar[] = Array.from({ length: 30 }, (_, i) => ({
-      date: `2026-10-${String((i % 28) + 1).padStart(2, '0')}`,
-      timestamp: Date.UTC(2026, 9, i + 1),
-      open: 130 + i * 0.4,
-      high: 132 + i * 0.4,
-      low: 129 + i * 0.4,
-      close: 131 + i * 0.45,
-      volume: 40_000_000 + i * 500_000,
-    }));
-
-    const png = renderDiscordChartPng({
-      symbol: 'NVDA',
-      companyName: 'NVIDIA Corporation',
-      bars,
-      quote: {
-        priceUsd: 144.5,
-        priceCad: 200.13,
-        changePct: 2.35,
-        fxRate: 1.385,
-      },
-      catalysts: [
-        {
-          id: 'cat-1',
-          date: bars[20].date,
-          timestamp: bars[20].timestamp,
-          title: 'Blackwell Ultra shipping ahead of schedule',
-          severity: 'CRITICAL',
-          catalystType: 'product_launch',
-          impactDirection: 'bullish',
-          source: 'Reuters',
-        },
-      ],
-      theme: 'twilight',
-    });
-
-    expect(Buffer.isBuffer(png)).toBe(true);
-    expect(png.length).toBeGreaterThan(200);
-    // Standard PNG 8-byte signature: 89 50 4E 47 0D 0A 1A 0A
-    expect(png.subarray(0, 8)).toEqual(
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    );
-  });
-
-  it('builds Discord alert embed with portfolio exposure + 4 buttons and enforces routing profiles & quiet hours', async () => {
-    const triage: NewsTriageRecord = {
-      id: 'tr-nvda-crit-1',
-      clusterKey: 'nvda-exec-probe',
-      articleId: 'art-1',
-      headline: 'Jensen Huang testifies before Senate AI oversight panel',
-      source: 'Reuters',
-      url: 'https://reuters.com/nvda-senate',
-      analysisStatus: 'complete',
-      stageReached: 2,
-      localScore: 88,
-      severity: 'CRITICAL',
-      relevancyScore: 95,
-      surpriseFactor: 'genuine_surprise',
-      timeHorizon: 'intraday',
-      sourceCount: 3,
-      catalystType: 'executive_conduct',
-      impactDirection: 'bearish',
-      confidence: 0.92,
-      affectedTickers: ['NVDA'],
-      matchedEntities: ['Jensen Huang'],
-      whyItMatters:
-        'Potential export control tightening could impact China data center revenue.',
-      priceContext: {
-        symbol: 'NVDA',
-        priceUsd: 138.5,
-        priceCad: 191.68,
-        dayChangePct: -3.5,
-        delta15mPct: -2.8,
-        relativeVolume: 3.4,
-        fxRate: 1.384,
-        capturedAt: '2026-11-18T19:00:00.000Z',
-      },
-      modelUsed: 'gemini-2.5-flash-lite',
-      dispatchedToDiscord: false,
-      userFeedback: null,
-      createdAt: '2026-11-18T19:00:00.000Z',
-    };
-
-    const msg = buildTriageAlertMessage({
-      triage,
-      position: {
-        id: 'pos-nvda',
-        symbol: 'NVDA',
-        shares: 50,
-        avgCost: 110,
-        costCurrency: 'USD',
-        updatedAt: '2026-11-18T19:00:00.000Z',
-      },
-      fxRate: 1.384,
-      publicBaseUrl: 'https://meridian.tailnet.ts.net',
-    });
-
-    const embedJson = msg.embeds[0].toJSON();
-    expect(embedJson.title).toContain('CRITICAL');
-    expect(
-      embedJson.fields?.some(
-        (f) => f.name === 'Your Exposure' && f.value.includes('50 shares'),
-      ),
-    ).toBe(true);
-    expect(msg.components[0].toJSON().components).toHaveLength(4);
-
-    // Routing profiles + silent override check
-    const settings: AppSettings = {
-      ...DEFAULT_APP_SETTINGS,
-      updatedAt: '2026-11-18T19:00:00.000Z',
-      discordAlertProfile: 'critical_only',
-    };
-    const silentWatchlist = new Map<string, WatchlistItem>([
-      [
-        'NVDA',
-        {
-          symbol: 'NVDA',
-          sortOrder: 0,
-          isCustom: false,
-          alertSensitivity: 'silent',
-          addedAt: '2026-11-18T00:00:00Z',
-        },
-      ],
-    ]);
-    const blockedSilent = evaluateDiscordRoutingDecision({
-      triage,
-      settings,
-      watchlistMap: silentWatchlist,
-      portfolioSet: new Set(['NVDA']),
-      mutedUntilIso: null,
-    });
-    expect(blockedSilent.shouldSend).toBe(false);
-
-    // Button interaction: [False Alarm] trains noise_blocklist and broadcasts state_sync
-    const syncedDomains: string[] = [];
-    const noiseRes = await executeTriageButtonAction(
-      `triage:noise:${triage.id}`,
-      {
-        getTriageById: async () => triage,
-        getQuote: async () => null,
-        getHistoryBars: async () => [],
-        muteStoryCluster: async (clusterKey) => ({
-          clusterKey,
-          mutedUntil: '2026-11-19T01:00:00.000Z',
-        }),
-        recordTriageFeedback: async () => ({
-          triage,
-          blocklistEntry: {
-            id: 'blk-1',
-            kind: 'title_regex',
-            pattern: 'jensen\\s+huang',
-            hitCount: 1,
-            createdAt: '2026-11-18T19:01:00.000Z',
-          },
-        }),
-        broadcastStateSync: (domain) => syncedDomains.push(domain),
-      },
-    );
-    expect(noiseRes?.content).toContain('False Alarm');
-    expect(syncedDomains).toContain('noise_blocklist');
-
-    // Blank token boots & stops cleanly without throwing
-    const bot = createDiscordBotService({
-      discordConfig: { botToken: '' },
-    });
-    expect(bot.isEnabled()).toBe(false);
-    await expect(bot.start()).resolves.toBeUndefined();
-    expect(bot.isConnected()).toBe(false);
-    await expect(bot.stop()).resolves.toBeUndefined();
-  });
-});
-
 describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
@@ -557,7 +355,6 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -619,7 +416,6 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
         colorblindPalette: 'blue_orange',
         density: 'spacious',
         reducedMotionOverride: true,
-        discordAlertProfile: 'high_signal',
         quietHoursEnabled: true,
       },
     });
@@ -629,7 +425,7 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
     expect(settingsPut.body.colorblindPalette).toBe('blue_orange');
     expect(settingsPut.body.density).toBe('spacious');
     expect(settingsPut.body.reducedMotionOverride).toBe(true);
-    expect(settingsPut.body.discordAlertProfile).toBe('high_signal');
+    expect(settingsPut.body.quietHoursEnabled).toBe(true);
 
     const settingsGet = await dispatchExpress<AppSettings>(created.app, {
       method: 'GET',
@@ -690,12 +486,12 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
     expect(triageFeed.status).toBe(200);
     expect(Array.isArray(triageFeed.body.items)).toBe(true);
 
-    const testDiscord = await dispatchExpress<{ ok: boolean }>(created.app, {
+    const testDiscord = await dispatchExpress<{ error: string }>(created.app, {
       method: 'POST',
       path: '/api/triage/test-discord',
     });
-    expect(testDiscord.status).toBe(200);
-    expect(testDiscord.body.ok).toBe(false); // Disabled gracefully when token is blank
+    expect(testDiscord.status).toBe(410);
+    expect(testDiscord.body.error).toBe('endpoint_retired');
   });
 
   it('enforces optional SERVER_ACCESS_TOKEN gate on remote/Funnel traffic via HttpOnly cookie or X-Meridian-Token header while bypassing direct LAN/loopback', async () => {
@@ -706,7 +502,6 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
         adminSecret: 'gate-admin-secret-value',
       }),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -845,7 +640,6 @@ describe('V2 Full Single-Owner REST API & Optional Passphrase Access Gate', () =
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 

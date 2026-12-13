@@ -385,7 +385,6 @@ export function createOwnerStateService(
       type: input.type,
       threshold: input.threshold ?? null,
       enabled: input.enabled ?? true,
-      notifyDiscord: input.notifyDiscord ?? true,
       createdAt: new Date().toISOString(),
       lastTriggeredAt: null,
     };
@@ -481,8 +480,6 @@ export function createOwnerStateService(
           severity: 'HIGH',
           title,
           body,
-          discordMessageId: null,
-          discordChannelId: null,
           isRead: false,
           triggeredAt: nowIso,
         };

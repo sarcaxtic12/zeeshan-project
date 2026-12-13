@@ -143,7 +143,7 @@ export class HostHealthService {
   private prevCpuSample: { idle: number; total: number } | null = null;
   private lastKnownFanMode: FanSpeedLevel | null = null;
 
-  constructor(socketPath = process.env.MERIDIAN_HOST_HELPER_SOCKET || DEFAULT_HOST_HELPER_SOCKET) {
+  constructor(socketPath = DEFAULT_HOST_HELPER_SOCKET) {
     this.socketPath = socketPath;
   }
 

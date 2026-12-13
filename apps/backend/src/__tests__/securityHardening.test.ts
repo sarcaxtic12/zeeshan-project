@@ -19,7 +19,6 @@ import { createFxAdapter } from '../adapters/fx/index.js';
 import { createGeminiQuotaGovernor } from '../ai/quotaGovernor.js';
 import { createApp, isOriginAllowed } from '../app.js';
 import { loadConfig, type AppConfig } from '../config.js';
-import { createDiscordBotService } from '../discord/bot.js';
 import { startMarketScheduler } from '../pipelines/market/scheduler.js';
 import { createMarketService } from '../pipelines/market/service.js';
 import { createGeminiTickerDisambiguator } from '../pipelines/news/tagger.js';
@@ -50,15 +49,6 @@ function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
     serverAccessToken: undefined,
     adminUsername: 'owneradmin',
     adminSecret: 'super-secret-admin-passphrase-1234',
-    discord: {
-      botToken: undefined,
-      guildId: undefined,
-      ownerUserId: undefined,
-      channelCritical: undefined,
-      channelWatchlist: undefined,
-      channelFilings: undefined,
-      channelHealth: undefined,
-    },
     ...overrides,
   };
 }
@@ -213,7 +203,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
       config: makeTestConfig({ sqlitePath: dbPath }),
       storage,
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
 
     try {
@@ -314,7 +303,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
       config: makeTestConfig(),
       storage,
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
 
     try {
@@ -343,12 +331,13 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
       });
       expect(nonAdminFeedback.status).toBe(403);
 
-      const nonAdminDiscord = await dispatchExpress(created.app, {
+      const retiredDiscord = await dispatchExpress<{ error: string }>(created.app, {
         method: 'POST',
         path: '/api/triage/test-discord',
         headers: { cookie: userSess.cookie },
       });
-      expect(nonAdminDiscord.status).toBe(403);
+      expect(retiredDiscord.status).toBe(410);
+      expect(retiredDiscord.body.error).toBe('endpoint_retired');
 
       // Unauthenticated remote (Funnel header) -> 401 AUTH_REQUIRED
       const remoteUnauth = await dispatchExpress(created.app, {
@@ -422,7 +411,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
       config: makeTestConfig(),
       storage,
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
 
     try {
@@ -506,7 +494,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
         marketImpactHypothesis: null,
         priceContext: null,
         modelUsed: 'heuristic',
-        dispatchedToDiscord: false,
         userFeedback: null,
         createdAt: nowIso,
       };
@@ -586,7 +573,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
           type: 'price_above',
           threshold: 100,
           enabled: true,
-          notifyDiscord: false,
         },
         userA.userId,
       );
@@ -667,49 +653,64 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
     ).toBe(true);
   });
 
-  it('ARCH-09: fails closed on Discord interactions when ownerUserId is missing or mismatched', async () => {
-    let watchlistCalled = false;
-    const replies: Array<{ content: string; ephemeral?: boolean }> = [];
-
-    const makeInteraction = (userId: string) => ({
-      user: { id: userId },
-      isRepliable: () => true,
-      isChatInputCommand: () => true,
-      isButton: () => false,
-      deferred: false,
-      replied: false,
-      reply: async (payload: { content: string; ephemeral?: boolean }) => {
-        replies.push(payload);
-      },
-      editReply: async () => {},
+  it('ARCH-01 & Phase 1: enforces Helmet CSP with per-request HTTPS HSTS/upgrade-insecure-requests (never breaking plain-HTTP LAN), 410 Gone on retired Discord route, and SQLite PRAGMA foreign_keys === 1 at boot', async () => {
+    const prodApp = await createApp({
+      config: makeTestConfig({ nodeEnv: 'production' }),
+      disableLiveNetwork: true,
     });
+    try {
+      // 1. Direct plain-HTTP LAN request in production -> has CSP, NO HSTS, NO upgrade-insecure-requests
+      const lanRes = await dispatchExpress(prodApp.app, {
+        method: 'GET',
+        path: '/api/health',
+        remoteAddress: '192.168.1.55',
+      });
+      expect(lanRes.status).toBe(200);
+      const lanCsp = String(lanRes.headers['content-security-policy'] ?? '');
+      expect(lanCsp).toContain("default-src 'self'");
+      expect(lanCsp).not.toContain('upgrade-insecure-requests');
+      expect(lanRes.headers['strict-transport-security']).toBeUndefined();
 
-    // 1. Missing ownerUserId -> fail closed
-    const botNoOwner = createDiscordBotService({
-      discordConfig: {},
-      getWatchlist: async () => {
-        watchlistCalled = true;
-        return [];
-      },
-    });
-    await botNoOwner.handleInteraction(makeInteraction('999999'));
-    expect(watchlistCalled).toBe(false);
-    expect(replies.length).toBe(1);
-    expect(replies[0]?.ephemeral).toBe(true);
-    expect(replies[0]?.content).toContain('Unauthorized');
+      // 2. Loopback reverse-proxy HTTPS request (Tailscale Serve/Funnel) -> emits BOTH HSTS and upgrade-insecure-requests
+      const httpsRes = await dispatchExpress(prodApp.app, {
+        method: 'GET',
+        path: '/api/health',
+        remoteAddress: '127.0.0.1',
+        headers: { 'x-forwarded-proto': 'https' },
+      });
+      expect(httpsRes.status).toBe(200);
+      const httpsCsp = String(
+        httpsRes.headers['content-security-policy'] ?? '',
+      );
+      expect(httpsCsp).toContain('upgrade-insecure-requests');
+      expect(String(httpsRes.headers['strict-transport-security'] ?? '')).toContain(
+        'max-age=31536000',
+      );
 
-    // 2. Non-owner userId -> fail closed
-    const botWithOwner = createDiscordBotService({
-      discordConfig: { ownerUserId: '123456789' },
-      getWatchlist: async () => {
-        watchlistCalled = true;
-        return [];
-      },
-    });
-    await botWithOwner.handleInteraction(makeInteraction('999999'));
-    expect(watchlistCalled).toBe(false);
-    expect(replies.length).toBe(2);
-    expect(replies[1]?.ephemeral).toBe(true);
+      // 3. Retired Discord test endpoint returns 410 Gone with no-store
+      const retiredRes = await dispatchExpress<{ error: string }>(prodApp.app, {
+        method: 'POST',
+        path: '/api/triage/test-discord',
+        remoteAddress: '127.0.0.1',
+      });
+      expect(retiredRes.status).toBe(410);
+      expect(retiredRes.body.error).toBe('endpoint_retired');
+      expect(String(retiredRes.headers['cache-control'] ?? '')).toContain(
+        'no-store',
+      );
+
+      // 4. SQLite boot asserts PRAGMA foreign_keys === 1
+      const fkCheckStorage = new SqliteStorage(':memory:');
+      await fkCheckStorage.init();
+      try {
+        const health = await fkCheckStorage.healthCheck();
+        expect(health.ok).toBe(true);
+      } finally {
+        await fkCheckStorage.close();
+      }
+    } finally {
+      await prodApp.close();
+    }
   });
 
   it('ARCH-10: enforces GeminiQuotaGovernor and timeout on tagger disambiguator and triage fallbackModel', async () => {
@@ -1064,7 +1065,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
         marketImpactHypothesis: null,
         priceContext: null,
         modelUsed: null,
-        dispatchedToDiscord: false,
         userFeedback: null,
         createdAt: nowIso,
       });
@@ -1110,7 +1110,6 @@ describe('Meridian V2 Wave 1 + Wave 2 Backend Architecture Hardening', () => {
       const created = await createApp({
         config: makeTestConfig(),
         disableLiveNetwork: true,
-        disableDiscord: true,
       });
       try {
         expect(created.wss.options.maxPayload).toBe(64 * 1024);

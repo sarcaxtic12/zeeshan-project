@@ -247,20 +247,6 @@ const settingsPatchSchema = z.object({
   showMovingAverages: z.boolean().optional(),
   showDrawdowns: z.boolean().optional(),
   showCatalystMarkers: z.boolean().optional(),
-  discordAlertProfile: z
-    .enum(['critical_only', 'high_signal', 'broad_pulse', 'custom'])
-    .optional(),
-  discordCategories: z
-    .object({
-      executive: z.boolean().optional(),
-      sec_8k: z.boolean().optional(),
-      anomaly: z.boolean().optional(),
-      supply_chain: z.boolean().optional(),
-      macro: z.boolean().optional(),
-      insiders: z.boolean().optional(),
-      earnings: z.boolean().optional(),
-    })
-    .optional(),
   quietHoursEnabled: z.boolean().optional(),
   quietHoursStartEt: z
     .string()
@@ -345,7 +331,6 @@ const alertRuleCreateSchema = z.object({
   ]),
   threshold: z.number().nullable().optional(),
   enabled: z.boolean().optional().default(true),
-  notifyDiscord: z.boolean().optional().default(true),
 });
 
 export interface OwnerRouterDeps {
@@ -483,7 +468,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid settings payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -551,12 +536,6 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
         ...(mergedHomepageLayout !== undefined
           ? { homepageLayout: mergedHomepageLayout }
           : {}),
-        discordCategories: restPatchData.discordCategories
-          ? {
-              ...current.discordCategories,
-              ...restPatchData.discordCategories,
-            }
-          : undefined,
       };
       const updated = await ownerState.updateSettings(patch, userId);
       recordActivitySafe(storage, req, 'settings_mutation', 200, {
@@ -582,7 +561,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid watchlist payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -619,7 +598,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid custom ticker payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -690,7 +669,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid portfolio position payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -754,7 +733,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid watch topic payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -802,7 +781,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid noise blocklist payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -857,7 +836,7 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid alert rule payload',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -868,7 +847,6 @@ export function createOwnerRouter(deps: OwnerRouterDeps): Router {
           type: parsed.data.type,
           threshold: parsed.data.threshold ?? null,
           enabled: parsed.data.enabled,
-          notifyDiscord: parsed.data.notifyDiscord,
         },
         resolveUserId(req),
       );

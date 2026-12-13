@@ -293,7 +293,6 @@ export class Stage2GeminiTriageClassifier {
       marketImpactHypothesis: null,
       priceContext: input.priceContext ?? null,
       modelUsed: null,
-      dispatchedToDiscord: false,
       userFeedback: null,
       createdAt: nowIso,
     };

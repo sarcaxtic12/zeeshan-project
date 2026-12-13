@@ -151,7 +151,7 @@ cd "${REPO_DIR}"
 ENV_FILE="${REPO_DIR}/.env"
 if [[ ! -f "${ENV_FILE}" && -f "${REPO_DIR}/.env.example" ]]; then
   cp "${REPO_DIR}/.env.example" "${ENV_FILE}"
-  warn "Created .env from .env.example — fill in GEMINI_API_KEY, DISCORD_BOT_TOKEN, and PUBLIC_BASE_URL."
+  warn "Created .env from .env.example — fill in GEMINI_API_KEY and PUBLIC_BASE_URL."
 fi
 
 HOST_VAL="$(read_env_value "${ENV_FILE}" "HOST" "127.0.0.1")"
@@ -356,7 +356,7 @@ cat <<EOF
 ================================================================================
   Local Server:    http://${HOST_VAL}:${PORT_VAL}
   Health Endpoint: http://${HOST_VAL}:${PORT_VAL}/api/health
-  Resource Caps:   MemoryMax=350M | CPUQuota=40% | Nice=10 | Heap<=256M
+  Resource Caps:   MemoryMax=2G | CPUQuota=40% | Nice=10 | Heap<=768M
   Logs:            journalctl -u meridian -f
 
   Private Tailscale HTTPS (Phone Home-Screen PWA, zero port collisions):
@@ -369,7 +369,7 @@ if [[ -z "${PUBLIC_BASE_URL_VAL}" ]]; then
   cat <<EOF
   Reminder: Set PUBLIC_BASE_URL in ${ENV_FILE} to your Tailscale HTTPS URL
   (e.g. PUBLIC_BASE_URL=https://<laptop-name>.<tailnet>.ts.net:${TAILSCALE_PORT})
-  so Discord alert embeds include one-tap deep links straight into your PWA.
+  for canonical remote PWA origin verification.
 ================================================================================
 EOF
 else

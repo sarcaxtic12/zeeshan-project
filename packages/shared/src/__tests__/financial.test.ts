@@ -7,6 +7,7 @@ import {
   FUNDS,
   MACRO_CALENDAR_EVENTS,
   MACRO_SYMBOLS,
+  SEC_13F_LAG_NOTICE,
   TICKERS,
   TOP_12_BELLWETHERS,
   TOP_12_PROFILES,
@@ -166,7 +167,7 @@ describe('Universe, Top 12 Bellwethers, Entity Graph & Macro Registry', () => {
     expect(DEFAULT_APP_SETTINGS.colorblindPalette).toBe('default');
     expect(DEFAULT_APP_SETTINGS.density).toBe('comfortable');
     expect(DEFAULT_APP_SETTINGS.reducedMotionOverride).toBe(false);
-    expect(DEFAULT_APP_SETTINGS.discordAlertProfile).toBe('high_signal');
+    expect(SEC_13F_LAG_NOTICE).toContain('13F');
   });
 });
 

@@ -524,7 +524,6 @@ describe('NewsFeed & NewsCard (Live AI Analysis Pulse + Verified Clusters)', () 
       whyItMatters: null,
       priceContext: null,
       modelUsed: null,
-      dispatchedToDiscord: false,
       userFeedback: null,
       createdAt: new Date().toISOString(),
     };
@@ -551,7 +550,6 @@ describe('NewsFeed & NewsCard (Live AI Analysis Pulse + Verified Clusters)', () 
       whyItMatters:
         'Founder-CEO governance review creates immediate key-man risk for NVDA.',
       modelUsed: 'gemini-2.5-flash-lite',
-      dispatchedToDiscord: true,
     };
 
     rerender(<NewsCard triage={completed} onFeedback={onFeedback} />);
@@ -746,7 +744,6 @@ describe('V2 NewsPage, SmartMoneyPage, and FundProfilePage smoke tests', () => {
               whyItMatters: 'Rate commentary shifted yields lower.',
               priceContext: null,
               modelUsed: 'gemini-2.5-flash-lite',
-              dispatchedToDiscord: false,
               userFeedback: null,
               createdAt: new Date().toISOString(),
             },

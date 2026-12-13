@@ -577,40 +577,101 @@ export const AdminServerHealthTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-col items-center text-center">
-            <GlassOrb
-              size="lg"
-              tone={appRamMb === null ? 'neutral' : appRamMb <= 250 ? 'gain' : 'warn'}
-              progress={appRamMb !== null ? Math.min(100, Math.round((appRamMb / 350) * 100)) : 0}
-              label={appRamMb !== null ? `${appRamMb}MB` : '—'}
-              sublabel="/ 350MB Cap"
-            />
-            <div className="mt-2 text-xs font-semibold text-primary">
-              Meridian Memory
-            </div>
-            <div className="tabular-nums font-mono text-xs text-secondary">
-              {app ? `Event loop ${app.eventLoopLagMs}ms` : '—'}
-            </div>
-          </div>
+          {(() => {
+            const capMb = Math.round(
+              (app?.memoryCapBytes ?? 2 * 1024 * 1024 * 1024) / (1024 * 1024),
+            );
+            const warnMb = Math.round(capMb * 0.75);
+            const pct =
+              appRamMb !== null && capMb > 0
+                ? Math.min(100, Math.round((appRamMb / capMb) * 100))
+                : 0;
+            return (
+              <div className="flex flex-col items-center text-center">
+                <GlassOrb
+                  size="lg"
+                  tone={
+                    appRamMb === null
+                      ? 'neutral'
+                      : appRamMb <= warnMb
+                        ? 'gain'
+                        : 'warn'
+                  }
+                  progress={pct}
+                  label={appRamMb !== null ? `${appRamMb}MB` : '—'}
+                  sublabel={`/ ${capMb}MB Cap`}
+                />
+                <div className="mt-2 text-xs font-semibold text-primary">
+                  Meridian Memory
+                </div>
+                <div className="tabular-nums font-mono text-xs text-secondary">
+                  {app ? `Event loop ${app.eventLoopLagMs}ms` : '—'}
+                </div>
+              </div>
+            );
+          })()}
 
-          <div className="flex flex-col items-center text-center">
-            <GlassOrb
-              size="lg"
-              tone={!app ? 'neutral' : app.dbOk ? 'gain' : 'loss'}
-              progress={app ? 100 : 0}
-              label={dbSizeMb !== null ? `${dbSizeMb}MB` : '—'}
-              sublabel="SQLite DB"
-            />
-            <div className="mt-2 text-xs font-semibold text-primary">
-              Database &amp; Discord
-            </div>
-            <div className="font-mono text-xs text-secondary">
-              {app?.discordConnected
-                ? `Discord Online${app.discordLatencyMs !== null ? ` (${app.discordLatencyMs}ms)` : ''}`
-                : 'Local DB Active'}
-            </div>
-          </div>
+          {(() => {
+            const circuits = app?.feedCircuits ?? [];
+            const openCircuits = circuits.filter(
+              (c) => c.circuitState === 'OPEN',
+            );
+            const feedSummary =
+              circuits.length > 0
+                ? openCircuits.length === 0
+                  ? `${circuits.length}/${circuits.length} Feeds Healthy`
+                  : `${openCircuits.length} Circuit${openCircuits.length === 1 ? '' : 's'} Open`
+                : 'Local SQLite WAL Active';
+            return (
+              <div className="flex flex-col items-center text-center">
+                <GlassOrb
+                  size="lg"
+                  tone={
+                    !app
+                      ? 'neutral'
+                      : !app.dbOk
+                        ? 'loss'
+                        : openCircuits.length > 0
+                          ? 'warn'
+                          : 'gain'
+                  }
+                  progress={app ? 100 : 0}
+                  label={dbSizeMb !== null ? `${dbSizeMb}MB` : '—'}
+                  sublabel="SQLite DB"
+                />
+                <div className="mt-2 text-xs font-semibold text-primary">
+                  Database &amp; Feed Health
+                </div>
+                <div className="font-mono text-xs text-secondary">
+                  {feedSummary}
+                </div>
+              </div>
+            );
+          })()}
         </div>
+
+        {app?.feedCircuits && app.feedCircuits.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <span className="text-xs font-semibold text-secondary">
+              Feed Circuits:
+            </span>
+            {app.feedCircuits.map((circuit) => (
+              <AppStatusBadge
+                key={circuit.id}
+                size="xs"
+                tone={
+                  circuit.circuitState === 'CLOSED'
+                    ? 'gain'
+                    : circuit.circuitState === 'HALF_OPEN'
+                      ? 'warn'
+                      : 'loss'
+                }
+              >
+                {circuit.name}: {circuit.circuitState}
+              </AppStatusBadge>
+            ))}
+          </div>
+        )}
 
         {app?.feeds && app.feeds.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">

@@ -15,7 +15,6 @@ import {
 import type { NewsService } from '../types/container.js';
 import type { NewsServiceExtended } from '../pipelines/news/service.js';
 import { clusterArticles } from '../pipelines/news/dedup.js';
-import { fetchFmpAnalystConsensus } from '../adapters/market/fmpAnalyst.js';
 
 const sentimentEnum = z.enum(['bullish', 'neutral', 'bearish']);
 const impactTagEnum = z.enum([
@@ -106,7 +105,7 @@ export function createNewsRouter(
         if (!parsed.success) {
           res.status(400).json({
             error: 'Invalid news query parameters',
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
           return;
         }
@@ -166,7 +165,7 @@ export function createNewsRouter(
         if (!parsed.success) {
           res.status(400).json({
             error: 'Invalid news counts parameters',
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
           return;
         }
@@ -256,7 +255,7 @@ export function createNewsRouter(
         if (!parsed.success) {
           res.status(400).json({
             error: 'Invalid stock news query parameters',
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
           return;
         }
@@ -290,8 +289,8 @@ export function createNewsRouter(
           singleSymbol
             ? newsService.getSentiment(singleSymbol)
             : Promise.resolve<SentimentResponse | null>(null),
-          singleSymbol
-            ? fetchFmpAnalystConsensus(singleSymbol, options?.fmpApiKey)
+          singleSymbol && newsService.getAnalystConsensus
+            ? newsService.getAnalystConsensus(singleSymbol)
             : Promise.resolve<AnalystConsensusSummary | null>(null),
         ]);
 

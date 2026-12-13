@@ -327,7 +327,7 @@ describe('Custom 3-Tier Theme Engine & Labeled Settings Menu', () => {
       await screen.findByText('clickbait.example'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Send Test Discord Alert/i }),
+      screen.getByRole('heading', { name: /In-App Alerts & Quiet Hours/i }),
     ).toBeInTheDocument();
 
     // App & Connection

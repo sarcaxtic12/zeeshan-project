@@ -23,7 +23,6 @@ import {
 import {
   APP_BUILD_SHA,
   APP_VERSION,
-  type DiscordAlertProfile,
   type NoiseBlocklistEntry,
   type ServerHealthMetrics,
 } from '@meridian/shared';
@@ -81,13 +80,6 @@ const THEME_LABELS: Record<ResolvedTheme, string> = {
   obsidian: 'Warm Obsidian',
   oled: 'OLED Black',
   custom: 'Custom Studio',
-};
-
-const PROFILE_LABELS: Record<DiscordAlertProfile, string> = {
-  critical_only: 'Urgent Only',
-  high_signal: 'High-Signal',
-  broad_pulse: 'Broad Pulse',
-  custom: 'Custom',
 };
 
 function parseMenuSection(raw: string | null): SettingsMenuSection | null {
@@ -199,7 +191,7 @@ export const SettingsPage: React.FC = () => {
     void loadDiagnosticsAndSettings();
   }, [loadDiagnosticsAndSettings]);
 
-  // Live Discord-to-Web state_sync for noise_blocklist + live quota_update
+  // Live state_sync for noise_blocklist + live quota_update
   useEffect(() => {
     const unsubSync = onRealtimeStateSync((domain) => {
       if (domain === 'noise_blocklist') {
@@ -243,9 +235,9 @@ export const SettingsPage: React.FC = () => {
       ? `System · ${THEME_LABELS[resolvedTheme]}`
       : THEME_LABELS[resolvedTheme];
 
-  const profileSummaryLabel =
-    PROFILE_LABELS[settings.discordAlertProfile] ??
-    settings.discordAlertProfile;
+  const profileSummaryLabel = settings.quietHoursEnabled
+    ? `Quiet ${settings.quietHoursStartEt}–${settings.quietHoursEndEt} ET`
+    : 'In-App Alerts Active';
 
   const menuItems = useMemo(
     () =>

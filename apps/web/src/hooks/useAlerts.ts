@@ -137,14 +137,12 @@ export function useAlerts() {
       symbol: string;
       type: AlertRuleType;
       threshold?: number | null;
-      notifyDiscord?: boolean;
     }) => {
       const created = await apiCreateAlertRule({
         symbol: normalizeTickerSymbol(input.symbol),
         type: input.type,
         threshold: input.threshold ?? null,
         enabled: true,
-        notifyDiscord: input.notifyDiscord ?? true,
       });
       emit({
         ...state,

@@ -108,7 +108,7 @@ export const PortfolioPage: React.FC = () => {
     void loadPortfolio();
   }, [loadPortfolio]);
 
-  // Live Discord-to-Web state_sync when /portfolio modifies positions
+  // Live state_sync when portfolio positions change
   useEffect(() => {
     return onRealtimeStateSync((domain) => {
       if (domain === 'portfolio') {

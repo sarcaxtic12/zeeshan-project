@@ -29,7 +29,7 @@ export type FlashDirection = 'up' | 'down';
 
 export type ServerHealthSummary = Pick<
   ServerHealthMetrics,
-  'ok' | 'memoryRssBytes' | 'discordConnected' | 'uptimeSec' | 'checkedAt'
+  'ok' | 'memoryRssBytes' | 'uptimeSec' | 'checkedAt'
 >;
 
 export interface LiveMarketStoreState {

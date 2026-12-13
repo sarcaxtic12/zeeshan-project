@@ -4,12 +4,12 @@
 # Designed to run 24/7 as a single lean Node.js 22+ process serving:
 #   - REST API (/api/*) + WebSocket (/ws) + SSE (/api/stream)
 #   - Built PWA static bundle (apps/web/dist) on one local port (127.0.0.1:4100)
-#   - Event-driven Critical News Sentinel + Two-Way Discord Bot
+#   - Financial News Verification & Market-Impact Engine (local ONNX embeddings)
 #   - Single-file SQLite WAL database (./data/meridian.db)
 #
 # Coexistence Guardrails:
 #   - Bound strictly to loopback 127.0.0.1:4100 (expose via Tailscale Serve :8443)
-#   - Capped at MemoryMax=350M, CPUQuota=40%, Nice=10, V8 heap <=256 MB so sibling
+#   - Capped at MemoryMax=2G, CPUQuota=40%, Nice=10, V8 heap <=768 MB so sibling
 #     Ubuntu projects on the same repurposed laptop are never starved.
 #
 # Installation:
@@ -29,7 +29,7 @@
 # ==============================================================================
 
 [Unit]
-Description=Meridian V2 — Personal Market Intelligence Server & Discord Sentinel
+Description=Meridian V2 — Calm Personal Financial News Verification & Market-Impact PWA
 Documentation=file://%h/meridian/README.md
 After=network-online.target tailscaled.service
 Wants=network-online.target
@@ -50,7 +50,8 @@ WorkingDirectory=%h/meridian
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=4100
-Environment=NODE_OPTIONS=--max-old-space-size=256
+Environment=NODE_OPTIONS=--max-old-space-size=768
+Environment=ORT_DISABLE_TELEMETRY=1
 Environment=SERVE_STATIC_WEB=true
 EnvironmentFile=-%h/meridian/.env
 
@@ -61,8 +62,8 @@ TimeoutStopSec=15
 KillSignal=SIGINT
 
 # Ubuntu Coexistence Resource Caps (never starve sibling laptop services)
-MemoryHigh=300M
-MemoryMax=350M
+MemoryHigh=1600M
+MemoryMax=2G
 CPUQuota=40%
 Nice=10
 IOSchedulingClass=best-effort

@@ -10,7 +10,7 @@ import {
   type CatalystType,
   type CriticalSeverity,
 } from '@meridian/shared';
-import type { DiscordBotService, TriageService } from '../types/container.js';
+import type { TriageService } from '../types/container.js';
 import { DEFAULT_USER_ID } from '../storage/sqlite.js';
 import { requireAdminOrDirectLanOwner } from './auth.js';
 
@@ -43,7 +43,6 @@ const feedbackBodySchema = z.object({
 
 export interface TriageRouterDeps {
   triage?: TriageService;
-  discord?: DiscordBotService;
 }
 
 export function createTriageRouter(deps: TriageRouterDeps): Router {
@@ -148,7 +147,7 @@ export function createTriageRouter(deps: TriageRouterDeps): Router {
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid feedback action. Expected useful | false_alarm | mute_6h.',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -168,32 +167,14 @@ export function createTriageRouter(deps: TriageRouterDeps): Router {
     }),
   );
 
-  // POST /api/triage/test-discord
-  router.post(
-    '/test-discord',
-    requireAdminOrDirectLanOwner,
-    asyncHandler(async (_req, res) => {
-      if (!deps.discord) {
-        res.status(200).json({
-          ok: false,
-          sent: false,
-          message: 'Discord alerts are not set up on this server yet.',
-        });
-        return;
-      }
-
-      const result = await deps.discord.sendTestAlert();
-      res.status(200).json({
-        ok: result.ok,
-        sent: result.ok,
-        channelId: result.channelId,
-        messageId: result.messageId,
-        message: result.ok
-          ? `Test alert sent to Discord channel ${result.channelId ?? ''}.`
-          : result.error ?? 'Discord bot is not connected.',
-      });
-    }),
-  );
+  // POST /api/triage/test-discord (retired)
+  router.post('/test-discord', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(410).json({
+      error: 'endpoint_retired',
+      message: 'Discord integration has been removed from Meridian.',
+    });
+  });
 
   return router;
 }

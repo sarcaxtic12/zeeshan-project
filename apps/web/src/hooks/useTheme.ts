@@ -294,10 +294,6 @@ function loadInitialState(): PreferencesState {
     overviewBubbleSymbols,
     homepageLayout,
     primaryCurrency,
-    discordCategories: {
-      ...DEFAULT_APP_SETTINGS.discordCategories,
-      ...(savedSettings.discordCategories ?? {}),
-    },
     updatedAt: savedSettings.updatedAt ?? new Date(0).toISOString(),
   };
 
@@ -622,10 +618,6 @@ export async function syncPreferencesFromServer(): Promise<void> {
       overviewBubbleSymbols,
       homepageLayout,
       primaryCurrency,
-      discordCategories: {
-        ...state.settings.discordCategories,
-        ...(serverSettings.discordCategories ?? {}),
-      },
     };
     const next: PreferencesState = {
       ...state,
@@ -850,10 +842,6 @@ export function useTheme() {
         overviewBubbleSymbols: resolvedBubbleSymbols,
         homepageLayout: resolvedHomepageLayout,
         primaryCurrency: nextCurrency,
-        discordCategories: {
-          ...state.settings.discordCategories,
-          ...(backendPatch.discordCategories ?? {}),
-        },
         updatedAt: new Date().toISOString(),
       };
 

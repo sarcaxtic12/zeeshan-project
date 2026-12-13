@@ -256,7 +256,7 @@ $settings = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew `
     -Priority 7
 
-$description = "Meridian V2 single-process personal market intelligence server & Discord Sentinel (http://${effectiveHost}:${effectivePort})."
+$description = "Meridian V2 single-process personal financial news verification & market-impact PWA (http://${effectiveHost}:${effectivePort})."
 
 if ($PSCmdlet.ShouldProcess($TaskName, "Register Windows Scheduled Task ($Trigger)")) {
     Register-ScheduledTask `

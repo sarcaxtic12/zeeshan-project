@@ -770,14 +770,12 @@ export async function createAlertRule(input: {
   type: AlertRuleType;
   threshold?: number | null;
   enabled?: boolean;
-  notifyDiscord?: boolean;
 }): Promise<AlertRule> {
   const res = await apiPost<AlertRule | { rule: AlertRule }>('/api/alerts', {
     symbol: normalizeTickerSymbol(input.symbol),
     type: input.type,
     threshold: input.threshold ?? null,
     enabled: input.enabled ?? true,
-    notifyDiscord: input.notifyDiscord ?? true,
   });
   return res && typeof res === 'object' && 'rule' in res ? res.rule : res;
 }

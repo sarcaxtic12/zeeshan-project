@@ -541,7 +541,7 @@ export const StockDetailPage: React.FC = () => {
     );
   };
 
-  // Per-stock Discord alert sensitivity selector
+  // Per-stock alert sensitivity selector
   const watchedItem = useMemo(
     () =>
       watchlistItems.find(
@@ -700,7 +700,7 @@ export const StockDetailPage: React.FC = () => {
             <GlassSegmentedPill
               size="sm"
               mode="segmented"
-              ariaLabel="Per-stock Discord alert sensitivity"
+              ariaLabel="Per-stock alert sensitivity"
               options={[
                 { value: 'siren', label: 'Urgent' },
                 { value: 'normal', label: 'Normal' },

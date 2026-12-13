@@ -188,7 +188,7 @@ const SortableWatchRow: React.FC<SortableWatchRowProps> = ({
         {/* Per-Stock Alert Priority Selector */}
         <AppPillSegmentedControl
           size="sm"
-          ariaLabel={`Discord alert sensitivity for ${item.symbol}`}
+          ariaLabel={`Alert sensitivity for ${item.symbol}`}
           options={[
             { value: 'siren', label: 'Urgent' },
             { value: 'normal', label: 'Normal' },
@@ -281,7 +281,6 @@ export const WatchlistAlertsPage: React.FC = () => {
   const [alertSymbol, setAlertSymbol] = useState(initialSymbol);
   const [alertType, setAlertType] = useState<AlertRuleType>('price_above');
   const [thresholdInput, setThresholdInput] = useState('150');
-  const [notifyDiscord, setNotifyDiscord] = useState(true);
   const [creatingRule, setCreatingRule] = useState(false);
   const [ruleFeedback, setRuleFeedback] = useState<string | null>(null);
 
@@ -859,12 +858,6 @@ export const WatchlistAlertsPage: React.FC = () => {
                   />
                 </div>
               )}
-
-              <AppPillSwitch
-                checked={notifyDiscord}
-                onChange={setNotifyDiscord}
-                label="Also send alert to Discord"
-              />
 
               {ruleFeedback && (
                 <p className="text-xs font-medium text-accent">

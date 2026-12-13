@@ -5,8 +5,7 @@ import {
   type Response,
 } from 'express';
 import { z } from 'zod';
-import { normalizeTickerSymbol } from '@meridian/shared';
-import { SEC_13F_LAG_NOTICE } from '../adapters/sec/edgar.js';
+import { SEC_13F_LAG_NOTICE, normalizeTickerSymbol } from '@meridian/shared';
 import type { SmartMoneyService } from '../types/container.js';
 
 const symbolParamSchema = z
@@ -61,7 +60,7 @@ export function createSmartMoneyRouter(
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid ticker symbol',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -83,7 +82,7 @@ export function createSmartMoneyRouter(
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid SEC 8-K query parameters',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -156,7 +155,7 @@ export function createSmartMoneyRouter(
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid insiders query parameters',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }
@@ -188,7 +187,7 @@ export function createSmartMoneyRouter(
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid alerts query parameters',
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         });
         return;
       }

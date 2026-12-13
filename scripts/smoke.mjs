@@ -388,7 +388,6 @@ async function main() {
             SERVER_ACCESS_TOKEN: '',
             ADMIN_USERNAME: 'smoke_admin',
             ADMIN_SECRET: 'smoke-test-admin-secret',
-            DISCORD_BOT_TOKEN: '',
             NODE_ENV: 'production',
           },
         });
@@ -538,8 +537,8 @@ async function main() {
             headers: { Cookie: sessionCookie },
           });
           assert(
-            typeof approvedSettings?.discordAlertProfile === 'string',
-            'Approved smoke_tester /api/settings missing discordAlertProfile',
+            typeof approvedSettings?.primaryCurrency === 'string',
+            'Approved smoke_tester /api/settings missing primaryCurrency',
           );
 
           const adminLogs = await fetchJson(`${baseUrl}/api/admin/logs?limit=50`, {
@@ -581,8 +580,8 @@ async function main() {
           // Single-owner settings, watchlist, portfolio, topics, blocklist
           const settings = await fetchJson(`${baseUrl}/api/settings`);
           assert(
-            typeof settings?.discordAlertProfile === 'string',
-            '/api/settings missing discordAlertProfile',
+            typeof settings?.primaryCurrency === 'string',
+            '/api/settings missing primaryCurrency',
           );
 
           const watchlist = await fetchJson(`${baseUrl}/api/watchlist`);

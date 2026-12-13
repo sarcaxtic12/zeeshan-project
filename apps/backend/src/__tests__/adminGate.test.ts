@@ -34,15 +34,6 @@ function makeTestConfig(overrides?: Partial<AppConfig>): AppConfig {
     maxPendingUsers: 25,
     activityLogMaxRows: 5000,
     activityLogRetentionDays: 30,
-    discord: {
-      botToken: undefined,
-      guildId: undefined,
-      ownerUserId: undefined,
-      channelCritical: undefined,
-      channelWatchlist: undefined,
-      channelFilings: undefined,
-      channelHealth: undefined,
-    },
     ...overrides,
   };
 }
@@ -255,7 +246,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -356,7 +346,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -417,7 +406,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: makeTestConfig({ maxPendingUsers: 3 }),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -538,7 +526,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: cfg,
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -858,7 +845,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -984,7 +970,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: makeTestConfig(),
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
     cleanups.push(() => created.close());
 
@@ -1130,7 +1115,6 @@ describe('Meridian Remote Funnel Gate, Admin Governance, Waitlist & Activity Log
     const created = await createApp({
       config: cfg,
       disableLiveNetwork: true,
-      disableDiscord: true,
     });
 
     const server = http.createServer(created.app);

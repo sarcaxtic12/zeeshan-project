@@ -146,16 +146,6 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
         equitiesDefaultFilter: 'focused',
       },
     },
-    discordAlertProfile: 'high_signal',
-    discordCategories: {
-      executive: true,
-      sec_8k: true,
-      anomaly: true,
-      supply_chain: true,
-      macro: true,
-      insiders: true,
-      earnings: true,
-    },
     quietHoursEnabled: false,
     quietHoursStartEt: '23:00',
     quietHoursEndEt: '07:00',
@@ -367,7 +357,6 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
             priceContext: { symbol: 'NVDA', priceUsd: nvdaPrice, dayChangePct: nvdaDelta, delta15mPct: 1.2 },
             modelUsed: 'gemini-2.5-flash-lite',
             confidence: 0.92,
-            dispatchedToDiscord: true,
             userFeedback: null,
             createdAt: NOW_ISO,
           },
@@ -434,7 +423,7 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
 
     if (p === '/api/alerts') {
       return json({
-        rules: [{ id: 'rule-1', symbol: 'NVDA', type: 'price_above', threshold: 160, enabled: true, notifyDiscord: true, createdAt: NOW_ISO }],
+        rules: [{ id: 'rule-1', symbol: 'NVDA', type: 'price_above', threshold: 160, enabled: true, createdAt: NOW_ISO }],
         events: [],
       });
     }
@@ -503,11 +492,10 @@ export async function installMockApi(page: Page, opts: MockApiOptions = {}) {
         dbSizeBytes: 12 * 1024 * 1024,
         lastBackupAt: NOW_ISO,
         lastBackupFile: 'meridian.db',
-        discordEnabled: false,
-        discordConnected: false,
-        discordLatencyMs: null,
+        memoryCapBytes: 2 * 1024 * 1024 * 1024,
         trackedTickersCount: 12,
         feeds: [{ name: 'Market Quotes', lastSuccessAt: NOW_ISO, lastErrorAt: null, consecutiveErrors: 0, status: 'healthy' }],
+        feedCircuits: [],
         quota: { datePt: '2026-12-01', resetsAtIso: NOW_ISO, resetCountdownSec: 18000, triageModel: 'gemini-2.5-flash-lite', triageUsedToday: 12, triageCapDaily: 400, totalUsedToday: 12, totalCapDaily: 400, rpmUsedLastMinute: 0, maxRpm: 10, triageRemainingPct: 97, rateLimitErrorsToday: 0, updatedAt: NOW_ISO },
         checkedAt: NOW_ISO,
       });

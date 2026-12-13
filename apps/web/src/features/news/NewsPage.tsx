@@ -288,7 +288,7 @@ export const NewsPage: React.FC = () => {
     };
   }, [viewMode, loadStockNews]);
 
-  // Subscribe directly to live WebSocket triage_pending -> triage_complete, news & Discord state_sync
+  // Subscribe directly to live WebSocket triage_pending -> triage_complete, news & state_sync
   useEffect(() => {
     const upsertRecord = (record: NewsTriageRecord) => {
       setTriageItems((prev) => {
@@ -444,7 +444,7 @@ export const NewsPage: React.FC = () => {
       action === 'useful'
         ? 'Marked useful — signal weight reinforced.'
         : action === 'mute_6h'
-          ? 'Story cluster muted for 6 hours across Web & Discord.'
+          ? 'Story cluster muted for 6 hours.'
           : 'Marked False Alarm — pattern added to Noise Blocklist.';
     setFeedbackNotice(label);
 

@@ -113,20 +113,19 @@ export type GlassQualityTier = 'auto' | 'ultra' | 'balanced' | 'reduced';
 
 export type CurrencyCode = 'USD' | 'CAD';
 
-export type DiscordAlertProfile =
-  | 'critical_only'
-  | 'high_signal'
-  | 'broad_pulse'
-  | 'custom';
+export type FeedCircuitState = 'CLOSED' | 'HALF_OPEN' | 'OPEN';
 
-export interface DiscordCategoryToggles {
-  executive: boolean;
-  sec_8k: boolean;
-  anomaly: boolean;
-  supply_chain: boolean;
-  macro: boolean;
-  insiders: boolean;
-  earnings: boolean;
+export interface FeedCircuitStatus {
+  id: string;
+  name: string;
+  domain: string;
+  tier: string;
+  circuitState: FeedCircuitState;
+  consecutiveFailures: number;
+  circuitOpenUntil: string | null;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastErrorMessage?: string | null;
 }
 
 export type HomepageSectionId =
@@ -171,8 +170,6 @@ export interface AppSettings {
   showMovingAverages: boolean;
   showDrawdowns: boolean;
   showCatalystMarkers: boolean;
-  discordAlertProfile: DiscordAlertProfile;
-  discordCategories: DiscordCategoryToggles;
   quietHoursEnabled: boolean;
   quietHoursStartEt: string; // 'HH:MM', e.g., '23:00'
   quietHoursEndEt: string; // 'HH:MM', e.g., '07:00'
@@ -276,7 +273,6 @@ export interface AlertRule {
   type: AlertRuleType;
   threshold?: number | null;
   enabled: boolean;
-  notifyDiscord: boolean;
   createdAt: string;
   lastTriggeredAt?: string | null;
 }
@@ -291,8 +287,6 @@ export interface AlertEvent {
   severity: AlertEventSeverity;
   title: string;
   body: string;
-  discordMessageId?: string | null;
-  discordChannelId?: string | null;
   isRead: boolean;
   triggeredAt: string;
 }
@@ -347,11 +341,10 @@ export interface ServerHealthMetrics {
   dbSizeBytes: number;
   lastBackupAt: string | null;
   lastBackupFile: string | null;
-  discordEnabled: boolean;
-  discordConnected: boolean;
-  discordLatencyMs: number | null;
+  memoryCapBytes: number;
   trackedTickersCount: number;
   feeds: FeedFreshnessEntry[];
+  feedCircuits?: FeedCircuitStatus[];
   quota: GeminiQuotaStatus;
   checkedAt: string;
 }

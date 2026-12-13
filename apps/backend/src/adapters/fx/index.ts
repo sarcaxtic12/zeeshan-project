@@ -18,9 +18,9 @@ export function createFxAdapter(options?: {
   const providers = options?.disableLiveNetwork
     ? []
     : [
+        new YahooFxProvider({ fetchFn: options?.fetchFn }),
         new BankOfCanadaFxProvider({ fetchFn: options?.fetchFn }),
         new OpenErFxProvider({ fetchFn: options?.fetchFn }),
-        new YahooFxProvider({ fetchFn: options?.fetchFn }),
       ];
 
   let lastGoodRate: FxRate | null = null;

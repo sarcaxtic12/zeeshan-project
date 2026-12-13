@@ -98,7 +98,7 @@ describe('UX, Density, Sheet Portal & Motion Overhaul', () => {
           onChange={vi.fn()}
           options={[
             { value: 'general', label: 'General' },
-            { value: 'alerts', label: 'Discord Alerts' },
+            { value: 'alerts', label: 'In-App Alerts' },
             { value: 'privacy', label: 'Noise Blocklist' },
             { value: 'admin', label: 'Admin Portal' },
           ]}

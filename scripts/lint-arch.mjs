@@ -337,7 +337,8 @@ export function scanDynamicRegExp(rawRelPath, source) {
   if (relPath === 'apps/backend/src/utils/safeRegex.ts') return [];
   if (
     !relPath.startsWith('apps/backend/src/pipelines/') &&
-    !relPath.startsWith('apps/backend/src/routes/')
+    !relPath.startsWith('apps/backend/src/routes/') &&
+    !relPath.startsWith('apps/backend/src/engine/')
   ) {
     return [];
   }
@@ -435,7 +436,7 @@ const SECRET_RULES = [
     label: 'Discord bot token',
     regex: /\b(?:[MNO][A-Za-z0-9_-]{23,29}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}|mfa\.[A-Za-z0-9_-]{84})\b/g,
     remediation:
-      'Remove the hardcoded Discord token, rotate it in the Discord Developer Portal, and load DISCORD_BOT_TOKEN via .env/config.ts.',
+      'Remove the hardcoded Discord token and rotate it immediately; Discord integration is retired.',
   },
 ];
 
