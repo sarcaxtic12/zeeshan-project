@@ -1,7 +1,7 @@
 {
   "name": "meridian",
   "private": true,
-  "version": "5.1.0",
+  "version": "6.0.0",
   "description": "Meridian V2 — Calm Personal Financial News Verification & Market-Impact PWA",
   "workspaces": [
     "packages/shared",

@@ -1,7 +1,33 @@
 {
-  "latestVersion": "5.1.0",
-  "minSupportedVersion": "5.0.0",
+  "latestVersion": "6.0.0",
+  "minSupportedVersion": "6.0.0",
   "releases": [
+    {
+      "version": "6.0.0",
+      "tag": "v6.0.0",
+      "releaseType": "major",
+      "releasedAt": "2026-12-13T20:03:45.480Z",
+      "buildSha": "0d6d1b7",
+      "forceUpdate": true,
+      "summary": "implement Phase 4 calm 4-tab shell, verify tab, and PWA ergonomics",
+      "sections": {
+        "breaking": [],
+        "features": [
+          "implement Phase 4 calm 4-tab shell, verify tab, and PWA ergonomics",
+          "add account/session lifecycle, Migration v5 FK cascades, PRECIS, CSV export & WS/SSE revocation",
+          "add verification & market-impact engine, Migration v4, and /api/verify endpoints"
+        ],
+        "fixes": [
+          "update meridian-install-unit hostile MemoryMax test from 350M to 2G"
+        ],
+        "other": [
+          "add 5 journey suites, 2000-article ONNX soak benchmark, and Phase 5 docs",
+          "split sqlite/app, remove discord, harden csp/hsts, raise ram cap to 2G",
+          "add Backdrop-Root and magnetic pill motion guardrails"
+        ]
+      },
+      "markdown": "### What's New\n- implement Phase 4 calm 4-tab shell, verify tab, and PWA ergonomics\n- add account/session lifecycle, Migration v5 FK cascades, PRECIS, CSV export & WS/SSE revocation\n- add verification & market-impact engine, Migration v4, and /api/verify endpoints\n\n### Fixes & Improvements\n- update meridian-install-unit hostile MemoryMax test from 350M to 2G\n\n### Other Changes\n- add 5 journey suites, 2000-article ONNX soak benchmark, and Phase 5 docs\n- split sqlite/app, remove discord, harden csp/hsts, raise ram cap to 2G\n- add Backdrop-Root and magnetic pill motion guardrails"
+    },
     {
       "version": "5.1.0",
       "tag": "v5.1.0",
