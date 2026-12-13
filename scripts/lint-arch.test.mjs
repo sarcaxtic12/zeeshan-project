@@ -497,10 +497,10 @@ describe('scripts/auto-version.mjs & ops/meridian-install-unit.sh hardening', ()
         }),
       );
 
-      // 4. Missing MemoryMax=350M must fail
+      // 4. Missing MemoryMax=2G must fail
       fs.writeFileSync(
         rootUnit,
-        realContent.replace(/^MemoryMax=350M$/m, 'MemoryMax=2G'),
+        realContent.replace(/^MemoryMax=2G$/m, 'MemoryMax=8G'),
         'utf8',
       );
       assert.throws(() =>
