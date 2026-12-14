@@ -1,7 +1,25 @@
 {
-  "latestVersion": "6.0.1",
+  "latestVersion": "6.0.2",
   "minSupportedVersion": "6.0.0",
   "releases": [
+    {
+      "version": "6.0.2",
+      "tag": "v6.0.2",
+      "releaseType": "patch",
+      "releasedAt": "2026-12-14T05:17:21.598Z",
+      "buildSha": "813da32",
+      "forceUpdate": false,
+      "summary": "raise deploy health probe timeout to 45s and probe 127.0.0.1",
+      "sections": {
+        "breaking": [],
+        "features": [],
+        "fixes": [
+          "raise deploy health probe timeout to 45s and probe 127.0.0.1"
+        ],
+        "other": []
+      },
+      "markdown": "### Fixes & Improvements\n- raise deploy health probe timeout to 45s and probe 127.0.0.1"
+    },
     {
       "version": "6.0.1",
       "tag": "v6.0.1",
