@@ -323,10 +323,14 @@ if (( SKIP_SERVICE == 0 )); then
     fi
 
     # 9. Quick local health probe (non-zero exit on failure)
-    HEALTH_URL="http://${HOST_VAL}:${PORT_VAL}/api/health"
+    PROBE_HOST="${HOST_VAL}"
+    if [[ "${PROBE_HOST}" == "0.0.0.0" || "${PROBE_HOST}" == "::" ]]; then
+      PROBE_HOST="127.0.0.1"
+    fi
+    HEALTH_URL="http://${PROBE_HOST}:${PORT_VAL}/api/health"
     log "Probing ${HEALTH_URL}..."
     HEALTH_OK=0
-    for _ in $(seq 1 15); do
+    for _ in $(seq 1 45); do
       if command -v curl >/dev/null 2>&1; then
         if curl -fsS --max-time 2 "${HEALTH_URL}" >/dev/null 2>&1; then
           HEALTH_OK=1
@@ -343,7 +347,7 @@ if (( SKIP_SERVICE == 0 )); then
     if (( HEALTH_OK == 1 )); then
       log "Health check passed: ${HEALTH_URL}"
     else
-      die "Health probe did not respond within 15s (${HEALTH_URL}). Inspect logs with: journalctl -u meridian -n 50 --no-pager"
+      die "Health probe did not respond within 45s (${HEALTH_URL}). Inspect logs with: journalctl -u meridian -n 50 --no-pager"
     fi
   fi
 fi

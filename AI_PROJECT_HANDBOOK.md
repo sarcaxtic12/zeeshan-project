@@ -682,8 +682,9 @@ Record notable external documentation checks, API limit verifications, or best-p
 
 ## 15. Living Change Log (Every AI MUST Append Here on Every Change)
 
-- **`2026-12-13` (`v6.0.0` → next release, Node 22.14 LTS `undici` Compatibility Fix):**
+- **`2026-12-13` (`v6.0.0` → next release, Node 22.14 LTS `undici` Compatibility & Deploy Health Probe Timeout Fix):**
   - Pinned `undici` in `apps/backend/package.json` and `package-lock.json` from `^8.14.1` (which required Node `>= 22.19.0` for `zlib.createZstdDecompress`, crashing on `labserver`'s Node `v22.14.0`) to `^7.30.5` (`>= 20.18.1`), verified with backend typecheck and `ssrfExtractor.test.ts` (`18/18` passing).
+  - Updated `ops/deploy-ubuntu.sh` health probe to normalize `0.0.0.0` → `127.0.0.1` and allow up to `45s` (up from `15s`) for cold startup & SQLite migrations.
 
 - **`2026-12-12` (`v5.1.0` → next release, Meridian V2 Restructure Phases 1–5 — Verification & Market-Impact Engine, Local ONNX, Account Lifecycle AC-01..09, Calm 4-Tab Shell AC-10..22, 5 E2E Journey Suites & 2,000-Article Soak Benchmark):**
   - **Phase 1 (Architecture Split, Discord Removal, 2G Cap, Helmet CSP/HSTS & Zero Lint-Arch Debt):** Removed all Discord bot modules (`apps/backend/src/discord/*`), `discord.js`, and `@resvg/resvg-js`; decomposed `storage/sqlite.ts` into `db.ts` (boot `PRAGMA foreign_keys = ON` read-back assert), `migrations.ts`, and 5 domain `repos/*`; decomposed `app.ts` into `bootstrap/{securityMiddleware,realtimeUpgrade,serviceWiring,routeWiring}.ts`; enabled baseline Helmet CSP + per-request HTTPS-only HSTS/`upgrade-insecure-requests`; upgraded to Zod 4 + `@google/genai@^2.32.0`; burned `scripts/lint-arch-baseline.json` down to `[]` (`0` violations across `287` files); switched FX priority to Yahoo `USDCAD=X` first; raised `ops/meridian.service` & `ops/meridian-install-unit.sh` to `MemoryMax=2G` / `MemoryHigh=1600M` / `--max-old-space-size=768` / `ORT_DISABLE_TELEMETRY=1`.
